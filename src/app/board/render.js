@@ -105,6 +105,7 @@ export function mountBoard(planfile, root) {
   let renamingFrom = '' // what that input showed when it opened
   let diagMounted = false
   let diagOpen = false
+  let unsay = () => {} // closes the Undo toast that is on show, if any
   let emptyHead = null // the heading and the line under it in the empty state, once it is built
 
   const ctx = {
@@ -141,6 +142,8 @@ export function mountBoard(planfile, root) {
       }
     },
     sayUndo(text, key) {
+      // One Undo toast at a time: an earlier one would take back the very same step, so the later words stand for both.
+      unsay()
       let off = () => {}
       const toast = layers.toast(text, {
         key,
@@ -157,6 +160,11 @@ export function mountBoard(planfile, root) {
         off()
         toast.close()
       })
+      unsay = () => {
+        unsay = () => {}
+        off()
+        toast.close()
+      }
       return toast
     },
     schedule() {
