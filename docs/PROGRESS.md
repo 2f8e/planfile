@@ -10,7 +10,7 @@ One box per rule in `docs/SPEC.md`. A box is ticked when a test proves the rule;
 - [x] M3 merge
 - [x] M4 migrations and command-line tool
 - [x] M5 boot and public surface
-- [ ] M6 persistence
+- [x] M6 persistence
 - [ ] M7 replacing the app, workbench, scale, documents
 
 ## Build (section 5)
