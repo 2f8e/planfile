@@ -1,0 +1,239 @@
+// M8, the board interface (docs/BOARD.md, "Fourth round", step B): src/app/board/actions-members.js, the write side
+// of members, against a real store in Node. Rule 3: one user action is one labelled transaction, a no-op makes none,
+// one undo restores, and nothing throws on a record that has gone. Also the pure helpers the faces are drawn from.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { suite } from '../lib/assert.mjs'
+import { createClock } from '../../src/core/clock.js'
+import { emptyData } from '../../src/core/format.js'
+import { COLORS, fieldDef } from '../../src/core/registry.js'
+import { createStore } from '../../src/core/store.js'
+import { SCHEMA } from '../../src/core/version.js'
+import { addCards, createBoard, duplicateCard, moveCards } from '../../src/app/board/actions.js'
+import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, freeMemberColor, initials, nameTaken, putCardMember, setCardMember } from '../../src/app/board/actions-members.js'
+import { listsOf } from '../../src/app/board/model.js'
+
+const t = suite('m8-members')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+/** A store with one board, its starter lists and three cards, a clock that moves a second per reading, and a log. */
+function open() {
+  let ms = Date.UTC(2026, 11, 24, 9)
+  let seed = 23
+  const now = () => (ms += 1000)
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm8mb' }), now, rand })
+  const log = []
+  store.subscribe((event) => log.push(event.origin + ':' + event.label))
+  const fresh = () => log.splice(0)
+  const board = createBoard(store, 'Board', { starter: true })
+  const [todo, doing] = listsOf(store, board).map((l) => l.id)
+  const cards = addCards(store, todo, ['One', 'Two', 'Three'])
+  fresh()
+  return { store, fresh, board, todo, doing, cards }
+}
+
+const raw = (store, cardId) => store.value(store.get(cardId), 'assignees')
+const names = (store, cardId) => assigneesOf(store, store.get(cardId)).map((m) => store.value(m, 'name'))
+const member = (store, id) => [store.value(store.get(id), 'name'), store.value(store.get(id), 'color')]
+
+// ---- the module stays pure ----
+{
+  const src = fs.readFileSync(path.join(ROOT, 'src/app/board/actions-members.js'), 'utf8')
+  const code = src.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n')
+  t.eq(code.match(/\b(window|document|navigator|localStorage|indexedDB)\b/g) || [], [], 'actions-members.js never names window, document or browser storage, so it runs in Node')
+  t.eq([Array.from(new Set(Array.from(code.matchAll(/'([A-Z][a-z]+ member)'/g), (m) => m[1]))).sort(), (code.match(/store\.tx\(/g) || []).length, Array.from(code.matchAll(/store\.tx\(([^,]+),/g), (m) => m[1]).filter((arg) => !/^('[A-Z][a-z]+ member'|label|on \? 'Assign member' : 'Unassign member')$/.test(arg))], [['Add member', 'Assign member', 'Delete member', 'Edit member', 'Recolour member', 'Rename member', 'Unassign member'], 4, []], 'rule 3: its four transactions carry these seven labels and no other')
+  t.eq(Array.from(src.matchAll(/^import .* from '([^']+)'$/gm)).map((m) => m[1]), ['../../core/registry.js'], 'it imports the registry of src/core and nothing else')
+}
+
+// ---- initials ----
+{
+  const cases = [
+    ['Ann Bell', 'AB'],
+    ['ann', 'A'],
+    ['  mary   jane   watson ', 'MW'],
+    ['Zoë', 'Z'],
+    ['élodie durand', 'ÉD'],
+    ['e\u0301lodie', 'E\u0301'],
+    ['Ann-Marie O’Neil', 'AO'],
+    ['(Bob) [Stone]', 'BS'],
+    ['<img src=x onerror=alert(1)>', 'IO'],
+    ['🦊', '🦊'],
+    ['🦊 Fox', '🦊F'],
+    ['👩‍💻', '👩‍💻'],
+    ['李 小龍', '李小'],
+    ['7 of 9', '79'],
+    ['...', '.'],
+    ['', '?'],
+    ['   ', '?'],
+    [null, '?'],
+    [undefined, '?'],
+  ]
+  t.eq(cases.map(([name]) => initials(name)), cases.map(([, want]) => want), 'initials: the first letters of the first and the last word in upper case; one word gives one; punctuation in front is passed over; a letter keeps its accent and an emoji its parts; a name of one emoji shows the emoji; no name gives "?"')
+  t.eq([Array.from(initials('𝒜lice 𝒵ed')).length, initials('𝒜lice 𝒵ed')], [2, '𝒜𝒵'], 'a letter outside the basic plane is taken whole, never as half a pair')
+}
+
+// ---- adding, the name rule, the starting colour ----
+{
+  const { store, fresh, cards } = open()
+  const [one] = cards
+  t.eq(freeMemberColor(store), COLORS[0], 'freeMemberColor: with no members, the first colour of the registry')
+  const ann = createMember(store, { name: '  Ann Bell  ' })
+  t.eq([member(store, ann), fresh(), freeMemberColor(store)], [['Ann Bell', COLORS[0]], ['local:Add member'], COLORS[1]], 'createMember: one transaction "Add member", the name trimmed, the first colour no member has yet')
+  const bob = createMember(store, { name: 'Bob', color: 'pink' })
+  t.eq([member(store, bob), fresh()], [['Bob', 'pink'], ['local:Add member']], 'with a colour: that colour')
+  t.eq(store.list('member').map((m) => m.id), [ann, bob], 'store.list("member") gives the members in the order they were added')
+
+  const v = store.version
+  t.eq([createMember(store, { name: 'ann bell' }), createMember(store, { name: ' ANN BELL ' }), createMember(store, { name: 'bob', color: 'red' }), createMember(store, { name: '' }), createMember(store, { name: '   ' }), createMember(store, {}), createMember(store)], [null, null, null, null, null, null, null], 'a name another member has (trimmed, whatever the case) and an empty name make no member')
+  t.eq([store.version, fresh(), store.list('member').length], [v, [], 2], 'and no transaction: no version, no event')
+  t.eq([nameTaken(store, 'ANN bell'), nameTaken(store, ' Bob '), nameTaken(store, 'Ann'), nameTaken(store, ''), nameTaken(store, 'Ann Bell', ann), nameTaken(store, 'bob', ann), nameTaken(store, undefined)], [true, true, false, false, false, true, false], 'nameTaken: trimmed and whatever the case; a part of a name is free; a member does not clash with itself; an empty name is nobody\'s')
+  t.throws(() => createMember(store, { name: 'x', color: 'mauve' }), 'E_VALIDATION', 'a colour the registry does not know is refused by the store')
+  t.throws(() => createMember(store, { name: 'x'.repeat(fieldDef('member', 'name').max + 1) }), 'E_VALIDATION', 'so is a name longer than a member name may be: nothing is cut silently')
+  t.eq(fresh(), [], 'a refused action changed nothing')
+
+  // one transaction for the member and its tick
+  const cy = createMember(store, { name: 'Cy' }, one)
+  t.eq([fresh(), raw(store, one), names(store, one)], [['local:Add member'], [cy], ['Cy']], 'createMember with a card: the member is made and put on the card in ONE transaction')
+  store.undo()
+  t.eq([store.get(cy), raw(store, one), fresh()], [undefined, [], ['undo:Add member']], 'one undo takes back the member and its tick together')
+  store.redo()
+  t.eq([member(store, cy)[0], raw(store, one)], ['Cy', [cy]], 'and one redo brings both back')
+  fresh()
+  const dee = createMember(store, { name: 'Dee' }, 'c_nope')
+  t.eq([member(store, dee)[0], fresh()], ['Dee', ['local:Add member']], 'createMember for a card that has gone still makes the member, and does not throw')
+
+  for (const color of COLORS) createMember(store, { name: 'Tint ' + color, color })
+  const counts = Object.fromEntries(COLORS.map((color) => [color, store.list('member', { where: { color } }).length]))
+  const least = COLORS.filter((color) => counts[color] === Math.min(...Object.values(counts)))[0]
+  t.eq(freeMemberColor(store), least, 'with every colour in use, freeMemberColor gives the one the fewest members have')
+}
+
+// ---- renaming and recolouring ----
+{
+  const { store, fresh } = open()
+  const ann = createMember(store, { name: 'Ann', color: 'green' })
+  const bob = createMember(store, { name: 'Bob', color: 'blue' })
+  fresh()
+  t.eq([editMember(store, ann, { name: '  Anna  ' }), member(store, ann), fresh()], [true, ['Anna', 'green'], ['local:Rename member']], 'editMember with a new name: "Rename member", trimmed; the colour is left alone')
+  t.eq([editMember(store, ann, { color: 'red' }), member(store, ann), fresh()], [true, ['Anna', 'red'], ['local:Recolour member']], 'with a new colour: "Recolour member"; the name is left alone')
+  t.eq([editMember(store, ann, { name: 'Ann', color: 'teal' }), member(store, ann), fresh()], [true, ['Ann', 'teal'], ['local:Edit member']], 'with both: one transaction, "Edit member"')
+  t.eq([editMember(store, ann, { name: 'ANN' }), member(store, ann)[0], fresh()], [true, 'ANN', ['local:Rename member']], 'a member may change the case of its own name')
+  t.eq([editMember(store, ann, { color: 'gray' }), store.get(ann).color, store.value(store.get(ann), 'color')], [true, undefined, 'gray'], 'gray, the default, is not written to the record, and is the colour all the same')
+  fresh()
+
+  const v = store.version
+  t.eq([editMember(store, ann, {}), editMember(store, ann), editMember(store, ann, { name: 'ANN', color: 'gray' }), editMember(store, ann, { name: ' ANN ' })], [false, false, false, false], 'editMember with nothing new does nothing')
+  t.eq([editMember(store, ann, { name: 'bob' }), editMember(store, ann, { name: ' BOB ', color: 'pink' }), editMember(store, ann, { name: '' }), editMember(store, ann, { name: '  ', color: 'pink' })], [false, false, false, false], 'a name another member has, or an empty one, is refused, and the colour that came with it is not taken either')
+  t.eq([editMember(store, 'u_nope', { name: 'x' }), editMember(store, undefined, { name: 'x' }), editMember(store, bob.replace('u_', 'c_'), { color: 'red' })], [false, false, false], 'a member that is not there is nothing to do')
+  t.eq([store.version, fresh(), member(store, ann), member(store, bob)], [v, [], ['ANN', 'gray'], ['Bob', 'blue']], 'none of these made a transaction')
+  t.throws(() => editMember(store, ann, { color: 'mauve' }), 'E_VALIDATION', 'a colour the registry does not know is refused by the store')
+
+  editMember(store, bob, { name: 'Robert', color: 'pink' })
+  store.undo()
+  t.eq([member(store, bob), fresh()], [['Bob', 'blue'], ['local:Edit member', 'undo:Edit member']], 'one undo takes back a name and a colour that were changed together')
+  store.tx('Delete member', (tx) => tx.remove(bob))
+  t.eq([editMember(store, bob, { name: 'Bobby' }), editMember(store, ann, { name: 'Bob' }), member(store, ann)[0]], [false, true, 'Bob'], 'a deleted member cannot be edited, and its name is free again')
+}
+
+// ---- assigning ----
+{
+  const { store, fresh, cards } = open()
+  const [one, two] = cards
+  const ann = createMember(store, { name: 'Ann' })
+  const bob = createMember(store, { name: 'Bob' })
+  fresh()
+  t.eq([setCardMember(store, one, bob, true), raw(store, one), names(store, one)], [true, [bob], ['Bob']], 'setCardMember(on) puts the member on the card')
+  t.eq([setCardMember(store, one, ann, true), raw(store, one), names(store, one)], [true, [ann, bob], ['Ann', 'Bob']], 'a second one joins: the members of a card come in the order of the workspace\'s members, not in the order they were assigned')
+  t.eq([setCardMember(store, one, bob, false), raw(store, one)], [true, [ann]], 'setCardMember(off) takes that member off and leaves the other')
+  t.eq(fresh(), ['local:Assign member', 'local:Assign member', 'local:Unassign member'], 'rule 3: one transaction per tick, "Assign member" or "Unassign member"')
+
+  const v = store.version
+  t.eq([setCardMember(store, one, ann, true), setCardMember(store, one, bob, false), setCardMember(store, two, bob, false)], [false, false, false], 'a member the card already has, or does not have, is nothing to do')
+  t.eq([store.version, fresh(), store.canRedo], [v, [], false], 'and makes no transaction')
+  store.undo()
+  t.eq([raw(store, one), fresh()], [[ann, bob], ['undo:Unassign member']], 'one undo puts an unassigned member back')
+  store.undo()
+  t.eq([raw(store, one), fresh()], [[bob], ['undo:Assign member']], 'one undo takes an assigned member off again')
+  store.redo()
+  store.redo()
+  t.eq([raw(store, one), fresh()], [[ann], ['redo:Assign member', 'redo:Unassign member']], 'and redo repeats both')
+
+  t.eq([setCardMember(store, 'c_nope', ann, true), setCardMember(store, one, 'u_nope', true), setCardMember(store, one, one, true), setCardMember(store, ann, ann, true), setCardMember(store, undefined, undefined, true)], [false, false, false, false, false], 'a card or a member that is not there (or an id of another type) is nothing to do, and nothing throws')
+  store.tx('Delete card', (tx) => tx.remove(two))
+  t.eq([setCardMember(store, two, ann, true), setCardMember(store, two, ann, false), fresh()], [false, false, ['local:Delete card']], 'nor does a tick on a card that was deleted')
+
+  // a card that names a member that is gone (a merge, a hand edit): readers leave it out, a tick keeps the raw set
+  store.tx('Delete member, the bare way', (tx) => tx.remove(ann))
+  t.eq([raw(store, one), names(store, one), cardsWithMember(store, ann)], [[ann], [], 1], 'a member deleted without its cards being told stays in the raw set, and assigneesOf leaves it out')
+  t.eq([setCardMember(store, one, ann, true), setCardMember(store, one, bob, true), raw(store, one), names(store, one)], [false, true, [ann, bob], ['Bob']], 'a member that is gone cannot be assigned; a tick for another one writes the raw set back as it was, the dead id with it')
+  t.eq([setCardMember(store, one, ann, false), raw(store, one)], [true, [bob]], 'and the dead id can be taken off')
+  const copy = duplicateCard(store, one)
+  t.eq([raw(store, copy), names(store, copy)], [[bob], ['Bob']], 'a copy of a card (cardPlan of actions.js) takes its members over')
+}
+
+// ---- deleting ----
+{
+  const { store, fresh, cards } = open()
+  const [one, two, three] = cards
+  const ann = createMember(store, { name: 'Ann' })
+  const bob = createMember(store, { name: 'Bob' })
+  setCardMember(store, one, ann, true)
+  setCardMember(store, one, bob, true)
+  setCardMember(store, two, ann, true)
+  setCardMember(store, three, bob, true)
+  store.tx('Archive card', (tx) => tx.update(two, { archived: true, archivedAt: '2026-12-24T09:30:00Z' }))
+  fresh()
+  t.eq([cardsWithMember(store, ann), cardsWithMember(store, bob), cardsWithMember(store, 'u_nope')], [2, 2, 0], 'cardsWithMember counts the cards a member is on, archived ones included')
+  t.eq([deleteMember(store, ann), store.get(ann), store.get(ann, { deleted: true }).deleted, fresh()], [2, undefined, true, ['local:Delete member']], 'deleteMember: one transaction, "Delete member"; it answers how many cards the member was on')
+  t.eq([raw(store, one), raw(store, two), raw(store, three)], [[bob], [], [bob]], 'in that transaction the member came off every card, the archived one too, and nobody else did')
+  t.eq([deleteMember(store, ann), deleteMember(store, 'u_nope'), deleteMember(store, one), deleteMember(store, undefined), fresh()], [false, false, false, false, []], 'a member that has gone already (or an id of another type) is nothing to do')
+  store.undo()
+  t.eq([member(store, ann)[0], raw(store, one), raw(store, two), raw(store, three), fresh()], ['Ann', [ann, bob], [ann], [bob], ['undo:Delete member']], 'ONE undo brings the member back, on every card it was on')
+  store.redo()
+  t.eq([store.get(ann), raw(store, one), raw(store, two), fresh()], [undefined, [bob], [], ['redo:Delete member']], 'and one redo deletes it again')
+
+  const cy = createMember(store, { name: 'Cy' })
+  fresh()
+  t.eq([deleteMember(store, cy), store.get(cy), fresh()], [0, undefined, ['local:Delete member']], 'a member that is on no card: 0 cards, and deleted all the same')
+
+  // what a card gained since is kept when the deletion is undone
+  const dee = createMember(store, { name: 'Dee' })
+  setCardMember(store, three, dee, true)
+  deleteMember(store, bob)
+  t.eq(raw(store, three), [dee], 'Bob is deleted and off the card; Dee stays')
+  store.tx('From elsewhere', (tx) => tx.update(three, { title: 'Three, renamed' }), { origin: 'external' })
+  const back = store.undo()
+  t.eq([back.skipped, raw(store, three).slice().sort(), store.value(store.get(three), 'title')], [0, [bob, dee].sort(), 'Three, renamed'], 'undo is per field: a card that was renamed since gets the member back and keeps its new title')
+}
+
+// ---- a lane's put: inside the transaction of a drop ----
+{
+  const { store, fresh, cards, todo, doing } = open()
+  const [one, two] = cards
+  const ann = createMember(store, { name: 'Ann' })
+  const bob = createMember(store, { name: 'Bob' })
+  setCardMember(store, one, ann, true)
+  setCardMember(store, one, bob, true)
+  fresh()
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, bob)), raw(store, one), fresh()], [true, [bob], ['local:Move card']], 'putCardMember(t, card, member): the card\'s members become that one member, in the transaction it is called in and under its label')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, null)), raw(store, one), fresh()], [true, [], ['local:Move card']], 'putCardMember(t, card, null): nobody')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, null)), fresh()], [true, []], 'a card that is as asked already is written to and nothing changes: no event')
+  t.eq([store.tx('Move card', (tx) => [putCardMember(tx, 'c_nope', ann), putCardMember(tx, one, 'u_nope'), putCardMember(tx, one, two), putCardMember(tx, ann, ann), putCardMember(tx, undefined, undefined)]), raw(store, one), fresh()], [[false, false, false, false, false], [], []], 'a card or a member that is not there fails no transaction and changes nothing: the drop itself must not be lost to it')
+  const moved = moveCards(store, [one, two], doing, null, { each: (tx, id) => putCardMember(tx, id, ann) })
+  t.eq([moved, raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[one, two], [ann], [ann], doing, ['local:Move 2 cards']], 'as the canvas calls it: moveCards of actions.js with `each` moves the cards and puts them in ONE transaction')
+  store.undo()
+  t.eq([raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[], [], todo, ['undo:Move 2 cards']], 'and one undo takes back the move and the members')
+  const made = store.tx('Add card', (tx) => {
+    const id = tx.create('card', { list: todo, title: 'Made in a lane' })
+    return [id, putCardMember(tx, id, bob)]
+  })
+  t.eq([made[1], raw(store, made[0]), fresh()], [true, [bob], ['local:Add card']], 'a card made in the same transaction is put too: it is read from the transaction')
+  store.tx('Delete member', (tx) => {
+    tx.remove(bob)
+    t.eq(putCardMember(tx, one, bob), false, 'a member deleted earlier in the same transaction is not put')
+  })
+}
+
+t.done()

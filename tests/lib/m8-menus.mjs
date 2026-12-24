@@ -66,7 +66,7 @@ const startedAt = Date.now()
 const SHOTS = process.env.M8_SHOTS || ''
 const ONLY = process.env.M8_ONLY || '' // for work on one scenario: its name, or a part of it
 
-export const FOREIGN = ['openCard', 'labelPicker', 'duePicker', 'archiveCards', 'archiveList']
+export const FOREIGN = ['openCard', 'labelPicker', 'duePicker', 'archiveCards', 'archiveList', 'memberPicker'] // memberPicker: the row "Members…" of the members module (a part of the card menu, order 23) is there while its hook is
 // Every save into the linked file opens one writable on its handle: counted here, before the page's own scripts run.
 const WRITES = `window.__writes = 0; { const open = FileSystemFileHandle.prototype.createWritable; FileSystemFileHandle.prototype.createWritable = function (...args) { window.__writes++; return open.apply(this, args) } }`
 

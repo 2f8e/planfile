@@ -99,6 +99,31 @@ const isDone = (store, ...ids) => ids.map((id) => (store.value(store.get(id), 'd
   t.eq([moveCards(store, [g, d], doing, g, { each: (tx, id) => seen.push([typeof tx.update, id]) }), seen, fresh()], [[g, d], [['function', g], ['function', d]], ['local:Move 2 cards']], 'each(t, id) is called for every card inside the transaction, which is then made even when no card changes its place')
 }
 
+// ---- moveCards and repeating cards ----
+{
+  const { store, fresh, now, todo, done, a, b, c, d, e } = open()
+  const daily = { unit: 'day', every: 1 }
+  const rule = (id) => store.value(store.get(id), 'recur')
+  store.tx('Set up', (tx) => {
+    for (const id of [a, b, e]) tx.update(id, { due: '2026-12-24', recur: daily })
+    tx.update(c, { archived: true })
+    tx.update(d, { template: true })
+  })
+  fresh()
+  const picked = new Set([a, b])
+  t.eq([placeOf(store, a, picked), placeOf(store, b, picked)], [{ list: todo, before: d }, { list: todo, before: d }], 'two repeating neighbours, an archived card and a template behind them: each lay in front of the template (the other one is moved too, the archived card is no neighbour)')
+  // Given the later one first: when the first is moved, the card that followed it in the list (the second) is no
+  // neighbour to come back to, as it is moved too. A place found without the cards that are moved (`placeOf` with
+  // the third argument) is what puts both next cards in front of the template.
+  t.eq([moveCards(store, [b, a], done, null, { now }), fresh(), titles(store, done), isDone(store, a, b)], [[b, a], ['local:Move 2 cards'], 'BA', 'yy'], 'moved together, the later one named first, into the list that completes its cards: both done, in the order given, one transaction')
+  const left = cardsOf(store, todo, null, 0)
+  t.eq([left.map((card) => card.title).join(''), left.slice(0, 2).some((card) => card.id === a || card.id === b), left.slice(0, 2).map((card) => store.value(card, 'done') === true), left.slice(0, 2).map((card) => store.value(card, 'recur')), [rule(a), rule(b)]], ['BADE', false, [false, false], [daily, daily], [null, null]], 'each left its next card where it lay, in the order given and in front of the template (none at the end of the list, behind it): new cards, not done, that carry the rule on; the done ones repeat no more')
+  store.undo()
+  t.eq([titles(store, todo), titles(store, done), store.list('card').length, [rule(a), rule(b)]], ['ABDE', '', 7, [daily, daily]], 'one undo takes the move and both next cards back (the seven cards of the two lists, as before)')
+  fresh()
+  t.eq([moveCards(store, [e, a], done, null, { now }), titles(store, done), titles(store, todo), fresh()], [[e, a], 'EA', 'ABDE', ['local:Move 2 cards']], 'two that were not neighbours, the last card of the list among them: the next card of each is where its own card lay, at the front and at the end')
+}
+
 // ---- moveCards and what is in view ----
 {
   const { store, todo, doing, a, b, c, d, e, f } = open()

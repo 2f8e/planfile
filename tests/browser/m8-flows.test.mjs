@@ -498,7 +498,7 @@ const ERRANDS =
   'ipt>\n</body>\n</html>\n'
 
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
-const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
+const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
 
 try {
   // =================================================================================================================
@@ -639,7 +639,7 @@ try {
     await d.walkTo(m1)
     await d.press('e')
     await see(p, 'pop', [], 'card-menu-pop', 'E on a card opens its menu')
-    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
+    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
     await d.press('Enter')
     await see(p, 'sheets', [], ['card-dialog'], 'Enter on "Open card" opens the dialog')
     t.eq([(await F(p, 'dlg')).id, await F(p, 'focus')], [m1, ['card-dialog', m1]], 'of that card, with the focus inside')
@@ -655,14 +655,20 @@ try {
     await see(p, 'focus', [], tileOf(m1), 'Escape closes the picker and returns to the tile')
 
     await d.press('e', 'ArrowDown', 'ArrowDown', 'Enter')
-    await see(p, 'focus', [], ['due-today', null], 'E, Down twice, Enter: the due picker, on "Today"')
+    await see(p, 'pop', [], 'member-picker', 'E, Down twice, Enter: the member picker')
+    await see(p, 'focus', [], ['member-search', null], 'with the keyboard in its search field')
+    await d.press('Escape')
+    await see(p, 'focus', [], tileOf(m1), 'Escape closes it and returns to the tile')
+
+    await d.press('e', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
+    await see(p, 'focus', [], ['due-today', null], 'E, Down three times, Enter: the due picker, on "Today"')
     const today = await d.T('due-today').getAttribute('data-value')
     await step(p, 'Enter sets today', () => d.press('Enter'), ['local:Set due date'])
     t.eq([(await rec(p, m1)).due, await F(p, 'pop')], [today, null], 'the card is due today, the picker closed')
     await see(p, 'focus', [], tileOf(m1), 'and the focus is back on the tile')
 
-    await d.press('e', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
-    await see(p, 'focus', [], ['move-to-list', null], 'E, Down three times, Enter: the move picker, on the list')
+    await d.press('e', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
+    await see(p, 'focus', [], ['move-to-list', null], 'E, Down four times, Enter: the move picker, on the list')
     await d.press('ArrowDown', 'Tab', 'Tab')
     await step(p, 'the next list chosen, Tab to "Move", Enter', () => d.press('Enter'), ['local:Move card'])
     now = await drawn(p, 'the card is drawn in the next list')
@@ -935,7 +941,7 @@ try {
     await d.press('Shift+Slash')
     await see(p, 'sheets', [], ['shortcuts'], '"?" opens the list of shortcuts')
     const listed = await inPage(p, () => Array.from(document.querySelectorAll('[data-test="shortcut-row"]'), (el) => el.getAttribute('data-key')))
-    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'due', 'archive', 'new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts'], 'with every module in the page, every shortcut is listed')
+    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'members', 'due', 'archive', 'new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts'], 'with every module in the page, every shortcut is listed')
     await d.press('Escape')
     await see(p, 'focus', [], tileOf(a2), 'Escape closes it and the keyboard is back on the card')
 
@@ -1563,6 +1569,8 @@ try {
         await d.T('dialog-act-duplicate').click()
       },
     })
+    // Undo closes the dialog of the copy when the outside of the store has been told: wait for that, then read.
+    await until(p, () => window.__f.sheets().length === 0)
     t.eq([await F(p, 'sheets'), await F(p, 'cards', A)], [[], [a1, a2, fx.ids.a[2], a4]], 'the dialog of the copy went with the copy; the list holds its four cards')
     // boards.js
     const onFlows = async () => {

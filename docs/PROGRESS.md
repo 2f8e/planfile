@@ -178,7 +178,7 @@ The ticks below were checked claim by claim by an independent read of the tests 
 Ticked by the same rule as the boxes above.
 
 - [x] X1 extension points: parts for tiles, list heads and feet, the card dialog, the card and list menus, keys, filter facets and searched text — `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-sizes.test.mjs`, `tests/browser/m8-scale.test.mjs`, `tests/browser/m8-dialog.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-menus-card.test.mjs`, `tests/browser/m8-keys.test.mjs`, `tests/browser/m8-filter.test.mjs`, `tests/unit/m8-model.test.mjs` (parts made up in the tests)
-- [ ] X2 members: add, rename, recolour, remove; assign to cards; avatars on tiles; filter by member
+- [x] X2 members: add, rename, recolour, remove; assign to cards; avatars on tiles; filter by member — `tests/browser/m8-members.test.mjs` (25 assertions named `X2:`, each claim by pointer and by keyboard alone), `tests/unit/m8-members.test.mjs`
 - [x] X3 comments on a card: add, edit, delete; count on the tile; found by the filter text — `tests/browser/m8-comments.test.mjs` (66 assertions named `X3:`), `tests/unit/m8-comments.test.mjs`
 - [ ] X4 card covers: a colour as a band or the whole tile
 - [ ] X5 estimates: a number per card, totals per list

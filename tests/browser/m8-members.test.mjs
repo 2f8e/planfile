@@ -1,0 +1,1316 @@
+// M8, the board interface (docs/BOARD.md, "Fourth round", step B): members (box X2 of docs/PROGRESS.md). The sheet
+// "Members", the picker of a card, the faces on a tile, the box and the action of the card dialog, the row of the
+// card menu, the key `m`, the facet and the searched text of the filter, in the built file, driven with real pointer
+// and keyboard input: from the "⋯" menu, the card menu, the card dialog, the keyboard and the Filter menu, as a person
+// gets there. An assertion whose name starts with "X2:" proves a claim of that box: what a gesture did is read from
+// the store and from the page.
+//
+// The page is read through `window.__m`, installed before the page's scripts. The board's context, which no global
+// names, is reached by one statement more in the SERVED file, put in by text at the start of this module
+// (`window.__ctx = ctx` in mountMembers; the test stops when that line is not found exactly once). It is used to read
+// (the hooks, the parts, the interface state) and to set a scene, and for the lanes part, whose surface (the lanes of
+// the canvas) belongs to a module that is built next to this one. The product has no test seam.
+//
+// `store.tx` from the page stands in for another tab where a scenario needs a change from outside.
+// With M8_SHOTS=<folder> the test also takes pictures of every claim at three sizes.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { suite } from '../lib/assert.mjs'
+import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { smallWorkspace } from '../lib/fixtures.mjs'
+import { createClock } from '../../src/core/clock.js'
+import { serializeData } from '../../src/core/format.js'
+import { COLORS } from '../../src/core/registry.js'
+import { createStore } from '../../src/core/store.js'
+import { SCHEMA } from '../../src/core/version.js'
+
+const t = suite('m8-members')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SHOTS = process.env.M8_SHOTS || '' // a folder: pictures of every claim are written there
+const ANCHOR = 'function mountMembers(ctx) {'
+const built = distText()
+if (built.split(ANCHOR).length !== 2) throw new Error('m8-members: the built file does not hold "' + ANCHOR + '" exactly once, so the test cannot reach the board context')
+const html = built.replace(ANCHOR, ANCHOR + '\n  window.__ctx = ctx')
+const q = (name) => '[data-test="' + name + '"]'
+const startedAt = Date.now()
+
+const HOSTILE = '<img src=x onerror="window.__pwned=1">\'"'
+const LONG = 'W'.repeat(100) // one word as long as a member name may be
+const COLOR_NAMES = COLORS.map((color) => color.charAt(0).toUpperCase() + color.slice(1))
+
+// Runs in the page before its scripts: a log of every change event, and what the tests read from the page, by
+// data-test and data-id alone.
+function installReaders() {
+  const q = (name) => '[data-test="' + name + '"]'
+  const all = (name, scope) => Array.from((scope || document).querySelectorAll(q(name)))
+  const one = (name, scope) => (scope || document).querySelector(q(name))
+  const seen = (el) => !!el && el.getClientRects().length > 0
+  const tile = (id) => document.querySelector(q('card-tile') + '[data-id="' + id + '"]')
+  const faceOf = (el) => [el.getAttribute('data-color'), el.textContent, el.title]
+  window.__log = []
+  let surface
+  Object.defineProperty(window, 'planfile', {
+    configurable: true,
+    get: () => surface,
+    set(value) {
+      surface = value
+      if (value && value.on) value.on('change', (e) => window.__log.push(e.origin + ':' + e.label))
+    },
+  })
+  window.__m = {
+    hooks: () => ['openMembers', 'memberPicker'].filter((name) => typeof window.__ctx.hooks[name] === 'function'),
+    clean: () => ['openMembers', 'memberPicker', 'mountMembers'].every((name) => !(name in window)),
+    /** What the module handed to the surfaces of the others: zone or keys, and whether its `order` is a number in the range it may have. */
+    parts() {
+      const p = window.__ctx.parts
+      const mine = (list, key) => list.filter((part) => part && (part.key === key || part.id === key))
+      const num = (part, from = -Infinity, to = Infinity) => Number.isFinite(part.order) && part.order >= from && part.order <= to
+      return {
+        tile: mine(p.tile, 'members').map((part) => [part.zone, num(part)]),
+        dialog: mine(p.dialog, 'members').map((part) => [part.zone, num(part)]),
+        cardMenu: mine(p.cardMenu, 'members').map((part) => num(part)),
+        keys: mine(p.keys, 'members').map((part) => [part.keys.join(), part.group, part.on, num(part, 16, 99)]),
+        filter: mine(p.filter, 'members').map((part) => [part.title, num(part, 21, 89)]),
+        text: mine(p.text, 'members').length,
+        lanes: mine(p.lanes, 'member').map((part) => [part.title, num(part)]),
+      }
+    },
+    me() {
+      const id = window.__ctx.state.get('me')
+      return id === undefined ? null : id
+    },
+    filter() {
+      const f = window.__ctx.state.get('filter')
+      return f && f.more && f.more.members ? f.more.members : null
+    },
+    sheet() {
+      const el = one('members-sheet')
+      return el ? { role: el.getAttribute('role'), label: el.getAttribute('aria-label'), modal: el.getAttribute('aria-modal') } : null
+    },
+    /** The rows of the sheet: [name, colour of the face, its initials, whether "This is me" is pressed]. */
+    rows: () => all('members-row').map((el) => [one('members-row-name', el).textContent, one('members-row-face', el).getAttribute('data-color'), one('members-row-face', el).textContent, one('members-me', el).getAttribute('aria-pressed')]),
+    rowIds: () => all('members-row').map((el) => el.getAttribute('data-id')),
+    rowNames: () => all('members-row').map((el) => [one('members-me', el), one('members-edit', el), one('members-delete', el)].map((btn) => (btn ? btn.getAttribute('aria-label') : null))),
+    /** The form that adds ('add') or the one of the row that is being edited: what it shows. */
+    form(which) {
+      const el = one(which === 'add' ? 'members-add' : 'members-editor')
+      if (!seen(el)) return null
+      const name = one('members-name', el)
+      const on = all('members-color', el).filter((swatch) => swatch.getAttribute('aria-checked') === 'true')
+      const error = one('members-error', el)
+      return { name: name.value, color: on.map((swatch) => swatch.getAttribute('data-color')).join(), letters: on.map((swatch) => swatch.textContent).join(), error: seen(error) ? error.textContent : '', invalid: name.getAttribute('aria-invalid') }
+    },
+    swatches: (which) => all('members-color', one(which === 'add' ? 'members-add' : 'members-editor')).map((el) => [el.getAttribute('aria-label'), el.getAttribute('role'), el.getAttribute('aria-checked'), el.tabIndex]),
+    /** The open popover: what it is, and whether all of it is inside the window. */
+    pop() {
+      const el = document.querySelector('.pf-pop')
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { test: el.getAttribute('data-test'), card: el.getAttribute('data-card'), role: el.getAttribute('role'), label: el.getAttribute('aria-label'), inView: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight }
+    },
+    /** How the popover hangs on an element: [its left edge against the element's, 'under' or 'over' (4 px apart), else the distance under it]. */
+    under(anchor, cardId) {
+      const el = document.querySelector('.pf-pop')
+      const a = anchor ? document.querySelector(anchor) : tile(cardId)
+      if (!el || !a) return null
+      const pop = el.getBoundingClientRect()
+      const on = a.getBoundingClientRect()
+      const below = Math.round(pop.top - on.bottom)
+      return [Math.round(pop.left - on.left), below === 4 ? 'under' : Math.round(on.top - pop.bottom) === 4 ? 'over' : below]
+    },
+    /** The rows of the picker that can be seen: [name, colour, initials, aria-pressed]. */
+    pick: () => all('member-row').filter(seen).map((el) => [one('member-name', el).textContent, el.querySelector('.pf-face').getAttribute('data-color'), el.querySelector('.pf-face').textContent, one('member-toggle', el).getAttribute('aria-pressed')]),
+    pickIds: () => all('member-row').filter(seen).map((el) => el.getAttribute('data-id')),
+    mine() {
+      const el = one('member-mine')
+      return seen(el) ? [el.querySelector('.pf-face').textContent, el.querySelector('.pf-face').getAttribute('data-color'), el.getAttribute('aria-pressed'), el.textContent.replace(el.querySelector('.pf-face').textContent, '')] : null
+    },
+    /** The faces on a card tile, or null when the tile shows none. */
+    faces(cardId) {
+      const el = tile(cardId)
+      const wrap = el && one('card-members', el)
+      if (!wrap) return null
+      const more = one('card-face-more', wrap)
+      return { faces: all('card-face', wrap).map(faceOf), more: more ? [more.textContent, more.title] : null, title: wrap.title, label: wrap.getAttribute('aria-label'), role: wrap.getAttribute('role') }
+    },
+    /** How the faces of a tile are made: round, 24 px, in the zone at the end of the badge row, and nothing in them to press. */
+    faceLook(cardId) {
+      const el = tile(cardId)
+      const wrap = one('card-members', el)
+      const face = one('card-face', wrap)
+      const style = getComputedStyle(face)
+      const zone = wrap.parentElement
+      return { round: style.borderRadius === '50%', size: [face.offsetWidth, face.offsetHeight], zone: zone.getAttribute('data-test'), atEnd: Math.round(el.getBoundingClientRect().right - zone.getBoundingClientRect().right) <= 12, controls: wrap.querySelectorAll('button, a, input, [tabindex]').length, inside: wrap.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom }
+    },
+    /** The titles of the card tiles on screen. */
+    tiles: () => all('card-tile').filter(seen).map((el) => one('card-title', el).textContent),
+    /** The box "Members" of the open card dialog. */
+    box() {
+      const el = document.querySelector(q('dialog-part') + '[data-key="members"]')
+      if (!el) return null
+      const btn = one('members-value', el)
+      return { shown: seen(el), zone: el.getAttribute('data-zone'), title: el.querySelector('h3').textContent, empty: btn.getAttribute('data-empty'), faces: all('members-face', btn).map(faceOf), text: btn.textContent, label: btn.getAttribute('aria-label'), disabled: btn.disabled, expanded: btn.getAttribute('aria-expanded') }
+    },
+    /** The options of the filter's facet "Members": [value, text, aria-checked]. */
+    options: () => all('filter-option-members').map((el) => [el.getAttribute('data-id'), el.textContent, el.getAttribute('aria-checked')]),
+    facets: () => all('filter-facet').map((el) => [el.getAttribute('data-id'), el.textContent]),
+    /** What has the focus: its data-test, and the form, the row or the tile it is in. */
+    focus() {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const owner = el.closest(q('members-row') + ', ' + q('member-row') + ', ' + q('card-tile'))
+      return el.getAttribute('data-test') + (el.closest(q('members-add')) ? ':add' : owner ? ':' + owner.getAttribute('data-id') : '') + (el.getAttribute('data-test') === 'members-color' ? ':' + el.getAttribute('data-color') : '')
+    },
+    text: (name) => (one(name) ? one(name).textContent : null),
+    count: (name) => all(name).length,
+    visible: (name) => seen(one(name)),
+    /** The toasts, but for the note the first slice shows after Ctrl+Z and Ctrl+Y ("Undone: …", "Redone: …"). */
+    toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), one('toast-text', el).textContent, one('toast-action', el) ? one('toast-action', el).textContent : null]).filter((toast) => !/^(Undone|Redone): /.test(toast[1])),
+    theme: () => document.getElementById('planfile-app').getAttribute('data-theme'),
+    /** The contrast of the letters on every face on screen that has a colour: [[colour, ratio, background]]. */
+    contrast(scope) {
+      const lum = (rgb) => {
+        const [r, g, b] = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      return Array.from(document.querySelectorAll((scope || '') + ' .pf-face[data-color]')).filter(seen).map((el) => {
+        const style = getComputedStyle(el)
+        const pair = [lum(style.backgroundColor), lum(style.color)].sort((a, b) => b - a)
+        return [el.getAttribute('data-color'), Math.round(((pair[0] + 0.05) / (pair[1] + 0.05)) * 100) / 100, style.backgroundColor]
+      })
+    },
+    /** Whether anything on the page was made of the hostile name: an element, or the script it carries. */
+    pwned: () => [window.__pwned === undefined, document.querySelectorAll('.pf-app img, .pf-app script, .pf-app [onerror]').length],
+  }
+}
+
+const M = (page, method, ...args) => page.evaluate(([m, a]) => window.__m[m](...a), [method, args])
+const inPage = (page, fn, arg) => page.evaluate(fn, arg)
+const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
+/** Wait for the paint that a change has asked for: the board paints at the next animation frame. */
+const frames = (page, n = 2) => page.evaluate((count) => new Promise((resolve) => (function step(left) { left ? requestAnimationFrame(() => step(left - 1)) : resolve() })(count)), n)
+
+/** Wait until __m[method](...args) gives `want`, then assert it, so that a failure says what was there instead. */
+async function see(page, method, args, want, name) {
+  await until(page, ([m, a, w]) => JSON.stringify(window.__m[m](...a)) === w, [method, args, JSON.stringify(want)])
+  return t.eq(await M(page, method, ...args), want, name)
+}
+
+/** The change events since the last call, as `origin:label`. */
+async function log(page) {
+  const all = await inPage(page, () => window.__log.slice())
+  const fresh = all.slice(page.logged || 0)
+  page.logged = all.length
+  return fresh
+}
+
+/** Every live member of the store: [name, colour]. */
+const membersIn = (page) => inPage(page, () => window.planfile.store.list('member').map((m) => [window.planfile.store.value(m, 'name') || '', window.planfile.store.value(m, 'color')]))
+/** The ids of the live members by name. */
+const idsByName = (page) => inPage(page, () => Object.fromEntries(window.planfile.store.list('member').map((m) => [window.planfile.store.value(m, 'name') || '', m.id])))
+/** The names of the members of a card that exist, as the store has them. */
+const onCard = (page, id) =>
+  inPage(page, (cardId) => {
+    const s = window.planfile.store
+    const card = s.get(cardId)
+    return card ? s.value(card, 'assignees').map((x) => s.get(x)).filter(Boolean).map((m) => s.value(m, 'name') || '') : null
+  }, id)
+/** The raw set of a card: ids, also of members that are gone. */
+const rawOn = (page, id) => inPage(page, (cardId) => window.planfile.store.value(window.planfile.store.get(cardId), 'assignees').slice(), id)
+/** A change made elsewhere: a transaction that no gesture of this page made. `fn` is the text of a function `(tx, store, arg)`. */
+const elsewhere = (page, fn, arg) => inPage(page, ([source, a]) => window.planfile.store.tx('From elsewhere', (tx) => new Function('return (' + source + ')')()(tx, window.planfile.store, a)), [fn.toString(), arg])
+
+const pages = []
+const b = await launch()
+
+async function open(ctx, url, { init = '' } = {}) {
+  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' + init })
+  page.setDefaultTimeout(8000)
+  page.warnings = []
+  page.on('console', (m) => {
+    if (m.type() === 'warning') page.warnings.push(m.text())
+  })
+  page.dialogs = []
+  page.on('dialog', (dialog) => {
+    if (dialog.type() !== 'beforeunload') page.dialogs.push(dialog.type() + ': ' + dialog.message())
+    dialog.accept().catch(() => {})
+  })
+  pages.push([url, page])
+  await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length > 0)
+  return page
+}
+
+async function scenario(name, fn) {
+  try {
+    await fn()
+  } catch (err) {
+    t.ok(false, name + ': ran to the end', String((err && err.stack) || err))
+  }
+}
+
+/** With M8_SHOTS=<folder>: a picture of the page as it is, for looking at. */
+async function shot(page, name) {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  // A sheet, a menu and a toast fade in: the picture is taken when they have.
+  await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().map((motion) => motion.finished.catch(() => {}))), new Promise((done) => setTimeout(done, 1500))]))
+  await page.screenshot({ path: path.join(SHOTS, name + '.png') })
+}
+
+// ---- the fixtures: the small workspace, its first list with cards whose names are known ----
+// Its stamps lie before the 24th of December 2026, the day every page of this test starts its clock on.
+function fixture(withMembers) {
+  let ms = Date.UTC(2026, 11, 20, 12)
+  let seed = 5
+  const now = () => (ms += 1000)
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const store = createStore({ data: smallWorkspace(3), clock: createClock({ now, client: 'm8mb' }), now, rand })
+  const board = store.list('board')[0]
+  const first = store.children(board.id, 'list')[0]
+  const cards = store.children(first.id, 'card')
+  const onBoard = store.children(board.id, 'list').reduce((n, list) => n + store.children(list.id, 'card').length, 0)
+  if (cards.length !== 6 || onBoard !== 18 || store.list('member').length || !store.docId) throw new Error('the small workspace is not what this fixture expects: ' + cards.length + ' cards in its first list, ' + onBoard + ' on its first board, ' + store.list('member').length + ' members')
+  const ids = store.tx('fixture', (tx) => {
+    const plain = { done: false, doneAt: null, archived: false, labels: [], due: null }
+    const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']
+    names.forEach((title, i) => tx.update(cards[i].id, { ...plain, title }))
+    tx.update(cards[5].id, { ...plain, title: 'Zeta', archived: true, archivedAt: '2026-12-20T12:00:00Z' })
+    const out = { a: cards[0].id, b: cards[1].id, c: cards[2].id, d: cards[3].id, e: cards[4].id, z: cards[5].id, list: first.id }
+    if (!withMembers) return out
+    out.ann = tx.create('member', { name: 'Ann Bell', color: 'green' })
+    out.bob = tx.create('member', { name: 'Bob Stone', color: 'blue' })
+    out.hostile = tx.create('member', { name: HOSTILE, color: 'red' })
+    out.long = tx.create('member', { name: LONG, color: 'teal' })
+    out.fox = tx.create('member', { name: '🦊', color: 'orange' })
+    out.ghost = tx.create('member', { name: 'Ghost' })
+    tx.update(out.a, { assignees: [out.ann, out.bob] })
+    tx.update(out.b, { assignees: [out.bob] })
+    tx.update(out.c, { assignees: [out.ann, out.bob, out.hostile, out.long, out.fox] })
+    tx.update(out.e, { assignees: [out.ghost] })
+    tx.update(out.z, { assignees: [out.bob] })
+    return out
+  })
+  if (withMembers) {
+    store.tx('a member deleted the bare way: Epsilon still names it', (tx) => tx.remove(ids.ghost))
+    const order = store.list('member').map((m) => m.id)
+    if (order.join() !== [ids.ann, ids.bob, ids.hostile, ids.long, ids.fox].join()) throw new Error('the members of the fixture are not in the order they were made in')
+  }
+  return { ids, doc: store.docId, text: fileWith(html, serializeData(store.data())) }
+}
+
+const bare = fixture(false)
+const full = fixture(true)
+const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
+if (!full.text.includes(HEAD) || !bare.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
+const newer = (text) => text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
+const FULL_ROWS = [['Ann Bell', 'green', 'AB'], ['Bob Stone', 'blue', 'BS'], [HOSTILE, 'red', 'IO'], [LONG, 'teal', 'W'], ['🦊', 'orange', '🦊']]
+const BOARD = 17 // the cards on the first board that are not archived: Alpha to Epsilon and twelve more
+
+/** Thursday the 24th of December 2026, 10:15 in Berlin: where the clock of every page starts. It runs on from there. */
+const THURSDAY = new Date('2026-12-24T09:15:00Z')
+const desk = async (extra = {}) => {
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'Europe/Berlin', locale: 'en-US', ...extra })
+  await ctx.clock.install({ time: THURSDAY })
+  return ctx
+}
+/** The handles a scenario needs on a page. */
+const on = (page) => ({
+  T: (name) => page.locator(q(name)),
+  row: (id) => page.locator(q('members-row') + '[data-id="' + id + '"]'),
+  pickRow: (id) => page.locator(q('member-row') + '[data-id="' + id + '"] ' + q('member-toggle')),
+  swatch: (which, color) => page.locator(q(which === 'add' ? 'members-add' : 'members-editor') + ' ' + q('members-color') + '[data-color="' + color + '"]'),
+  tileOf: (id) => page.locator(q('card-tile') + '[data-id="' + id + '"]'),
+  option: (value) => page.locator(q('filter-option-members') + '[data-id="' + value + '"]'),
+  press: (key) => page.keyboard.press(key),
+  /** The sheet "Members", through the "⋯" menu. */
+  async openSheet() {
+    await page.locator(q('app-menu')).click()
+    await page.locator(q('menu-members')).click()
+    await until(page, () => !!document.querySelector('[data-test="members-sheet"]'))
+  },
+  /** The picker of a card, through the card's menu. */
+  async openPicker(id) {
+    const tile = page.locator(q('card-tile') + '[data-id="' + id + '"]')
+    await tile.hover()
+    await tile.locator(q('card-menu')).click()
+    await page.locator(q('card-menu-members')).click()
+    await until(page, () => !!document.querySelector('[data-test="member-picker"]'))
+  },
+})
+
+try {
+  // =================================================================================================================
+  // The main page: a workspace without members, linked to its stand-in file, so that every action can be seen to be
+  // saved once.
+  // =================================================================================================================
+  const FILE = 'm8-members.html'
+  b.server.put('/' + FILE, bare.text)
+  const page = await open(await desk(), '/' + FILE)
+  const { T, row, pickRow, swatch, tileOf, option, press, openSheet, openPicker } = on(page)
+  const ids = { ...bare.ids }
+  /** The save counter in the file once the page has nothing left to save. One more than before: one write. */
+  const rev = () =>
+    inPage(page, async (name) => {
+      await window.__t.saved()
+      return window.__t.dataOf(await window.__t.read(name)).rev
+    }, FILE)
+  /** Run a gesture and say what it cost: the change events it made, and how many times the file was written. */
+  async function cost(gesture) {
+    await log(page)
+    const before = await rev()
+    await gesture()
+    await page.waitForTimeout(80)
+    const events = await log(page)
+    return [events, (await rev()) - before]
+  }
+
+  await scenario('boot', async () => {
+    await inPage(page, async (name) => {
+      await window.__t.seed(name, await (await fetch(location.href)).text())
+      await window.__t.link(name)
+      await window.__t.saved()
+    }, FILE)
+    t.eq([await M(page, 'hooks'), await M(page, 'clean')], [['openMembers', 'memberPicker'], true], 'the module sets its two hooks, openMembers and memberPicker, and puts nothing on window')
+    t.eq(await M(page, 'parts'), { tile: [['face', true]], dialog: [['meta', true], ['action', true]], cardMenu: [true], keys: [['m', 'card', 'card', true]], filter: [['Members', true]], text: 1, lanes: [['Members', true]] }, 'it hands in its parts under the keys docs/BOARD.md fixes: a tile part in the zone "face", a box and an action for the card dialog, a card-menu row, the key m, the facet "members", searched text, the lanes part "member"; each with an order, the key row between 16 and 99')
+    t.eq([await log(page), await M(page, 'me'), await inPage(page, () => window.planfile.store.canUndo), await M(page, 'pop'), await M(page, 'sheet')], [[], null, false, null, null], 'mounting it changed nothing and opened nothing; nobody is "me"')
+    t.eq([await M(page, 'count', 'card-faces'), await M(page, 'count', 'card-members')], [0, 0], 'a workspace without members: no tile has a face, nor an empty place for one')
+    await T('filter-button').click()
+    t.eq([(await M(page, 'facets')).filter((f) => f[0] === 'members'), await M(page, 'count', 'filter-option-members')], [[], 0], 'and the Filter menu has no section "Members"')
+    await press('Escape')
+  })
+
+  // =================================================================================================================
+  // X2, add: the sheet "Members", from the "⋯" menu.
+  // =================================================================================================================
+  await scenario('add members', async () => {
+    await T('app-menu').click()
+    t.eq([await T('menu-members').textContent(), await T('menu-members').getAttribute('role'), await inPage(page, () => {
+      const rows = Array.from(document.querySelectorAll('.pf-pop [data-test]')).map((el) => el.getAttribute('data-test'))
+      return rows.indexOf('menu-members') > rows.indexOf('menu-boards') && rows.indexOf('menu-members') < rows.indexOf('theme-light') && rows.indexOf('menu-members') >= 0
+    })], ['Members…', 'menuitem', true], 'the "⋯" menu has a row "Members…" in its workspace group')
+    await T('menu-members').click()
+    await see(page, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, 'a click on it opens the sheet "Members": a modal dialog of that name')
+    t.eq([await M(page, 'focus'), await M(page, 'rows'), await M(page, 'visible', 'members-none'), await M(page, 'form', 'add')], ['members-name:add', [], true, { name: '', color: 'green', letters: '', error: '', invalid: null }], 'the focus is in the name of a new member; nobody is listed yet, and a line says so; the first colour is chosen')
+    t.eq(await M(page, 'swatches', 'add'), COLOR_NAMES.map((name, i) => [name, 'radio', String(i === 0), i === 0 ? 0 : -1]), 'the nine colours of the registry are radio buttons with their names; the chosen one is the one Tab stops on')
+
+    await T('members-add').locator(q('members-name')).fill('Ann Bell')
+    t.eq((await M(page, 'form', 'add')).letters, 'AB', 'while a name is typed the chosen colour shows the face it will be: the initials')
+    let spent = await cost(() => T('members-add-go').click())
+    t.eq(spent, [['local:Add member'], 1], 'a click on "Add member" is one transaction, "Add member", and one write of the file')
+    await see(page, 'rows', [], [['Ann Bell', 'green', 'AB', 'false']], 'the member is a row of the sheet: a face with the initials in the colour, and the name')
+    t.eq([await membersIn(page), await M(page, 'rows')], [[['Ann Bell', 'green']], [['Ann Bell', 'green', 'AB', 'false']]], 'X2: add: a name typed into the sheet "Members" and "Add member" clicked: the member is in the store with the colour that was chosen, and is a row of the sheet with its face')
+    t.eq([await M(page, 'focus'), await M(page, 'form', 'add'), await M(page, 'visible', 'members-none')], ['members-name:add', { name: '', color: 'yellow', letters: '', error: '', invalid: null }, false], 'the form is empty again with the focus in it, for the next one; it offers the next colour nobody has')
+
+    await page.keyboard.type('Bob Stone')
+    await swatch('add', 'pink').click()
+    t.eq(await M(page, 'form', 'add'), { name: 'Bob Stone', color: 'pink', letters: 'BS', error: '', invalid: null }, 'a click on a colour chooses it')
+    await T('members-add').locator(q('members-name')).click()
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, await membersIn(page), (await M(page, 'rows'))[1]], [[['local:Add member'], 1], [['Ann Bell', 'green'], ['Bob Stone', 'pink']], ['Bob Stone', 'pink', 'BS', 'false']], 'X2: add: a name typed, pink clicked and Enter pressed in the field: one transaction and one write; the store has the member in pink and the sheet shows the row')
+
+    // two members may not have the same name; an empty name is none
+    await page.keyboard.type('  ann BELL ')
+    spent = await cost(() => T('members-add-go').click())
+    t.eq([spent, await M(page, 'form', 'add'), await M(page, 'focus'), page.dialogs], [[[], 0], { name: '  ann BELL ', color: 'yellow', letters: 'AB', error: 'There is already a member called “Ann Bell”', invalid: 'true' }, 'members-name:add', []], 'a name another member has, whatever the case and the spaces around it, adds nobody: the form says so under the field, which is marked invalid and keeps what was typed and the focus; no browser dialog')
+    t.eq(await T('members-error').first().getAttribute('role'), 'alert', 'the message is an alert, so it is read out')
+    await page.keyboard.type('a')
+    t.eq((await M(page, 'form', 'add')).error + '|' + (await M(page, 'form', 'add')).invalid, '|null', 'the next key takes the message away')
+    await T('members-add').locator(q('members-name')).fill('   ')
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, (await M(page, 'form', 'add')).error, (await membersIn(page)).length], [[[], 0], 'A member needs a name', 2], 'a name of spaces alone adds nobody either: "A member needs a name"')
+    await T('members-add').locator(q('members-name')).fill('Cy')
+    await press('Enter')
+    await see(page, 'rows', [], [['Ann Bell', 'green', 'AB', 'false'], ['Bob Stone', 'pink', 'BS', 'false'], ['Cy', 'yellow', 'C', 'false']], 'a third one: the rows are in the order the members were added')
+    Object.assign(ids, { ann: (await idsByName(page))['Ann Bell'], bob: (await idsByName(page))['Bob Stone'], cy: (await idsByName(page)).Cy })
+    t.eq([await M(page, 'rowIds'), (await M(page, 'rowNames'))[0]], [[ids.ann, ids.bob, ids.cy], ['This is me: Ann Bell', 'Edit Ann Bell', 'Delete Ann Bell']], 'the rows carry the member ids, and the three controls of a row are named after its member')
+  })
+
+  // =================================================================================================================
+  // X2, rename and recolour: the pencil of a row.
+  // =================================================================================================================
+  await scenario('rename and recolour', async () => {
+    await row(ids.ann).locator(q('members-edit')).click()
+    await see(page, 'form', ['edit'], { name: 'Ann Bell', color: 'green', letters: 'AB', error: '', invalid: null }, 'the pencil of a row turns it into a form with the name and the colour the member has')
+    t.eq([await M(page, 'focus'), await inPage(page, () => [document.activeElement.selectionStart, document.activeElement.selectionEnd]), await M(page, 'count', 'members-editor'), await row(ids.ann).locator(q('members-row-name')).isVisible()], ['members-name:' + ids.ann, [0, 8], 1, false], 'the focus is in the name, which is selected, so typing replaces it; the form stands in the place of the row')
+    await page.keyboard.type('Ann Marie Carter')
+    let spent = await cost(() => T('members-save').click())
+    t.eq(spent, [['local:Rename member'], 1], 'a new name and "Save": one transaction, "Rename member", and one write')
+    await see(page, 'rows', [], [['Ann Marie Carter', 'green', 'AC', 'false'], ['Bob Stone', 'pink', 'BS', 'false'], ['Cy', 'yellow', 'C', 'false']], 'the row is back with the new name and the initials of it')
+    t.eq([await membersIn(page), (await M(page, 'rows'))[0], await M(page, 'focus')], [[['Ann Marie Carter', 'green'], ['Bob Stone', 'pink'], ['Cy', 'yellow']], ['Ann Marie Carter', 'green', 'AC', 'false'], 'members-edit:' + ids.ann], 'X2: rename: the pencil of a row clicked, a new name typed and "Save" clicked: the store has the new name, the row shows it with new initials, and the focus is back on the pencil')
+
+    await row(ids.ann).locator(q('members-edit')).click()
+    await swatch('edit', 'purple').click()
+    t.eq(await M(page, 'form', 'edit'), { name: 'Ann Marie Carter', color: 'purple', letters: 'AC', error: '', invalid: null }, 'in the form a click on another colour chooses it')
+    spent = await cost(() => T('members-save').click())
+    t.eq([spent, await membersIn(page), (await M(page, 'rows'))[0]], [[['local:Recolour member'], 1], [['Ann Marie Carter', 'purple'], ['Bob Stone', 'pink'], ['Cy', 'yellow']], ['Ann Marie Carter', 'purple', 'AC', 'false']], 'X2: recolour: the pencil clicked, purple clicked and "Save" clicked: one transaction "Recolour member" and one write; the store has the colour and the face of the row is purple')
+
+    // both at once; a name that is taken; nothing changed; Cancel and Escape
+    await row(ids.cy).locator(q('members-edit')).click()
+    await page.keyboard.type('Cyrus')
+    await swatch('edit', 'teal').click()
+    await T('members-editor').locator(q('members-name')).click()
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, (await membersIn(page))[2], await M(page, 'focus')], [[['local:Edit member'], 1], ['Cyrus', 'teal'], 'members-edit:' + ids.cy], 'a name and a colour changed together and Enter in the field: ONE transaction, "Edit member"')
+    await row(ids.cy).locator(q('members-edit')).click()
+    await page.keyboard.type('BOB stone')
+    spent = await cost(() => T('members-save').click())
+    t.eq([spent, await M(page, 'form', 'edit'), page.dialogs], [[[], 0], { name: 'BOB stone', color: 'teal', letters: 'BS', error: 'There is already a member called “Bob Stone”', invalid: 'true' }, []], 'renaming to the name of another member changes nothing and says so in the form')
+    spent = await cost(() => T('members-cancel').click())
+    t.eq([spent, await M(page, 'form', 'edit'), (await M(page, 'rows'))[2], await M(page, 'focus')], [[[], 0], null, ['Cyrus', 'teal', 'C', 'false'], 'members-edit:' + ids.cy], '"Cancel" closes the form and changes nothing; the focus is back on the pencil')
+    await row(ids.bob).locator(q('members-edit')).click()
+    spent = await cost(() => T('members-save').click())
+    t.eq([spent, await M(page, 'form', 'edit')], [[[], 0], null], '"Save" with nothing changed closes the form without a transaction')
+    await row(ids.bob).locator(q('members-edit')).click()
+    await page.keyboard.type('Nobody')
+    await press('Escape')
+    t.eq([await M(page, 'form', 'edit'), !!(await M(page, 'sheet')), await M(page, 'focus'), await log(page)], [null, true, 'members-edit:' + ids.bob, []], 'Escape leaves the form, not the sheet, and saves nothing')
+    await row(ids.ann).locator(q('members-edit')).click()
+    await row(ids.cy).locator(q('members-edit')).click()
+    t.eq([await M(page, 'count', 'members-editor'), await M(page, 'focus')], [1, 'members-name:' + ids.cy], 'one row is edited at a time: the pencil of another row closes the first form')
+    await press('Escape')
+  })
+
+  // =================================================================================================================
+  // "This is me": interface state, never in the file.
+  // =================================================================================================================
+  await scenario('this is me', async () => {
+    let spent = await cost(() => row(ids.bob).locator(q('members-me')).click())
+    t.eq([spent, await M(page, 'me'), (await M(page, 'rows')).map((r) => r[3])], [[[], 0], ids.bob, ['false', 'true', 'false']], '"This is me" on a row: that member is "me" (ctx.state, key me) and the button is pressed; no transaction and no write, it is not content')
+    t.eq(await inPage(page, async ([name, id]) => [JSON.parse(localStorage.getItem('planfile:ui:' + window.planfile.store.docId)).me === id, JSON.stringify(window.__t.dataOf(await window.__t.read(name))).includes('"me"')], [FILE, ids.bob]), [true, false], 'it is remembered in this browser with the rest of the interface state, and is not in the file')
+    await row(ids.cy).locator(q('members-me')).click()
+    t.eq([await M(page, 'me'), (await M(page, 'rows')).map((r) => r[3])], [ids.cy, ['false', 'false', 'true']], 'on another row: that one is me now, and nobody else')
+    await row(ids.cy).locator(q('members-me')).click()
+    t.eq([await M(page, 'me'), (await M(page, 'rows')).map((r) => r[3])], [null, ['false', 'false', 'false']], 'pressed again: nobody is me')
+    await row(ids.bob).locator(q('members-me')).click()
+    await T('members-close').click()
+    t.eq([await M(page, 'sheet'), await M(page, 'focus')], [null, 'app-menu'], 'the close button closes the sheet, and the focus is back on the "⋯" button it was opened from')
+  })
+
+  // =================================================================================================================
+  // X2, assign to cards and avatars on tiles: the picker, from the card menu.
+  // =================================================================================================================
+  await scenario('assign by pointer', async () => {
+    await tileOf(ids.a).hover()
+    await tileOf(ids.a).locator(q('card-menu')).click()
+    t.eq([await T('card-menu-members').textContent(), await inPage(page, () => {
+      const rows = Array.from(document.querySelectorAll('.pf-pop [data-test^="card-menu-"]')).map((el) => el.getAttribute('data-test'))
+      return rows.indexOf('card-menu-members') > rows.indexOf('card-menu-labels') && rows.indexOf('card-menu-members') < rows.indexOf('card-menu-due') && rows.indexOf('card-menu-labels') >= 0
+    })], ['Members…', true], 'the card menu has a row "Members…", between "Labels…" and "Dates…"')
+    await T('card-menu-members').click()
+    await see(page, 'pop', [], { test: 'member-picker', card: ids.a, role: 'dialog', label: 'Members', inView: true }, 'a click on it opens the picker in place of the menu: a dialog called "Members", all of it inside the window')
+    await see(page, 'under', [null, ids.a], [0, 'under'], 'it hangs under the tile of the card')
+    t.eq([await M(page, 'focus'), await M(page, 'pick'), await M(page, 'pickIds'), await M(page, 'mine')], ['member-search', [['Ann Marie Carter', 'purple', 'AC', 'false'], ['Bob Stone', 'pink', 'BS', 'false'], ['Cyrus', 'teal', 'C', 'false']], [ids.ann, ids.bob, ids.cy], ['BS', 'pink', 'false', 'Assign to me']], 'the focus starts in the search field; every member is a row with its face and name, none ticked; on top is "Assign to me" with my face, since I am Bob')
+
+    let spent = await cost(() => pickRow(ids.ann).click())
+    t.eq(spent, [['local:Assign member'], 1], 'a click on a row is one transaction, "Assign member", and one write of the file')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter']], more: null, title: 'Ann Marie Carter', label: 'Member: Ann Marie Carter', role: 'img' }, 'the tile behind the popover repaints with the face')
+    t.eq([await onCard(page, ids.a), (await M(page, 'pick'))[0], (await M(page, 'pop')).test, await M(page, 'focus')], [['Ann Marie Carter'], ['Ann Marie Carter', 'purple', 'AC', 'true'], 'member-picker', 'member-toggle:' + ids.ann], 'X2: assign to cards: "Members…" of the card menu clicked and a member clicked in the picker: the store has the member on the card, the row is ticked, and the picker stays open with the focus on the row')
+    t.eq([await onCard(page, ids.a), await M(page, 'faces', ids.a), await M(page, 'faceLook', ids.a)], [['Ann Marie Carter'], { faces: [['purple', 'AC', 'Ann Marie Carter']], more: null, title: 'Ann Marie Carter', label: 'Member: Ann Marie Carter', role: 'img' }, { round: true, size: [24, 24], zone: 'card-faces', atEnd: true, controls: 0, inside: true }], 'X2: avatars on tiles: the card the store has the member on shows a round face of 24 px on its tile, with the initials in the member\'s colour and the name as its title, at the end of the badge row; it is a picture with a name, with nothing in it to press')
+    spent = await cost(() => pickRow(ids.ann).click())
+    t.eq([spent, await onCard(page, ids.a)], [[['local:Unassign member'], 1], []], 'a click on a ticked row is one transaction, "Unassign member", and one write')
+    await see(page, 'faces', [ids.a], null, 'and the face leaves the tile')
+    t.eq(await M(page, 'count', 'card-faces'), 0, 'with the zone it stood in: no empty place is left')
+    await press('Control+z')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter']], more: null, title: 'Ann Marie Carter', label: 'Member: Ann Marie Carter', role: 'img' }, 'Ctrl+Z with the picker open: the face is back')
+    t.eq([await log(page), (await M(page, 'pick'))[0][3], (await M(page, 'pop')).test, await M(page, 'focus')], [['undo:Unassign member'], 'true', 'member-picker', 'member-toggle:' + ids.ann], 'one undo step; the tick is back in place, the picker and the focus are where they were')
+
+    // "Assign to me"
+    spent = await cost(() => T('member-mine').click())
+    t.eq([spent, await onCard(page, ids.a), await M(page, 'mine'), (await M(page, 'pick'))[1]], [[['local:Assign member'], 1], ['Ann Marie Carter', 'Bob Stone'], ['BS', 'pink', 'true', 'Assign to me'], ['Bob Stone', 'pink', 'BS', 'true']], '"Assign to me" puts me on the card: one transaction; it is ticked, and so is my row')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter'], ['pink', 'BS', 'Bob Stone']], more: null, title: 'Ann Marie Carter, Bob Stone', label: 'Members: Ann Marie Carter, Bob Stone', role: 'img' }, 'the tile shows both faces, in the order of the workspace\'s members; its title is the names')
+
+    // the search field
+    await T('member-search').click()
+    await page.keyboard.type('CY')
+    await see(page, 'pick', [], [['Cyrus', 'teal', 'C', 'false']], 'typing filters the rows by name, whatever the case')
+    t.eq([await M(page, 'mine'), await M(page, 'text', 'member-create'), await M(page, 'visible', 'member-create')], [null, 'Add “CY”', true], 'while something is searched for, "Assign to me" steps aside; a name nobody has can be added')
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, await onCard(page, ids.a), await M(page, 'pick'), await M(page, 'focus'), await T('member-search').inputValue()], [[['local:Assign member'], 1], ['Ann Marie Carter', 'Bob Stone', 'Cyrus'], [['Cyrus', 'teal', 'C', 'true']], 'member-search', 'CY'], 'X2: assign to cards: a name typed into the search field of the picker and Enter pressed on the only match: one transaction; the store has the member on the card and the row is ticked; the field keeps its text and the focus')
+    await T('member-search').fill('ann MARIE carter')
+    t.eq([await M(page, 'pick'), await M(page, 'visible', 'member-create')], [[['Ann Marie Carter', 'purple', 'AC', 'true']], false], 'the whole name of a member, whatever the case: nothing to add, the member is there')
+    await T('member-search').fill('  ANN marie CARTER ')
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, await M(page, 'visible', 'member-create'), await onCard(page, ids.a), Object.keys(await idsByName(page)).sort()], [[['local:Unassign member'], 1], false, ['Bob Stone', 'Cyrus'], ['Ann Marie Carter', 'Bob Stone', 'Cyrus']], 'the same name in another case with spaces around it, and Enter: nobody is added a second time, there is no "Add" to press; the member that has the name is unticked')
+    spent = await cost(() => press('Enter'))
+    t.eq([spent, await onCard(page, ids.a)], [[['local:Assign member'], 1], ['Ann Marie Carter', 'Bob Stone', 'Cyrus']], 'and Enter again ticks it')
+
+    // a member made from what was typed
+    await T('member-search').fill('Dee Dee Ramone')
+    t.eq([await M(page, 'pick'), await M(page, 'text', 'member-none'), await M(page, 'text', 'member-create')], [[], 'No member is called “Dee Dee Ramone”', 'Add “Dee Dee Ramone”'], 'a name nobody has: no rows, a line that says so, and a button that adds it')
+    spent = await cost(() => T('member-create').click())
+    t.eq(spent, [['local:Add member'], 1], 'a click on it is ONE transaction, "Add member", for the member and its tick, and one write')
+    ids.dee = (await idsByName(page))['Dee Dee Ramone']
+    await see(page, 'pick', [], [['Ann Marie Carter', 'purple', 'AC', 'true'], ['Bob Stone', 'pink', 'BS', 'true'], ['Cyrus', 'teal', 'C', 'true'], ['Dee Dee Ramone', 'green', 'DR', 'true']], 'the field is empty again and the new member is the last row, ticked')
+    t.eq([await membersIn(page), await onCard(page, ids.a), await M(page, 'focus'), await T('member-search').inputValue()], [[['Ann Marie Carter', 'purple'], ['Bob Stone', 'pink'], ['Cyrus', 'teal'], ['Dee Dee Ramone', 'green']], ['Ann Marie Carter', 'Bob Stone', 'Cyrus', 'Dee Dee Ramone'], 'member-search', ''], 'X2: add: a name typed into the picker of a card and "Add …" clicked: the store has the new member, in the first colour nobody has, and has it on the card; the picker shows it ticked')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter'], ['pink', 'BS', 'Bob Stone'], ['teal', 'C', 'Cyrus']], more: ['+1', 'Dee Dee Ramone'], title: 'Ann Marie Carter, Bob Stone, Cyrus, Dee Dee Ramone', label: 'Members: Ann Marie Carter, Bob Stone, Cyrus, Dee Dee Ramone', role: 'img' }, 'X2: avatars on tiles: a card with four members shows three faces and "+1", whose title is the one that is counted; the title of the whole is all four names')
+
+    // one undo for the member and its tick: with the Undo button of the top bar, which closes the picker on the way
+    spent = await cost(() => T('undo').click())
+    t.eq([spent, await membersIn(page).then((all) => all.length), await onCard(page, ids.a), await M(page, 'pop')], [[['undo:Add member'], 1], 3, ['Ann Marie Carter', 'Bob Stone', 'Cyrus'], null], 'ONE undo takes back the new member and its tick; the press outside closed the picker')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter'], ['pink', 'BS', 'Bob Stone'], ['teal', 'C', 'Cyrus']], more: null, title: 'Ann Marie Carter, Bob Stone, Cyrus', label: 'Members: Ann Marie Carter, Bob Stone, Cyrus', role: 'img' }, 'three faces and no count')
+    await T('redo').click()
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter'], ['pink', 'BS', 'Bob Stone'], ['teal', 'C', 'Cyrus']], more: ['+1', 'Dee Dee Ramone'], title: 'Ann Marie Carter, Bob Stone, Cyrus, Dee Dee Ramone', label: 'Members: Ann Marie Carter, Bob Stone, Cyrus, Dee Dee Ramone', role: 'img' }, 'and one redo brings both back')
+
+    // closing; "Manage members…"
+    await openPicker(ids.a)
+    await T('member-close').click()
+    t.eq([await M(page, 'pop'), await M(page, 'focus')], [null, 'card-tile:' + ids.a], 'the close button closes the picker and the focus is back on the tile of the card')
+    await openPicker(ids.a)
+    await press('Escape')
+    t.eq([await M(page, 'pop'), await M(page, 'focus')], [null, 'card-tile:' + ids.a], 'so does Escape')
+    await openPicker(ids.a)
+    t.eq(await T('member-manage').textContent(), 'Manage members…', 'under the rows: "Manage members…"')
+    await T('member-manage').click()
+    await see(page, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, 'it closes the picker and opens the sheet "Members"')
+    t.eq([await M(page, 'pop'), await M(page, 'rowIds')], [null, [ids.ann, ids.bob, ids.cy, ids.dee]], 'with the member that was made in the picker among its rows')
+    await press('Escape')
+    t.eq([await M(page, 'sheet'), await M(page, 'focus')], [null, 'card-tile:' + ids.a], 'Escape closes the sheet, and the focus is back on the tile the picker hung on')
+  })
+
+  // =================================================================================================================
+  // The card dialog: the box "Members" and the action "Members".
+  // =================================================================================================================
+  await scenario('the card dialog', async () => {
+    await tileOf(ids.b).click()
+    await until(page, () => !!document.querySelector('[data-test="card-dialog"]'))
+    await see(page, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'true', faces: [], text: 'Add members', label: 'Add members', disabled: false, expanded: null }, 'the dialog of a card without members has a box "Members" with a quiet button "Add members"')
+    t.eq(await inPage(page, () => {
+      const meta = document.querySelector('[data-test="dialog-meta"]')
+      const box = meta.querySelector('[data-key="members"]')
+      const heads = Array.from(meta.children).filter((el) => el.getClientRects().length).map((el) => el.querySelector('h3').textContent)
+      const acts = Array.from(document.querySelectorAll('[data-test^="dialog-act-"]')).map((el) => el.getAttribute('data-test'))
+      const between = (list, a, x, z) => list.indexOf(a) >= 0 && list.indexOf(a) < list.indexOf(x) && list.indexOf(x) < list.indexOf(z)
+      return [between(heads, 'Labels', 'Members', 'Dates'), between(acts, 'dialog-act-labels', 'dialog-act-members', 'dialog-act-due'), document.querySelector('[data-test="dialog-act-members"]').textContent, box.parentElement === meta]
+    }), [true, true, 'Members', true], 'the box stands between "Labels" and "Dates", and the action "Members" between the actions "Labels" and "Dates"')
+    await T('members-value').click()
+    await see(page, 'pop', [], { test: 'member-picker', card: ids.b, role: 'dialog', label: 'Members', inView: true }, 'a click on the box opens the picker of that card')
+    await see(page, 'under', [q('members-value')], [0, 'under'], 'under the button')
+    t.eq((await M(page, 'box')).expanded, 'true', 'and the button says that it is expanded')
+    const spent = await cost(() => pickRow(ids.bob).click())
+    t.eq(spent, [['local:Assign member'], 1], 'a member clicked there: one transaction, one write')
+    await see(page, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: [['pink', 'BS', 'Bob Stone']], text: 'BS', label: 'Members: Bob Stone', disabled: false, expanded: 'true' }, 'the box shows the face, and is named after the members for assistive technology')
+    t.eq([await onCard(page, ids.b), (await M(page, 'box')).faces, await M(page, 'faces', ids.b)], [['Bob Stone'], [['pink', 'BS', 'Bob Stone']], { faces: [['pink', 'BS', 'Bob Stone']], more: null, title: 'Bob Stone', label: 'Member: Bob Stone', role: 'img' }], 'X2: assign to cards: a card opened, its box "Members" clicked and a member clicked: the store has the member on the card, the box of the dialog shows the face, and so does the tile behind the dialog')
+    await T('members-value').click()
+    t.eq([await M(page, 'pop'), await M(page, 'focus'), (await M(page, 'box')).expanded], [null, 'members-value', 'false'], 'a second click on the box closes the picker; the focus stays on the box')
+    await T('dialog-act-members').click()
+    await see(page, 'under', [q('dialog-act-members')], [0, 'under'], 'the action "Members" opens the same picker under itself')
+    t.eq([(await M(page, 'pop')).card, (await M(page, 'pick'))[1]], [ids.b, ['Bob Stone', 'pink', 'BS', 'true']], 'for the same card')
+    await press('Escape')
+    t.eq([await M(page, 'pop'), await M(page, 'focus'), await M(page, 'count', 'card-dialog')], [null, 'dialog-act-members', 1], 'Escape closes the picker and not the dialog; the focus is back on the action')
+    await press('Escape')
+    await see(page, 'count', ['card-dialog'], 0, 'the next Escape closes the dialog')
+  })
+
+  // =================================================================================================================
+  // The key m, and its row in the shortcuts sheet.
+  // =================================================================================================================
+  await scenario('the key m', async () => {
+    await tileOf(ids.c).focus()
+    await log(page)
+    await press('m')
+    await see(page, 'pop', [], { test: 'member-picker', card: ids.c, role: 'dialog', label: 'Members', inView: true }, 'm on a focused card opens the picker of that card')
+    await see(page, 'under', [null, ids.c], [0, 'under'], 'under its tile')
+    await page.keyboard.type('m')
+    t.eq([await T('member-search').inputValue(), await M(page, 'pop').then((p) => p.test)], ['m', 'member-picker'], 'in the picker m is a letter: it goes into the search field')
+    await press('Escape')
+    t.eq([await M(page, 'pop'), await M(page, 'focus'), await log(page)], [null, 'card-tile:' + ids.c, []], 'Escape closes it, the focus is back on the card, and nothing was changed')
+    await press('?')
+    await until(page, () => !!document.querySelector('[data-test="shortcuts"]'))
+    t.eq(await inPage(page, () => {
+      const el = document.querySelector('[data-test="shortcut-row"][data-key="members"]')
+      return el ? [el.closest('[data-test="shortcut-group"]').getAttribute('data-group'), el.querySelector('dt').textContent, el.querySelector('dd').textContent] : null
+    }), ['card', 'Members', 'M'], 'the shortcuts sheet lists it with the keys of a card: "Members", M')
+    await press('Escape')
+  })
+
+  // =================================================================================================================
+  // X2, filter by member: the facet "Members" of the Filter menu, and the text field.
+  // =================================================================================================================
+  await scenario('filter by member', async () => {
+    // Alpha has Ann, Bob, Cyrus and Dee; Beta has Bob; I am Bob.
+    t.eq([(await M(page, 'tiles')).length, await M(page, 'filter')], [BOARD, null], 'no filter: every card of the board is on screen')
+    await T('filter-button').click()
+    t.eq([(await M(page, 'facets')).filter((f) => f[0] === 'members'), await M(page, 'options')], [[['members', 'Members']], [['@me', 'Assigned to me', 'false'], ['@none', 'No members', 'false'], [ids.ann, 'Ann Marie Carter', 'false'], [ids.bob, 'Bob Stone', 'false'], [ids.cy, 'Cyrus', 'false'], [ids.dee, 'Dee Dee Ramone', 'false']]], 'now that there are members the Filter menu has a section "Members": "Assigned to me", since I am somebody, "No members", and every member')
+    let spent = await cost(() => option(ids.dee).click())
+    await see(page, 'tiles', [], ['Alpha'], 'a click on a member leaves the cards of that member on screen')
+    t.eq([spent, await M(page, 'filter'), (await M(page, 'options')).filter((o) => o[2] === 'true').map((o) => o[0]), await M(page, 'tiles'), await onCard(page, ids.a).then((names) => names.includes('Dee Dee Ramone'))], [[[], 0], [ids.dee], [ids.dee], ['Alpha'], true], 'X2: filter by member: the Filter menu opened and a member clicked: only the card the store has that member on is on screen; the option is ticked; the filter is interface state: no transaction, no write')
+    await option(ids.dee).click()
+    await option(ids.bob).click()
+    await see(page, 'tiles', [], ['Alpha', 'Beta'], 'another member: the cards of that one')
+    await option(ids.cy).click()
+    await see(page, 'tiles', [], ['Alpha', 'Beta'], 'two members ticked: the cards of either')
+    await option(ids.cy).click()
+    await option(ids.bob).click()
+    await option('@none').click()
+    await until(page, () => window.__m.tiles().length === 15)
+    t.eq([(await M(page, 'tiles')).length, (await M(page, 'tiles')).filter((title) => title === 'Alpha' || title === 'Beta'), await M(page, 'filter')], [BOARD - 2, [], ['@none']], 'X2: filter by member: "No members" clicked: the two cards that have members leave the screen and the fifteen without stay')
+    await option('@none').click()
+    await option('@me').click()
+    await see(page, 'tiles', [], ['Alpha', 'Beta'], 'X2: filter by member: "Assigned to me" clicked, I being Bob: the cards the store has Bob on are on screen')
+    await option('@me').click()
+    await press('Escape')
+    await until(page, (n) => window.__m.tiles().length === n, BOARD)
+    t.eq([(await M(page, 'tiles')).length, await M(page, 'filter')], [BOARD, null], 'everything unticked: no filter is left')
+
+    // the text field of the filter
+    await T('filter-text').fill('ramone')
+    await see(page, 'tiles', [], ['Alpha'], 'X2: filter by member: a part of a member\'s name typed into the filter field: the card the store has that member on is found by it')
+    await T('filter-text').fill('BOB st')
+    await see(page, 'tiles', [], ['Alpha', 'Beta'], 'whatever the case')
+    await T('filter-text').fill('')
+    await until(page, (n) => window.__m.tiles().length === n, BOARD)
+    t.eq(await log(page), [], 'filtering changed nothing in the workspace')
+  })
+
+  // =================================================================================================================
+  // X2, remove: the bin of a row. The member comes off every card in the same transaction, and Undo brings it back.
+  // =================================================================================================================
+  await scenario('remove a member', async () => {
+    // Bob is on Alpha and Beta, and on an archived card; the filter shows his cards; he is "me".
+    await elsewhere(page, (tx, store, [z, bob]) => tx.update(z, { assignees: [bob] }), [ids.z, ids.bob])
+    await T('filter-button').click()
+    await option(ids.bob).click()
+    await press('Escape')
+    await see(page, 'tiles', [], ['Alpha', 'Beta'], 'the scene: the filter shows the cards of Bob')
+    await openSheet()
+    t.eq([await M(page, 'rowIds'), await M(page, 'me')], [[ids.ann, ids.bob, ids.cy, ids.dee], ids.bob], 'the sheet lists four members; I am Bob')
+    const spent = await cost(() => row(ids.bob).locator(q('members-delete')).click())
+    t.eq(spent, [['local:Delete member'], 1], 'a click on the bin of a row is one transaction, "Delete member", and one write of the file')
+    await see(page, 'rowIds', [], [ids.ann, ids.cy, ids.dee], 'the row is gone')
+    t.eq([await membersIn(page), await M(page, 'rowIds'), await M(page, 'toasts'), page.dialogs], [[['Ann Marie Carter', 'purple'], ['Cyrus', 'teal'], ['Dee Dee Ramone', 'green']], [ids.ann, ids.cy, ids.dee], [['info', 'Deleted the member “Bob Stone”, who was on 3 cards', 'Undo']], []], 'X2: remove: the bin of a row clicked: the member is gone from the store and from the sheet; no question is asked: a toast says what was done, on how many cards, and offers Undo')
+    t.eq([await rawOn(page, ids.a), await rawOn(page, ids.b), await rawOn(page, ids.z), await M(page, 'faces', ids.b)], [[ids.ann, ids.cy, ids.dee], [], [], null], 'X2: remove: in the same transaction the member came off every card, the archived one too: no card of the store names it any more, and the tile that showed only its face shows none')
+    await see(page, 'faces', [ids.a], { faces: [['purple', 'AC', 'Ann Marie Carter'], ['teal', 'C', 'Cyrus'], ['green', 'DR', 'Dee Dee Ramone']], more: null, title: 'Ann Marie Carter, Cyrus, Dee Dee Ramone', label: 'Members: Ann Marie Carter, Cyrus, Dee Dee Ramone', role: 'img' }, 'the tile of a card with others keeps theirs')
+    t.eq([await M(page, 'focus'), await M(page, 'me')], ['members-delete:' + ids.cy, null], 'the focus is on the bin of the row that took its place; Bob was "me": nobody is now')
+    await until(page, (n) => window.__m.tiles().length === n, BOARD)
+    t.eq([await M(page, 'filter'), (await M(page, 'tiles')).length], [null, BOARD], 'a filter that asked for the member lets go of it: all cards are back')
+
+    const back = await cost(() => T('toast-action').click())
+    t.eq(back, [['undo:Delete member'], 1], 'a click on "Undo" in the toast is one undo step and one write')
+    await see(page, 'rowIds', [], [ids.ann, ids.bob, ids.cy, ids.dee], 'the row is back in its place')
+    t.eq([await membersIn(page).then((all) => all[1]), await rawOn(page, ids.a), await rawOn(page, ids.b), await rawOn(page, ids.z), await M(page, 'me'), (await M(page, 'rows'))[1]], [['Bob Stone', 'pink'], [ids.ann, ids.bob, ids.cy, ids.dee], [ids.bob], [ids.bob], ids.bob, ['Bob Stone', 'pink', 'BS', 'true']], 'X2: remove: "Undo" clicked in the toast: ONE undo brings the member back in the store, on all three cards, and as a row of the sheet; it is "me" again')
+    await see(page, 'faces', [ids.b], { faces: [['pink', 'BS', 'Bob Stone']], more: null, title: 'Bob Stone', label: 'Member: Bob Stone', role: 'img' }, 'and its face is back on the tiles')
+    t.eq(await M(page, 'toasts'), [], 'the toast is gone: there is nothing left to undo by it')
+
+    // a member that is on no card
+    await row(ids.dee).locator(q('members-edit')).click()
+    await press('Escape')
+    await elsewhere(page, (tx, store, [a, dee]) => tx.update(a, { assignees: store.value(store.get(a), 'assignees').filter((id) => id !== dee) }), [ids.a, ids.dee])
+    await row(ids.dee).locator(q('members-delete')).click()
+    await see(page, 'toasts', [], [['info', 'Deleted the member “Dee Dee Ramone”', 'Undo']], 'a member that is on no card: the toast names it and counts nothing')
+    t.eq(await M(page, 'focus'), 'members-delete:' + ids.cy, 'the last row deleted: the focus is on the bin of the row before it')
+    await T('members-close').click()
+    const inFile = await inPage(page, async (name) => {
+      await window.__t.saved()
+      const data = window.__t.dataOf(await window.__t.read(name))
+      return data.records.filter((r) => r.type === 'member' && !r.deleted).map((r) => [r.name, r.color]).sort()
+    }, FILE)
+    t.eq(inFile, [['Ann Marie Carter', 'purple'], ['Bob Stone', 'pink'], ['Cyrus', 'teal']], 'what was done to the members is in the file')
+    await inPage(page, () => document.querySelectorAll('[data-test="toast-close"]').forEach((el) => el.click()))
+    t.eq((await M(page, 'toasts')).filter((toast) => toast[0] === 'error'), [], 'no error toast in all of this')
+  })
+
+  // =================================================================================================================
+  // Keyboard alone: the sheet and the picker without a pointer.
+  // =================================================================================================================
+  await scenario('keyboard alone', async () => {
+    b.server.put('/m8-members-keys.html', bare.text)
+    const p = await open(await desk(), '/m8-members-keys.html')
+    const d = on(p)
+    const walk = async (key, times) => {
+      const seenAt = []
+      for (let i = 0; i < times; i++) {
+        await d.press(key)
+        seenAt.push(await M(p, 'focus'))
+      }
+      return seenAt
+    }
+    await d.T('app-menu').focus()
+    await d.press('Enter')
+    for (let i = 0; i < 30 && (await M(p, 'focus')) !== 'menu-members'; i++) await d.press('ArrowDown')
+    t.eq(await M(p, 'focus'), 'menu-members', 'by keyboard alone: Enter on "⋯" and the arrows reach the row "Members…"')
+    await d.press('Enter')
+    await see(p, 'focus', [], 'members-name:add', 'Enter opens the sheet with the focus in the name of a new member')
+    await p.keyboard.type('Zoë Åberg')
+    t.eq(await walk('Tab', 1), ['members-color:add:green'], 'Tab goes from the name to the chosen colour: the nine colours are one stop')
+    t.eq([await walk('ArrowRight', 2), await walk('End', 1), await walk('ArrowRight', 1), await walk('ArrowLeft', 1), await walk('Home', 1), await walk('ArrowDown', 1), await walk('ArrowUp', 1)], [['members-color:add:yellow', 'members-color:add:orange'], ['members-color:add:gray'], ['members-color:add:green'], ['members-color:add:gray'], ['members-color:add:green'], ['members-color:add:yellow'], ['members-color:add:green']], 'the arrow keys move the choice through the colours and round the ends; Home and End go to the first and the last')
+    await d.press('End')
+    t.eq(await M(p, 'form', 'add'), { name: 'Zoë Åberg', color: 'gray', letters: 'ZÅ', error: '', invalid: null }, 'the colour the focus is on is the chosen one')
+    t.eq(await walk('Tab', 1), ['members-add-go:add'], 'Tab goes on to "Add member"')
+    await log(p)
+    await d.press('Enter')
+    await see(p, 'rows', [], [['Zoë Åberg', 'gray', 'ZÅ', 'false']], 'X2: add: by keyboard alone, a name typed, End pressed on the colours and Enter on "Add member": the sheet shows the member in gray')
+    t.eq([await membersIn(p), await log(p), await M(p, 'focus')], [[['Zoë Åberg', 'gray']], ['local:Add member'], 'members-name:add'], 'X2: add: by keyboard alone: the store has the member, in one transaction; the focus is back in the name for the next one')
+    await p.keyboard.type('Yan')
+    await d.press('Enter')
+    await see(p, 'rows', [], [['Zoë Åberg', 'gray', 'ZÅ', 'false'], ['Yan', 'green', 'Y', 'false']], 'a second one, with Enter in the field')
+    const k = await idsByName(p)
+    const zoe = k['Zoë Åberg']
+    const yan = k.Yan
+
+    // the rows: "This is me", the pencil, the bin
+    t.eq(await walk('Tab', 5), ['members-color:add:yellow', 'members-add-go:add', 'members-me:' + zoe, 'members-edit:' + zoe, 'members-delete:' + zoe], 'Tab goes through the form and on through the controls of the first row')
+    t.eq(await walk('Shift+Tab', 2), ['members-edit:' + zoe, 'members-me:' + zoe], 'and Shift+Tab back')
+    await d.press('Space')
+    t.eq([await M(p, 'me'), (await M(p, 'rows'))[0][3], await M(p, 'focus'), await log(p)], [zoe, 'true', 'members-me:' + zoe, ['local:Add member']], 'Space on "This is me" makes that member me; the focus stays on the button')
+    await d.press('Tab')
+    await d.press('Enter')
+    await see(p, 'focus', [], 'members-name:' + zoe, 'Enter on the pencil opens the form of the row with the focus in the name')
+    await p.keyboard.type('Zoe Berg')
+    t.eq(await walk('Tab', 1), ['members-color:' + zoe + ':gray'], 'Tab goes to its colours')
+    await d.press('Home')
+    await d.press('ArrowRight')
+    t.eq(await walk('Tab', 2), ['members-save:' + zoe, 'members-cancel:' + zoe], 'and on to "Save" and "Cancel"')
+    await d.press('Shift+Tab')
+    await d.press('Enter')
+    await see(p, 'rows', [], [['Zoe Berg', 'yellow', 'ZB', 'true'], ['Yan', 'green', 'Y', 'false']], 'X2: rename: by keyboard alone, Enter on the pencil, a new name typed and Enter on "Save": the row shows the new name')
+    t.eq([await membersIn(p), await log(p), await M(p, 'focus')], [[['Zoe Berg', 'yellow'], ['Yan', 'green']], ['local:Edit member'], 'members-edit:' + zoe], 'X2: recolour: by keyboard alone, in the same form Home and the right arrow on the colours: the store has the new name and yellow, in one transaction; the focus is back on the pencil')
+    await d.press('Enter')
+    await d.press('Escape')
+    t.eq([await M(p, 'form', 'edit'), !!(await M(p, 'sheet')), await M(p, 'focus')], [null, true, 'members-edit:' + zoe], 'Escape leaves the form of a row; the sheet stays and the focus is on the pencil')
+    const round = await walk('Tab', 12)
+    t.eq([round.every((at) => /^members-/.test(at || '')), new Set(round).size, round[0], await p.evaluate(() => !!document.activeElement.closest('[data-test="members-sheet"]'))], [true, 10, 'members-delete:' + zoe, true], 'rule 11: Tab stays inside the sheet: ten stops (the close button, the name, the colours, "Add member", three controls for each of the two rows), round and round')
+    for (let i = 0; i < 12 && (await M(p, 'focus')) !== 'members-delete:' + zoe; i++) await d.press('Tab')
+    await d.press('Enter')
+    await see(p, 'rowIds', [], [yan], 'X2: remove: by keyboard alone, Enter on the bin of a row: the row is gone')
+    t.eq([await membersIn(p), await log(p), await M(p, 'focus'), await M(p, 'me'), await M(p, 'toasts')], [[['Yan', 'green']], ['local:Delete member'], 'members-delete:' + yan, null, [['info', 'Deleted the member “Zoe Berg”', 'Undo']]], 'X2: remove: by keyboard alone: the member is gone from the store in one transaction; the focus is on the bin of the row that took its place; a toast offers Undo')
+    await d.press('Control+z')
+    await see(p, 'rowIds', [], [zoe, yan], 'Ctrl+Z brings the member back')
+    t.eq([await M(p, 'me'), await log(p), !!(await M(p, 'focus'))], [zoe, ['undo:Delete member'], true], 'as "me" too; one undo step, and the focus is not lost')
+    await d.press('Escape')
+    t.eq([await M(p, 'sheet'), await M(p, 'focus')], [null, 'app-menu'], 'Escape closes the sheet; the focus is back on "⋯"')
+
+    // the picker
+    const a = bare.ids.a
+    await d.tileOf(a).focus()
+    await d.press('m')
+    await see(p, 'focus', [], 'member-search', 'm on a card: the picker opens with the focus in the search field')
+    t.eq(await walk('ArrowDown', 5), ['member-mine', 'member-toggle:' + zoe, 'member-toggle:' + yan, 'member-manage', 'member-search'], 'the down arrow goes from the field through "Assign to me", the rows and "Manage members…", and round to the field')
+    t.eq([await walk('ArrowUp', 2), await walk('Home', 1), await walk('End', 1)], [['member-manage', 'member-toggle:' + yan], ['member-mine'], ['member-toggle:' + yan]], 'the up arrow goes the other way; Home and End go to the first and the last row')
+    await d.press('Space')
+    await see(p, 'faces', [a], { faces: [['green', 'Y', 'Yan']], more: null, title: 'Yan', label: 'Member: Yan', role: 'img' }, 'X2: avatars on tiles: by keyboard alone, m on a card and Space on a row: the tile shows the face')
+    t.eq([await onCard(p, a), await log(p), await M(p, 'focus'), (await M(p, 'pick'))[1][3]], [['Yan'], ['local:Assign member'], 'member-toggle:' + yan, 'true'], 'X2: assign to cards: by keyboard alone, m on a card, the arrows to a row and Space: the store has the member on the card in one transaction; the row is ticked and keeps the focus')
+    await d.press('Home')
+    await d.press('Enter')
+    t.eq([await onCard(p, a), await M(p, 'mine'), await log(p)], [['Zoe Berg', 'Yan'], ['ZB', 'yellow', 'true', 'Assign to me'], ['local:Assign member']], 'Enter on "Assign to me" puts me on the card')
+    await d.press('ArrowUp')
+    await p.keyboard.type('Xi')
+    await d.press('Enter')
+    await see(p, 'pick', [], [['Zoe Berg', 'yellow', 'ZB', 'true'], ['Yan', 'green', 'Y', 'true'], ['Xi', 'orange', 'X', 'true']], 'a name nobody has typed into the field, and Enter: the member is made and ticked')
+    t.eq([await onCard(p, a), await log(p), await M(p, 'focus')], [['Zoe Berg', 'Yan', 'Xi'], ['local:Add member'], 'member-search'], 'in one transaction; the focus stays in the field')
+    await p.keyboard.type('ya')
+    await d.press('Enter')
+    t.eq([await onCard(p, a), await log(p)], [['Zoe Berg', 'Xi'], ['local:Unassign member']], 'Enter on the only match that is ticked takes the member off the card')
+    await d.press('Control+a')
+    await d.press('Backspace')
+    const tabs = await walk('Tab', 7)
+    t.eq([tabs.slice(0, 6), tabs[6], await p.evaluate(() => !!document.activeElement.closest('.pf-pop'))], [['member-mine', 'member-toggle:' + zoe, 'member-toggle:' + yan, 'member-toggle:' + (await idsByName(p)).Xi, 'member-manage', 'member-close'], 'member-search', true], 'rule 11: Tab goes through every control of the picker and stays inside it')
+    await d.press('Escape')
+    t.eq([await M(p, 'pop'), await M(p, 'focus')], [null, 'card-tile:' + a], 'Escape closes the picker; the focus is back on the card')
+    t.eq(await M(p, 'toasts').then((all) => all.filter((toast) => toast[0] === 'error')), [], 'no error toast')
+  })
+
+  // =================================================================================================================
+  // Changes from outside while a surface is open, and the record it shows deleted.
+  // =================================================================================================================
+  await scenario('outside changes', async () => {
+    b.server.put('/m8-members-outside.html', full.text)
+    const p = await open(await desk(), '/m8-members-outside.html')
+    const d = on(p)
+    const f = full.ids
+    t.eq([await M(p, 'faces', f.a), await M(p, 'faces', f.e), await M(p, 'faces', f.d)], [{ faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone']], more: null, title: 'Ann Bell, Bob Stone', label: 'Members: Ann Bell, Bob Stone', role: 'img' }, null, null], 'a file with members opens with their faces on the tiles; a card that names only a member that is gone shows none, like a card without members')
+
+    // the sheet
+    await d.openSheet()
+    await see(p, 'rows', [], FULL_ROWS.map((r) => [...r, 'false']), 'the sheet lists the five members of the file')
+    await d.row(f.bob).locator(q('members-me')).focus()
+    await inPage(p, () => (window.__held = document.activeElement))
+    await elsewhere(p, (tx, store, bob) => tx.update(bob, { name: 'Robert Stone', color: 'pink' }), f.bob)
+    await see(p, 'rows', [], [['Ann Bell', 'green', 'AB', 'false'], ['Robert Stone', 'pink', 'RS', 'false'], ...FULL_ROWS.slice(2).map((r) => [...r, 'false'])], 'a member renamed and recoloured elsewhere: its row follows')
+    t.eq([await M(p, 'focus'), await inPage(p, () => window.__held === document.activeElement), (await M(p, 'rowNames'))[1]], ['members-me:' + f.bob, true, ['This is me: Robert Stone', 'Edit Robert Stone', 'Delete Robert Stone']], 'the row is the same element: the focus is where it was, and its controls are named after the new name')
+    await see(p, 'faces', [f.b], { faces: [['pink', 'RS', 'Robert Stone']], more: null, title: 'Robert Stone', label: 'Member: Robert Stone', role: 'img' }, 'and the tiles behind the sheet repaint, though no card was changed')
+    const eve = await elsewhere(p, (tx) => tx.create('member', { name: 'Eve', color: 'yellow' }))
+    await see(p, 'rowIds', [], [f.ann, f.bob, f.hostile, f.long, f.fox, eve], 'a member added elsewhere: a new row')
+
+    await d.row(f.ann).locator(q('members-edit')).click()
+    await p.keyboard.type('Annabel')
+    await elsewhere(p, (tx, store, ann) => tx.update(ann, { name: 'Anna', color: 'red' }), f.ann)
+    await see(p, 'form', ['edit'], { name: 'Annabel', color: 'red', letters: 'A', error: '', invalid: null }, 'the member that is being edited is changed elsewhere: what was typed here is kept, what was not touched follows')
+    await elsewhere(p, (tx, store, ann) => tx.remove(ann), f.ann)
+    await see(p, 'rowIds', [], [f.bob, f.hostile, f.long, f.fox, eve], 'the member that is being edited is deleted elsewhere: its row and its form go')
+    t.eq([await M(p, 'form', 'edit'), await M(p, 'focus'), await M(p, 'toasts'), !!(await M(p, 'sheet'))], [null, 'members-me:' + f.bob, [], true], 'nothing is said and nothing breaks; the focus, which was in the form, is on the row that took its place')
+    await d.press('Escape')
+    t.eq([await M(p, 'sheet'), await M(p, 'focus')], [null, 'app-menu'], 'Escape now closes the sheet: the form that is gone took its own Escape with it')
+    await see(p, 'faces', [f.a], { faces: [['pink', 'RS', 'Robert Stone']], more: null, title: 'Robert Stone', label: 'Member: Robert Stone', role: 'img' }, 'a member deleted elsewhere without its cards being told: the tiles leave it out')
+    t.eq((await rawOn(p, f.a)).includes(f.ann), true, '(the card still names it: only what exists is shown)')
+
+    // the picker
+    await d.tileOf(f.b).focus()
+    await d.press('m')
+    await see(p, 'pick', [], [['Robert Stone', 'pink', 'RS', 'true'], [HOSTILE, 'red', 'IO', 'false'], [LONG, 'teal', 'W', 'false'], ['🦊', 'orange', '🦊', 'false'], ['Eve', 'yellow', 'E', 'false']], 'the picker of Beta: Robert is ticked')
+    await elsewhere(p, (tx, store, [card, fox]) => tx.update(card, { assignees: store.value(store.get(card), 'assignees').concat(fox) }), [f.b, f.fox])
+    await see(p, 'pick', [], [['Robert Stone', 'pink', 'RS', 'true'], [HOSTILE, 'red', 'IO', 'false'], [LONG, 'teal', 'W', 'false'], ['🦊', 'orange', '🦊', 'true'], ['Eve', 'yellow', 'E', 'false']], 'a member put on the card elsewhere: its row is ticked')
+    await elsewhere(p, (tx, store, eveId) => tx.update(eveId, { name: 'Evelyn' }), eve)
+    await see(p, 'pick', [], [['Robert Stone', 'pink', 'RS', 'true'], [HOSTILE, 'red', 'IO', 'false'], [LONG, 'teal', 'W', 'false'], ['🦊', 'orange', '🦊', 'true'], ['Evelyn', 'yellow', 'E', 'false']], 'a member renamed elsewhere: its row shows the new name')
+    t.eq(await M(p, 'pickIds'), [f.bob, f.hostile, f.long, f.fox, eve], 'and is the row it was')
+    await d.pickRow(f.long).focus()
+    await elsewhere(p, (tx, store, id) => tx.remove(id), f.long)
+    await see(p, 'pickIds', [], [f.bob, f.hostile, f.fox, eve], 'the member whose row has the focus is deleted elsewhere: the row goes')
+    t.eq([await M(p, 'focus'), (await M(p, 'pop')).test], ['member-toggle:' + f.fox, 'member-picker'], 'the focus is on the row that took its place, and the picker stays')
+    await elsewhere(p, (tx, store, card) => tx.remove(card), f.b)
+    await see(p, 'pop', [], null, 'the card is deleted elsewhere: its picker closes')
+    t.eq([await p.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest('.pf-app')), await M(p, 'toasts')], [true, []], 'quietly, and the focus is not left on the page: the board has it')
+
+    // the dialog's box
+    await d.tileOf(f.d).click()
+    await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+    await elsewhere(p, (tx, store, [card, bob]) => tx.update(card, { assignees: [bob] }), [f.d, f.bob])
+    await see(p, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: [['pink', 'RS', 'Robert Stone']], text: 'RS', label: 'Members: Robert Stone', disabled: false, expanded: null }, 'the dialog of a card that gets a member elsewhere: its box shows the face')
+    await elsewhere(p, (tx, store, bob) => tx.update(bob, { color: 'purple' }), f.bob)
+    await see(p, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: [['purple', 'RS', 'Robert Stone']], text: 'RS', label: 'Members: Robert Stone', disabled: false, expanded: null }, 'the member is recoloured elsewhere: the face in the box follows, though the card did not change')
+    await d.press('Escape')
+
+    // "me" goes with its member, and comes back with it
+    await d.openSheet()
+    await d.row(f.fox).locator(q('members-me')).click()
+    t.eq(await M(p, 'me'), f.fox, 'I am the fox')
+    await elsewhere(p, (tx, store, id) => tx.remove(id), f.fox)
+    await see(p, 'me', [], null, 'the member that is "me" is deleted elsewhere: nobody is me, at once (the comments module writes "me" as the author of a comment: never a member that is gone)')
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    t.eq((await M(p, 'options')).map((o) => o[0]).slice(0, 2), ['@none', f.bob], 'and the Filter menu no longer offers "Assigned to me"')
+    await d.press('Escape')
+  })
+
+  // =================================================================================================================
+  // Hostile text, long names, an emoji, many members; contrast in both themes; what a repaint costs.
+  // =================================================================================================================
+  await scenario('hostile text, long names, many members', async () => {
+    b.server.put('/m8-members-hard.html', full.text)
+    const p = await open(await desk(), '/m8-members-hard.html')
+    const d = on(p)
+    const f = full.ids
+    await see(p, 'faces', [f.c], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone'], ['red', 'IO', HOSTILE]], more: ['+2', LONG + ', 🦊'], title: ['Ann Bell', 'Bob Stone', HOSTILE, LONG, '🦊'].join(', '), label: 'Members: ' + ['Ann Bell', 'Bob Stone', HOSTILE, LONG, '🦊'].join(', '), role: 'img' }, 'a card with five members, one with markup for a name and one with a name of a hundred letters: three faces and "+2"; the names are text in the titles')
+    t.eq(await inPage(p, ([c, dd]) => {
+      const tile = (id) => document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')
+      const wrap = tile(c).querySelector('[data-test="card-members"]')
+      return [tile(c).offsetWidth === tile(dd).offsetWidth, tile(c).scrollWidth <= tile(c).clientWidth, wrap.getBoundingClientRect().right <= tile(c).getBoundingClientRect().right, wrap.offsetHeight]
+    }, [f.c, f.d]), [true, true, true, 24], 'the tile is as wide as a tile without members, and the faces are one row of 24 px inside it')
+
+    await d.openSheet()
+    await see(p, 'rows', [], FULL_ROWS.map((r) => [...r, 'false']), 'the sheet shows the hostile name as text, the long one too (its element holds all of it), and the emoji as its own face')
+    t.eq([await M(p, 'pwned'), await inPage(p, () => {
+      const sheet = document.querySelector('[data-test="members-sheet"]')
+      const rows = Array.from(sheet.querySelectorAll('[data-test="members-row"]'))
+      return [sheet.scrollWidth <= sheet.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, rows.every((el) => el.getBoundingClientRect().right <= sheet.getBoundingClientRect().right && Array.from(el.querySelectorAll('button')).every((btn) => btn.getBoundingClientRect().right <= sheet.getBoundingClientRect().right))]
+    })], [[true, 0], [true, true, true]], 'nothing of it became an element or ran; the sheet does not scroll sideways and every control of a row is inside it')
+    const nameLook = (ids) => inPage(p, (list) => list.map((id) => {
+      const el = document.querySelector('[data-test="members-row"][data-id="' + id + '"] [data-test="members-row-name"]')
+      const cs = getComputedStyle(el)
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const lines = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size
+      return [el.offsetHeight <= 2 * parseFloat(cs.lineHeight) + 1, lines > 2, cs.webkitLineClamp, el.title === el.textContent]
+    }), ids)
+    t.eq(await nameLook([f.long, f.ann]), [[true, true, '2', true], [true, false, '2', true]], 'a name of a hundred letters takes two lines of its row and is cut there with an ellipsis; a short one takes what it needs; the whole name is the title of either')
+    await shot(p, 'run-hostile-sheet')
+    await d.row(f.hostile).locator(q('members-edit')).click()
+    t.eq([(await M(p, 'form', 'edit')).name, (await M(p, 'rowNames'))[2][1]], [HOSTILE, 'Edit ' + HOSTILE], 'its form holds the name as it is, and its pencil is named with it')
+    await d.press('Escape')
+
+    // contrast of the letters on the nine colours, light and dark: the form shows all nine
+    await d.T('members-add').locator(q('members-name')).fill('Quentin Xavier')
+    const lightFaces = []
+    for (const color of COLORS) {
+      await d.swatch('add', color).click()
+      lightFaces.push((await M(p, 'contrast', q('members-add'))).find((c) => c[0] === color))
+    }
+    t.eq([await M(p, 'theme'), lightFaces.map((c) => c[0]), lightFaces.filter((c) => c[1] < 4.5)], ['light', COLORS, []], 'light theme: the initials on each of the nine colours reach AA contrast (4.5 to 1)')
+    await p.emulateMedia({ colorScheme: 'dark' })
+    await see(p, 'theme', [], 'dark', 'the dark theme')
+    const darkFaces = []
+    for (const color of COLORS) {
+      await d.swatch('add', color).click()
+      darkFaces.push((await M(p, 'contrast', q('members-add'))).find((c) => c[0] === color))
+    }
+    t.eq([darkFaces.filter((c) => c[1] < 4.5), darkFaces.every((c, i) => c[2] !== lightFaces[i][2])], [[], true], 'dark theme: nine other colours, the same AA contrast')
+    t.eq([(await M(p, 'contrast', q('members-list'))).filter((c) => c[1] < 4.5), (await M(p, 'contrast', q('canvas'))).filter((c) => c[1] < 4.5).length], [[], 0], 'and on the faces of the rows and of the tiles')
+    await p.emulateMedia({ colorScheme: 'light' })
+    await d.T('members-add').locator(q('members-name')).fill('')
+
+    // deleting the hostile one: the toast quotes it as text
+    await d.row(f.hostile).locator(q('members-delete')).click()
+    await see(p, 'toasts', [], [['info', 'Deleted the member “' + HOSTILE + '”, who was on 1 card', 'Undo']], 'the toast after deleting it quotes the name as text')
+    await d.T('toast-action').click()
+    await see(p, 'rowIds', [], [f.ann, f.bob, f.hostile, f.long, f.fox], 'Undo brings it back')
+    await d.row(f.long).locator(q('members-delete')).click()
+    await see(p, 'toasts', [], [['info', 'Deleted the member “' + 'W'.repeat(39) + '…”, who was on 1 card', 'Undo']], 'a toast cuts a long name short')
+    await d.T('toast-action').click()
+    await see(p, 'rowIds', [], [f.ann, f.bob, f.hostile, f.long, f.fox], 'and Undo brings that one back')
+    await d.press('Escape')
+
+    // the picker, the dialog, the filter
+    await d.openPicker(f.c)
+    await see(p, 'pick', [], FULL_ROWS.map((r) => [...r, 'true']), 'the picker shows the names as text')
+    t.eq([await M(p, 'pwned'), await inPage(p, () => {
+      const pop = document.querySelector('.pf-pop')
+      return [pop.offsetWidth, pop.scrollWidth <= pop.clientWidth, Array.from(pop.querySelectorAll('[data-test="member-toggle"]')).every((el) => el.offsetHeight === 36 && el.scrollWidth <= el.clientWidth)]
+    }), (await M(p, 'pop')).inView], [[true, 0], [304, true, true], true], 'the long name is cut with an ellipsis: the picker keeps its width of 304 px and its rows their height')
+    await d.T('member-search').fill(HOSTILE)
+    t.eq([await M(p, 'pick'), await M(p, 'visible', 'member-create')], [[[HOSTILE, 'red', 'IO', 'true']], false], 'the hostile name is found by typing it')
+    await d.T('member-search').fill('<b>x</b>')
+    t.eq([await M(p, 'text', 'member-create'), await M(p, 'text', 'member-none'), await M(p, 'pwned')], ['Add “<b>x</b>”', 'No member is called “<b>x</b>”', [true, 0]], 'markup typed into the field is shown as text where it is offered')
+    await d.press('Escape')
+    await d.tileOf(f.c).click()
+    await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+    await see(p, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: FULL_ROWS.map(([name, color, letters]) => [color, letters, name]), text: 'ABBSIOW🦊', label: 'Members: ' + FULL_ROWS.map((r) => r[0]).join(', '), disabled: false, expanded: null }, 'the box of the dialog shows all five faces, each with its name as title')
+    t.eq(await inPage(p, () => {
+      const dialog = document.querySelector('[data-test="card-dialog"]')
+      return dialog.scrollWidth <= dialog.clientWidth
+    }), true, 'and the dialog does not scroll sideways')
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    t.eq([(await M(p, 'options')).map((o) => o[1]), await M(p, 'pwned')], [['No members', 'Ann Bell', 'Bob Stone', HOSTILE, LONG, '🦊'], [true, 0]], 'the Filter menu shows the names as text; nobody is "me" here, so "Assigned to me" is not offered')
+    await d.option('@none').click()
+    await until(p, () => window.__m.tiles().length === 14)
+    t.eq([(await M(p, 'tiles')).length, (await M(p, 'tiles')).includes('Epsilon'), (await M(p, 'tiles')).includes('Gamma')], [BOARD - 3, true, false], '"No members" keeps the card that names only a member that is gone')
+    await d.option('@none').click()
+    await d.press('Escape')
+    await d.T('filter-text').fill('🦊')
+    await see(p, 'tiles', [], ['Gamma'], 'the filter field finds a card by a name that is an emoji')
+    await d.T('filter-text').fill('ghost')
+    await p.waitForTimeout(150)
+    t.eq(await M(p, 'tiles'), [], 'and not by the name of a member that is gone')
+    await d.T('filter-text').fill('')
+    await until(p, (n) => window.__m.tiles().length === n, BOARD)
+
+    // a card that names a member that is gone: a tick keeps what the set held
+    await d.openPicker(f.e)
+    t.eq((await M(p, 'pick')).map((r) => r[3]), ['false', 'false', 'false', 'false', 'false'], 'the picker of a card that names only a member that is gone: nobody is ticked')
+    await d.pickRow(f.ann).click()
+    await see(p, 'faces', [f.e], { faces: [['green', 'AB', 'Ann Bell']], more: null, title: 'Ann Bell', label: 'Member: Ann Bell', role: 'img' }, 'a tick there shows one face')
+    t.eq((await rawOn(p, f.e)).slice().sort(), [f.ghost, f.ann].sort(), 'and the set keeps the id it held: a tick does not clean up behind a merge')
+    await d.press('Escape')
+
+    // what a repaint costs: the tile part is asked to paint only the tiles whose faces changed
+    await inPage(p, () => {
+      const part = window.__ctx.parts.tile.find((one) => one.key === 'members')
+      const paint = part.paint
+      window.__painted = []
+      part.paint = (card, view) => (window.__painted.push(card.id), paint(card, view))
+    })
+    await elsewhere(p, (tx, store, id) => tx.update(id, { name: 'Bobby Stone' }), f.bob)
+    await see(p, 'faces', [f.b], { faces: [['blue', 'BS', 'Bobby Stone']], more: null, title: 'Bobby Stone', label: 'Member: Bobby Stone', role: 'img' }, 'a member renamed elsewhere: the tiles that show it repaint')
+    t.eq(await inPage(p, () => Array.from(new Set(window.__painted)).sort()), [f.a, f.b, f.c].sort(), 'only those: the signature of the tile part holds who is shown and when each was last named and coloured')
+    await inPage(p, () => (window.__painted.length = 0))
+    await elsewhere(p, (tx) => tx.create('member', { name: 'Nobody yet' }))
+    await elsewhere(p, (tx, store, id) => tx.update(id, { title: 'Delta, renamed' }), f.d)
+    await until(p, () => window.__m.tiles().includes('Delta, renamed'))
+    t.eq(await inPage(p, () => Array.from(new Set(window.__painted))), [f.d], 'a member added that is on no card repaints no tile; a card that is renamed asks the part for its own tile alone')
+
+    // many members: time, read in the page
+    const many = await elsewhere(p, (tx) => Array.from({ length: 200 }, (unused, i) => tx.create('member', { name: 'Member ' + String(i).padStart(3, '0') })))
+    await frames(p) // a key waits for the paint of what changed: the time of that paint is not the picker's
+    await d.tileOf(f.a).focus()
+    const opened = await inPage(p, () => {
+      const from = performance.now()
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }))
+      const rows = document.querySelectorAll('[data-test="member-row"]').length
+      return [rows, performance.now() - from]
+    })
+    t.ok(opened[0] === 206 && opened[1] < 400, '206 members: the picker opens with a row for each in under 400 ms', 'rows ' + opened[0] + ', ' + Math.round(opened[1]) + ' ms')
+    t.eq(await inPage(p, () => {
+      const pop = document.querySelector('.pf-pop').getBoundingClientRect()
+      const list = document.querySelector('[data-test="member-list"]')
+      return [pop.top >= 0 && pop.bottom <= window.innerHeight, list.scrollHeight > list.clientHeight, !!document.querySelector('[data-test="member-manage"]').getClientRects().length]
+    }), [true, true, true], 'the picker stays inside the window: its list scrolls, and what is under the list stays in view')
+    const typed = await inPage(p, () => {
+      const field = document.querySelector('[data-test="member-search"]')
+      const from = performance.now()
+      field.value = 'member 19'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return [window.__m.pick().length, performance.now() - from]
+    })
+    t.ok(typed[0] === 10 && typed[1] < 200, 'a search among them shows its ten matches in under 200 ms', 'rows ' + typed[0] + ', ' + Math.round(typed[1]) + ' ms')
+    await d.press('End')
+    await d.press('Escape')
+    await d.T('app-menu').click()
+    const sheetAt = await inPage(p, () => {
+      const from = performance.now()
+      document.querySelector('[data-test="menu-members"]').click()
+      return [document.querySelectorAll('[data-test="members-row"]').length, performance.now() - from]
+    })
+    t.ok(sheetAt[0] === 206 && sheetAt[1] < 600, 'and the sheet opens with a row for each in under 600 ms', 'rows ' + sheetAt[0] + ', ' + Math.round(sheetAt[1]) + ' ms')
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    t.eq(await inPage(p, () => [document.querySelectorAll('[data-test="filter-option-members"]').length < 30, document.querySelectorAll('[data-test="filter-fold"][data-id="members"]').length]), [true, 1], 'the Filter menu folds a long list of members away behind "Show … more"')
+    await d.press('Escape')
+    await elsewhere(p, (tx, store, extra) => extra.forEach((id) => tx.remove(id)), many)
+    t.eq((await M(p, 'toasts')).filter((toast) => toast[0] === 'error'), [], 'no error toast in all of this')
+  })
+
+  // =================================================================================================================
+  // The lanes part "member": what the canvas will group by. Its surface belongs to the lanes module, which is built
+  // next to this one, so the part is called here as the canvas will call it.
+  // =================================================================================================================
+  await scenario('the lanes part', async () => {
+    b.server.put('/m8-members-lanes.html', full.text)
+    const p = await open(await desk(), '/m8-members-lanes.html')
+    const f = full.ids
+    const part = (fn, arg) => inPage(p, ([source, a]) => new Function('return (' + source + ')')()(window.__ctx.parts.lanes.find((one) => one.key === 'member'), window.planfile.store, a), [fn.toString(), arg])
+    t.eq(await part((lanes) => lanes.lanes()), [{ id: f.ann, title: 'Ann Bell', color: 'green' }, { id: f.bob, title: 'Bob Stone', color: 'blue' }, { id: f.hostile, title: HOSTILE, color: 'red' }, { id: f.long, title: LONG, color: 'teal' }, { id: f.fox, title: '🦊', color: 'orange' }, { id: 'none', title: 'No members' }], 'lanes(): one lane for each member, in the order of the workspace, with its name and colour; "No members" is the last')
+    t.eq(await part((lanes, store, cards) => cards.map((id) => lanes.of(store.get(id))), [f.a, f.b, f.c, f.d, f.e]), [f.ann, f.bob, f.ann, 'none', 'none'], 'of(card): the lane of the first of its members in that order; a card without members, or with only a member that is gone, is in "No members"')
+    // put(t, cardId, laneId), as docs/BOARD.md fixes it: called inside the transaction of a drop, with that transaction
+    const laneOf = (card) => part((lanes, store, id) => lanes.of(store.get(id)), card)
+    await log(p)
+    t.eq(await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.a, f.bob]), true, 'put(t, cardId, laneId) inside the transaction of a drop answers true')
+    t.eq([await rawOn(p, f.a), await laneOf(f.a), await log(p)], [[f.bob], f.bob, ['local:Move card']], 'the members of the card are that one member now, so of(card) is the lane it was put in; under the label of the drop: one transaction')
+    await see(p, 'faces', [f.a], { faces: [['blue', 'BS', 'Bob Stone']], more: null, title: 'Bob Stone', label: 'Member: Bob Stone', role: 'img' }, 'and the tile shows it')
+    t.eq([await part((lanes, store, [card]) => store.tx('Move card', (tx) => lanes.put(tx, card, 'none')), [f.a]), await rawOn(p, f.a), await laneOf(f.a)], [true, [], 'none'], 'put into "No members": the card has nobody, and of(card) is that lane')
+    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.c, f.fox]), await rawOn(p, f.c), await laneOf(f.c)], [true, [f.fox], f.fox], 'a card with five members put into the lane of its last one: that one alone is left, or the card would still be shown in the lane of the first')
+    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.e, f.ann]), await rawOn(p, f.e), await laneOf(f.e)], [true, [f.ann], f.ann], 'a card that named only a member that is gone: put leaves of(card) === laneId true for it too')
+    const made = await part((lanes, store, [list, to]) => store.tx('Add card', (tx) => {
+      const id = tx.create('card', { list, title: 'Made in a lane' })
+      return [id, store.get(id) === undefined, lanes.put(tx, id, to), store.value(tx.get(id), 'assignees').join()]
+    }), [f.list, f.fox])
+    t.eq([made.slice(1), await laneOf(made[0]), await log(p).then((all) => all.pop())], [[true, true, f.fox], f.fox, 'local:Add card'], 'a card that is made in the same transaction is put too: put reads it with t.get, for the store does not have it yet')
+    const before = await inPage(p, () => window.planfile.store.version)
+    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => [lanes.put(tx, card, 'u_nope'), lanes.put(tx, 'c_nope', to), lanes.put(tx, card, undefined), lanes.put(tx, undefined, to), lanes.put(tx, to, to), lanes.put(tx)]), [f.a, f.bob]), await rawOn(p, f.a), (await inPage(p, () => window.planfile.store.version)) === before, p.errors], [[false, false, false, false, false, false], [], true, []], 'a lane, a member or a card that is not there: put answers false, throws nothing and writes nothing, so the drop is not lost to it')
+    t.eq([await part((lanes, store, [card, to]) => store.tx('Delete card', (tx) => (tx.remove(card), lanes.put(tx, card, to))), [made[0], f.bob]), p.errors], [false, []], 'a card that went earlier in the same transaction: false, and nothing is thrown')
+    // The canvas asks of() for every card at every paint, and lanes() once a paint.
+    t.eq(await part((lanes, store, cards) => {
+      const names = ['list', 'children', 'find', 'query', 'all', 'records'].filter((name) => typeof store[name] === 'function')
+      const kept = names.map((name) => store[name])
+      const calls = { of: 0, lanes: 0 }
+      let now = 'of'
+      names.forEach((name, i) => (store[name] = (...args) => (calls[now]++, kept[i].apply(store, args))))
+      const watched = names.includes('list') && names.every((name, i) => store[name] !== kept[i])
+      try {
+        for (let i = 0; i < 200; i++) for (const id of cards) lanes.of(store.get(id))
+        now = 'lanes'
+        lanes.lanes()
+      } finally {
+        names.forEach((name, i) => (store[name] = kept[i]))
+      }
+      return [watched, calls.of, calls.lanes]
+    }, [f.a, f.b, f.c, f.d, f.e]), [true, 0, 1], 'of(card) walks through nothing (it reads the card\'s own set and looks up the members it names); lanes() lists the members once')
+  })
+
+  // =================================================================================================================
+  // A read-only workspace: the faces are shown, nothing that writes is offered.
+  // =================================================================================================================
+  await scenario('read-only', async () => {
+    b.server.put('/m8-members-newer.html', newer(full.text))
+    const p = await open(await desk(), '/m8-members-newer.html')
+    const d = on(p)
+    const f = full.ids
+    t.eq([await inPage(p, () => window.planfile.store.readonly), await M(p, 'hooks'), await M(p, 'faces', f.a)], [true, ['openMembers', 'memberPicker'], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone']], more: null, title: 'Ann Bell, Bob Stone', label: 'Members: Ann Bell, Bob Stone', role: 'img' }], 'a workspace of a newer schema is read-only: the hooks are there and the tiles show the faces')
+    await d.tileOf(f.a).focus()
+    await d.press('m')
+    await inPage(p, (id) => window.__ctx.hooks.memberPicker(id, document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')), f.a)
+    await p.waitForTimeout(150)
+    t.eq([await M(p, 'pop'), await M(p, 'count', 'member-picker'), await M(p, 'count', 'card-menu-members')], [null, 0, 0], 'the picker does not open there, by the key m or by its hook, and no menu row leads to it')
+    await d.tileOf(f.a).click()
+    await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+    await see(p, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone']], text: 'ABBS', label: 'Members: Ann Bell, Bob Stone', disabled: true, expanded: null }, 'the dialog of a card shows its members in the box, which cannot be pressed')
+    t.eq(await M(p, 'count', 'dialog-act-members'), 0, 'and has no action "Members"')
+    await d.press('Escape')
+    await d.tileOf(f.d).click()
+    await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+    t.eq((await M(p, 'box')).shown, false, 'the dialog of a card without members has no box "Members": there is nothing to add')
+    await d.press('Escape')
+    await until(p, () => !document.querySelector('[data-test="card-dialog"]'))
+    await d.openSheet()
+    await see(p, 'rows', [], FULL_ROWS.map((r) => [...r, 'false']), 'the sheet "Members" lists who is there')
+    t.eq([await M(p, 'count', 'members-add'), await M(p, 'count', 'members-name'), await M(p, 'count', 'members-edit'), await M(p, 'count', 'members-delete'), await M(p, 'focus')], [0, 0, 0, 0, 'members-close'], 'without the form, the pencils and the bins; the focus starts on its close button')
+    await d.row(f.ann).locator(q('members-me')).click()
+    t.eq([await M(p, 'me'), (await M(p, 'rows'))[0][3]], [f.ann, 'true'], '"This is me" works there: it writes nothing into the workspace')
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    await d.option('@me').click()
+    await see(p, 'tiles', [], ['Alpha', 'Gamma'], 'and the filter by member works: "Assigned to me" shows the cards of Ann')
+    await d.press('Escape')
+    t.eq([await inPage(p, () => window.__log.slice()), await M(p, 'toasts')], [[], []], 'nothing changed, nothing complained')
+
+    b.server.put('/m8-members-newer-bare.html', newer(bare.text))
+    const p2 = await open(await desk(), '/m8-members-newer-bare.html')
+    await p2.locator(q('app-menu')).click()
+    t.eq([await M(p2, 'count', 'menu-members'), await M(p2, 'count', 'app-menu-list')], [0, 1], 'a read-only workspace without members: the "⋯" menu has no row "Members…", for there is nobody to show and nothing to do')
+  })
+
+  // =================================================================================================================
+  // "me" is the id of a member that exists, or nothing: on load, after a reload.
+  // =================================================================================================================
+  await scenario('me, remembered and kept true', async () => {
+    b.server.put('/m8-members-me.html', full.text)
+    const ctx = await desk()
+    const p = await open(ctx, '/m8-members-me.html', { init: 'localStorage.getItem("m8-once") || (localStorage.setItem("m8-once", "1"), localStorage.setItem("planfile:ui:' + full.doc + '", JSON.stringify({ me: "' + full.ids.ghost + '" })));' })
+    const d = on(p)
+    const f = full.ids
+    await see(p, 'me', [], null, 'a browser that remembers as "me" a member that is gone: on load nobody is me')
+    await d.T('filter-button').click()
+    t.eq((await M(p, 'options'))[0], ['@none', 'No members', 'false'], 'and "Assigned to me" is not offered')
+    await d.press('Escape')
+    await d.openSheet()
+    await d.row(f.bob).locator(q('members-me')).click()
+    await d.press('Escape')
+    await p.reload()
+    await until(p, () => !!window.__ctx && document.querySelectorAll('[data-test="card-tile"]').length > 0)
+    await see(p, 'me', [], f.bob, 'after a reload the browser still knows who I am')
+    await d.openPicker(f.d)
+    t.eq(await M(p, 'mine'), ['BS', 'blue', 'false', 'Assign to me'], 'the picker offers "Assign to me" with my face')
+    await d.T('member-mine').click()
+    await see(p, 'faces', [f.d], { faces: [['blue', 'BS', 'Bob Stone']], more: null, title: 'Bob Stone', label: 'Member: Bob Stone', role: 'img' }, 'and a click on it puts me on the card')
+    await d.press('Escape')
+  })
+
+  // =================================================================================================================
+  // A phone: 360 by 740, a finger.
+  // =================================================================================================================
+  await scenario('a phone', async () => {
+    b.server.put('/m8-members-phone.html', full.text)
+    const p = await open(await desk({ viewport: { width: 360, height: 740 }, hasTouch: true, colorScheme: 'dark' }), '/m8-members-phone.html')
+    const d = on(p)
+    const f = full.ids
+    await d.T('app-menu').tap()
+    await d.T('menu-members').tap()
+    await see(p, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, '360 x 740: a tap on "Members…" opens the sheet')
+    const size = await inPage(p, () => {
+      const sheet = document.querySelector('[data-test="members-sheet"]')
+      const r = sheet.getBoundingClientRect()
+      const big = (name) => Array.from(document.querySelectorAll('[data-test="' + name + '"]')).every((el) => el.offsetHeight >= 40 && el.offsetWidth >= 40)
+      return [[r.left, r.top, r.width], sheet.scrollWidth <= sheet.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, ['members-close', 'members-name', 'members-color', 'members-add-go', 'members-me', 'members-edit', 'members-delete'].filter((name) => !big(name))]
+    })
+    t.eq(size, [[0, 0, 360], true, true, []], 'it fills the screen and does not scroll sideways; every control, each colour too, is at least 40 px each way for a finger')
+    await d.T('members-add').locator(q('members-name')).tap()
+    await p.keyboard.type('Fay')
+    await d.swatch('add', 'pink').tap()
+    await d.T('members-add-go').tap()
+    await see(p, 'rows', [], [...FULL_ROWS.map((r) => [...r, 'false']), ['Fay', 'pink', 'F', 'false']], 'a name typed, a colour and "Add member" tapped: the member is a row')
+    const fay = (await idsByName(p)).Fay
+    await p.locator(q('members-row') + '[data-id="' + fay + '"]').scrollIntoViewIfNeeded()
+    await d.row(fay).locator(q('members-me')).tap()
+    t.eq(await M(p, 'me'), fay, 'a tap on "This is me"')
+    await shot(p, 'run-phone-sheet')
+    await d.T('members-close').tap()
+    await d.tileOf(f.d).tap()
+    await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+    await d.T('members-value').tap()
+    await see(p, 'pop', [], { test: 'member-picker', card: f.d, role: 'dialog', label: 'Members', inView: true }, 'in the dialog of a card a tap on "Add members" opens the picker, all of it inside the window')
+    t.eq(await inPage(p, () => {
+      const high = (name) => Array.from(document.querySelectorAll('[data-test="' + name + '"]')).filter((el) => el.getClientRects().length).every((el) => el.offsetHeight >= 40)
+      const pop = document.querySelector('.pf-pop')
+      return [pop.offsetWidth, pop.scrollWidth <= pop.clientWidth, ['member-search', 'member-mine', 'member-toggle', 'member-manage', 'member-close'].filter((name) => !high(name)), document.documentElement.scrollWidth <= window.innerWidth]
+    }), [304, true, [], true], 'it keeps its width; every control in it is at least 40 px high; the page does not scroll sideways')
+    await d.T('member-mine').tap()
+    await see(p, 'box', [], { shown: true, zone: 'meta', title: 'Members', empty: 'false', faces: [['pink', 'F', 'Fay']], text: 'F', label: 'Members: Fay', disabled: false, expanded: 'true' }, 'a tap on "Assign to me" puts me on the card: the box shows my face')
+    await shot(p, 'run-phone-picker')
+    await d.T('member-close').tap()
+    await d.T('dialog-close').tap()
+    await see(p, 'faces', [f.d], { faces: [['pink', 'F', 'Fay']], more: null, title: 'Fay', label: 'Member: Fay', role: 'img' }, 'and the tile shows it')
+    t.eq(await inPage(p, () => window.__log.slice()), ['local:Add member', 'local:Assign member'], 'two taps that write, two transactions')
+  })
+
+  // =================================================================================================================
+  // With M8_SHOTS: one picture of every claim of X2, at 2560 x 1285 dark, 1280 x 800 light and 360 x 740 dark.
+  // =================================================================================================================
+  if (SHOTS) {
+    const sizes = [['2560', { viewport: { width: 2560, height: 1285 }, colorScheme: 'dark' }], ['1280', { viewport: { width: 1280, height: 800 }, colorScheme: 'light' }], ['360', { viewport: { width: 360, height: 740 }, colorScheme: 'dark', hasTouch: true }]]
+    for (const [name, extra] of sizes) {
+      await scenario('pictures at ' + name, async () => {
+        b.server.put('/m8-members-shots-' + name + '.html', full.text)
+        const p = await open(await desk(extra), '/m8-members-shots-' + name + '.html')
+        const d = on(p)
+        const f = full.ids
+        const pic = (claim) => shot(p, 'x2-' + claim + '-' + name)
+        await pic('avatars')
+        await d.openSheet()
+        await p.keyboard.type('Grace Hopper')
+        await d.swatch('add', 'purple').click()
+        await d.T('members-add-go').click()
+        await d.row(f.bob).locator(q('members-me')).click()
+        await pic('add')
+        const grace = (await idsByName(p))['Grace Hopper']
+        await d.row(grace).locator(q('members-edit')).click()
+        await p.keyboard.type('Grace Brewster Hopper')
+        await pic('rename')
+        await d.T('members-save').click()
+        await d.row(f.ann).locator(q('members-edit')).click()
+        await d.swatch('edit', 'pink').click()
+        await pic('recolour')
+        await d.T('members-save').click()
+        await d.T('members-add').locator(q('members-name')).fill('ann bell')
+        await d.T('members-add-go').click()
+        await pic('add-taken')
+        await d.T('members-add').locator(q('members-name')).fill('')
+        await d.row(f.bob).locator(q('members-delete')).click()
+        await pic('remove')
+        await d.T('toast-action').click()
+        await p.locator(q('toast-close')).first().click() // "Undone: …" would lie over the pictures that follow
+        await d.T('members-close').click()
+        await d.tileOf(f.d).hover()
+        await d.tileOf(f.d).locator(q('card-menu')).click()
+        await pic('card-menu')
+        await d.T('card-menu-members').click()
+        await d.pickRow(f.ann).click()
+        await d.pickRow(grace).click()
+        await pic('assign')
+        await d.press('Escape')
+        await d.tileOf(f.c).click()
+        await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
+        await pic('dialog')
+        await d.press('Escape')
+        await until(p, () => !document.querySelector('[data-test="card-dialog"]'))
+        if (name === '360') await d.T('filter-open').click().catch(() => {})
+        await d.T('filter-button').click()
+        await d.option(f.bob).click()
+        await pic('filter')
+        await d.press('Escape')
+      })
+    }
+  }
+
+  // =================================================================================================================
+  // Every page: no console error, no warning, no browser dialog.
+  // =================================================================================================================
+  for (const [url, p] of pages) {
+    t.eq([p.errors, p.warnings, p.dialogs], [[], [], []], url + ': no console error, no warning, no browser dialog')
+  }
+} finally {
+  await b.close()
+}
+
+// =====================================================================================================================
+// The sources keep the rules that can be read off the text (docs/BOARD.md rules 1, 5, 6, 10, 13).
+// =====================================================================================================================
+{
+  const dir = path.join(ROOT, 'src/app/board')
+  const mine = ['members.js', 'actions-members.js']
+  const sources = mine.map((name) => [name, fs.readFileSync(path.join(dir, name), 'utf8')])
+  const code = (src) => src.split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
+  const hits = (re) => sources.filter(([, src]) => re.test(code(src))).map(([name]) => name)
+  t.eq(hits(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/), [], 'rule 5: no HTML strings: no innerHTML, outerHTML, insertAdjacentHTML or document.write')
+  t.eq(hits(/\b(alert|confirm|prompt)\s*\(/), [], 'rule 6: no browser dialogs')
+  t.eq(hits(/from\s+['"][^'"]*platform\//), [], 'rule 1: nothing is imported from src/platform')
+  t.eq(hits(/\bwindow\.[A-Za-z_$]+\s*=[^=]|globalThis|__planfileTest|__ctx/), [], 'nothing is put on window, and there is no test seam')
+  t.eq(hits(/\.style\b|setAttribute\('style'/), [], 'no inline style: how things look is in members.css')
+  const allowed = /^\.\/(actions|actions-members|dom|members|model|popover|state|markdown)\.js$|^\.\.\/\.\.\/core\//
+  const imports = sources.flatMap(([name, src]) => Array.from(src.matchAll(/^import .* from '([^']+)'/gm)).map((m) => [name, m[1]]))
+  t.eq(imports.filter(([, from]) => !allowed.test(from)), [], 'rule 13: they import the shared modules, src/core and their own files only (' + imports.length + ' imports)')
+  const names = new Set()
+  for (const [, src] of sources) for (const m of src.matchAll(/\btest: (?:[a-z]+ \? )?'([^']+)'(?: : '([^']+)')?/g)) for (const name of [m[1], m[2]]) if (name) names.add(name)
+  const kebab = /^[a-z]+(-[a-z]+)*$/
+  t.ok(names.size >= 30 && Array.from(names).every((name) => kebab.test(name)), 'rule 10: the data-test names are kebab-case (' + names.size + ' of them)', Array.from(names).filter((name) => !kebab.test(name)).join(' '))
+  t.eq(Array.from(names).filter((name) => /^dialog-/.test(name)), [], 'none of them starts with "dialog-": those names are the card dialog\'s')
+  const theirs = Array.from(names).filter((name) => !/^(members?|card|menu)-/.test(name))
+  t.eq(theirs, [], 'they start with "members-" (the sheet, the box of the dialog), "member-" (the picker), "card-" (the faces of a tile, the row of the card menu) or "menu-" (the row of the "⋯" menu)')
+  const workbench = fs.readFileSync(path.join(ROOT, 'src/app/workbench.js'), 'utf8')
+  const used = new Set(Array.from(workbench.matchAll(/'data-test',\s*'([^']+)'|test:\s*'([^']+)'|T\('([^']+)'/g)).map((m) => m[1] || m[2] || m[3]))
+  t.eq(Array.from(names).filter((name) => used.has(name)), [], 'and none of them is a name the workbench uses')
+  const css = fs.readFileSync(path.join(ROOT, 'src/css/members.css'), 'utf8')
+  t.eq(css.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g) || [], [], 'members.css defines no colour of its own: the faces take theirs from board.css and the tokens')
+  t.eq(Array.from(new Set(Array.from(css.matchAll(/\.(pf-[a-z0-9-]+)/g), (m) => m[1]))).filter((name) => /^pf-mem/.test(name) && !sources.some(([, src]) => src.includes(name))), [], 'and every class of its own that it styles is one the module uses')
+}
+
+console.log('# m8-members took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
+t.done()

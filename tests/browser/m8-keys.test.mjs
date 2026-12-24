@@ -534,14 +534,14 @@ function contrast(over, under) {
 const ROWS_BARE = [
   ['around', 'Moving around', ['up-down', 'left-right', 'home-end', 'escape']],
   ['move', 'Moving cards', ['move-up-down', 'move-left-right']],
-  ['card', 'Card actions', ['done']],
+  ['card', 'Card actions', ['done', 'members']], // members: its hook, memberPicker, is its own module's and is not taken off
   ['board', 'Board', ['new-card', 'undo', 'redo', 'save', 'shortcuts']],
 ]
 /** With every hook in place, a file connected (where none is, "Save now" is not offered: noSave()). */
 const ROWS_FULL = [
   ROWS_BARE[0],
   ROWS_BARE[1],
-  ['card', 'Card actions', ['open', 'done', 'menu', 'labels', 'due', 'archive']],
+  ['card', 'Card actions', ['open', 'done', 'menu', 'labels', 'members', 'due', 'archive']],
   ['board', 'Board', ['new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts']],
 ]
 /** With every hook in place and no board to show (each one is archived), a file connected. */
@@ -560,6 +560,7 @@ const READS = {
   done: ['Space'],
   menu: ['E'],
   labels: ['L'],
+  members: ['M'],
   due: ['D'],
   archive: ['C'],
   'new-card': ['N'],
@@ -576,7 +577,7 @@ const READS = {
  */
 const SINGLE = ['E', 'L', 'D', 'C', 'N', '/', 'F', 'B', '?']
 /** … and those of the rows of other modules, in the order of their rows (by `order`, then by id): 'M', 'Shift+X'. */
-const SINGLE_THEIRS = []
+const SINGLE_THEIRS = ['M']
 // ---- the end of the block: what follows is put together from it ----
 
 /** Every key the sheet marks "off" while the single keys are switched off (a scenario adds its made-up ones). */
