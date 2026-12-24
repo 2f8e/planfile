@@ -431,7 +431,7 @@ try {
     await d.T('filter-button').click()
     await see(p, 'rows', [], menu([]), 'the Filter button opens a menu: the labels of the workspace, three due choices, "Hide completed cards", and "Clear filter" (not to be pressed while nothing is on)')
     t.eq([await B(p, 'labels'), (await B(p, 'box', 'filter-pop')).inside], [[['bug', 'red', null], ['design', 'blue', null], ['', 'green', 'A green label without a name']], true], 'the labels are shown in their colours; one without a name is named for a screen reader')
-    t.eq([await B(p, 'made'), await B(p, 'heads'), await inPage(p, () => window.__ctx.parts.filter.length + window.__ctx.parts.text.length)], [PLAIN, ['Labels', 'Due date'], 0], 'with no part handed in, the menu is made of what it was made of before there were parts: two headings, their rows, a line, "Hide completed cards", a line, "Clear filter"')
+    t.eq([await B(p, 'made'), await B(p, 'heads'), await inPage(p, () => [window.__ctx.parts.filter.map((x) => x.key), window.__ctx.parts.text.map((x) => x.key)])], [PLAIN, ['Labels', 'Due date'], [[], ['comments']]], 'with no part handed in but the text of the comments, which the product mounts and no menu shows, the menu is made of what it was made of before there were parts: two headings, their rows, a line, "Hide completed cards", a line, "Clear filter"')
 
     await d.label(ids.design).click()
     await see(p, 'shown', [], [ids.c1, ids.c3, ids.c6], 'a label ticked: the cards that carry it')
@@ -660,7 +660,7 @@ try {
     const STAR = 'filter-option-starred yes'
     const ROWS = menuWith({ 'filter-due-none': HOME.concat(EVEN, ODD), 'filter-hide-done': [STAR] })
     await see(p, 'shown', [], ALL, 'facets: with nothing picked every card is shown')
-    t.eq([await B(p, 'control'), await B(p, 'filter'), await inPage(p, () => [window.__ctx.parts.filter.length, window.__ctx.parts.text.length])], [OFF, undefined, [6, 1]], 'six facets and a text part were pushed onto ctx.parts.filter and ctx.parts.text while the modules were mounted; nothing is on')
+    t.eq([await B(p, 'control'), await B(p, 'filter'), await inPage(p, () => [window.__ctx.parts.filter.length, window.__ctx.parts.text.map((x) => x.key)])], [OFF, undefined, [6, ['notes', 'comments']]], 'six facets and a text part were pushed onto ctx.parts.filter and ctx.parts.text while the modules were mounted, where the product puts the text of the comments; nothing is on')
     await d.T('filter-button').click()
     await see(p, 'rows', [], marked(ROWS, []), 'the menu has a section for each facet, placed by its order among Labels (10), Due date (20) and "Hide completed cards" (90): the lists (25) and the numbers (40) after Due date, the stars (a facet that names no order) after that row; "Clear filter" stays last')
     t.eq(await B(p, 'heads'), ['Labels', 'Due date', 'List', 'Number', 'Starred'], 'each section under its title. A facet that offers nothing (an empty array, no array at all) has no section, and of two facets with one key the first that was added is the one shown')

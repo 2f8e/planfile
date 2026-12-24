@@ -1573,7 +1573,7 @@ try {
     before = await n()
     await outside(p, (tx, id) => void tx.create('comment', { card: id, body: 'a word' }), a1)
     await until(p, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"] [data-test="part-talk"]'), a1)
-    t.eq([(await B(p, 'tile', a1)).badges, await d.card(a1).locator(q('part-talk')).textContent(), await inPage(p, (id) => window.planfile.store.get(id) === window.__rec, a1), await since(before, ['talk.sig', 'twice.paint'])], [['part-early', 'part-late', 'part-twice', 'part-talk', 'card-faces'], '1 said', true, [1, 1]], 'a comment is added to a card: the card record is the same object, the signature of the part that counts comments is not, and that one tile is drawn again, with the count')
+    t.eq([(await B(p, 'tile', a1)).badges, await d.card(a1).locator(q('part-talk')).textContent(), await inPage(p, (id) => window.planfile.store.get(id) === window.__rec, a1), await since(before, ['talk.sig', 'twice.paint'])], [['part-early', 'comments-badge', 'part-late', 'part-twice', 'part-talk', 'card-faces'], '1 said', true, [1, 1]], 'a comment is added to a card: the card record is the same object, the signature of the part that counts comments is not, and that one tile is drawn again, with the count (and with the badge of the comments module, which counts them too)')
     before = await n()
     await outside(p, (tx) => tx.update('ws', { name: 'W' }))
     await until(p, () => Array.from(document.querySelectorAll('[data-test="part-mark"]')).every((el) => el.textContent === 'MW'))
