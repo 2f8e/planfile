@@ -498,7 +498,7 @@ const ERRANDS =
   'ipt>\n</body>\n</html>\n'
 
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
-const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
+const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
 
 try {
   // =================================================================================================================
@@ -639,7 +639,7 @@ try {
     await d.walkTo(m1)
     await d.press('e')
     await see(p, 'pop', [], 'card-menu-pop', 'E on a card opens its menu')
-    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
+    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
     await d.press('Enter')
     await see(p, 'sheets', [], ['card-dialog'], 'Enter on "Open card" opens the dialog')
     t.eq([(await F(p, 'dlg')).id, await F(p, 'focus')], [m1, ['card-dialog', m1]], 'of that card, with the focus inside')
@@ -667,8 +667,8 @@ try {
     t.eq([(await rec(p, m1)).due, await F(p, 'pop')], [today, null], 'the card is due today, the picker closed')
     await see(p, 'focus', [], tileOf(m1), 'and the focus is back on the tile')
 
-    await d.press('e', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
-    await see(p, 'focus', [], ['move-to-list', null], 'E, Down four times, Enter: the move picker, on the list')
+    await d.press('e', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
+    await see(p, 'focus', [], ['move-to-list', null], 'E, Down five times (past "Cover…"), Enter: the move picker, on the list')
     await d.press('ArrowDown', 'Tab', 'Tab')
     await step(p, 'the next list chosen, Tab to "Move", Enter', () => d.press('Enter'), ['local:Move card'])
     now = await drawn(p, 'the card is drawn in the next list')

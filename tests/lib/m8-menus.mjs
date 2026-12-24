@@ -490,12 +490,13 @@ export const newerText = fix.text.replace(HEAD, '"format":"planfile","schema":' 
 export const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } })
 /**
  * The rows of a list menu ("!" marks a row that cannot be pressed). A list cannot go past either end of its board:
- * "Move list left" cannot be pressed in the first list, "Move list right" in the last.
+ * "Move list left" cannot be pressed in the first list, "Move list right" in the last. "Estimate unit…" is the row
+ * of a part of the product (src/app/board/estimates.js), between the card limit and the done rule.
  */
-export const listRows = (place) => ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-move-left' + (place === 'first' ? '!' : ''), 'list-menu-move-right' + (place === 'last' ? '!' : ''), 'list-menu-collapse']
+export const listRows = (place) => ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-estimate-unit', 'list-menu-done-rule', 'list-menu-move-left' + (place === 'first' ? '!' : ''), 'list-menu-move-right' + (place === 'last' ? '!' : ''), 'list-menu-collapse']
 /** The menu of "Todo", the first list of its board, which most scenarios open. */
 export const LIST_ROWS = listRows('first')
-export const CARD_ROWS = ['card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'] // ('card-menu-template': the row of the card templates, built in)
+export const CARD_ROWS = ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'] // ('card-menu-cover': the row of the covers, a part of the product; 'card-menu-template': the row of the card templates, built in)
 
 /**
  * Run the scenarios of a test file. Then every page it opened is held to what holds for all of them, and the

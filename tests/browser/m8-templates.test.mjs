@@ -314,13 +314,13 @@ try {
 
     // the card menu
     await d.cardMenu(ids.t2)
-    await see(p, 'menu', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], 'the menu of a plain card has the row of this module after "Duplicate"')
+    await see(p, 'menu', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], 'the menu of a plain card has the row of this module after "Duplicate"')
     t.eq(await B(p, 'text', 'card-menu-template'), 'Make template', 'it reads "Make template"')
     await step(p, 'X6: "Make template" in the card menu makes the card a template', () => d.T('card-menu-template').click(), ['local:Make template'])
     await see(p, 'flag', [ids.t2], 'Template', 'X6: its tile shows the flag "Template"')
     t.eq([await B(p, 'rec', ids.t2, ['template', 'title', 'list']), await B(p, 'menu'), (await B(p, 'focus')).endsWith(':' + ids.t2), await B(p, 'cards', ids.todo)], [[true, 'Plain card', ids.todo], null, true, [ids.t1, ids.t2, ids.t3]], 'X6: the store has the card as a template, where it lay; the menu is closed and the keyboard is back on the card')
     await d.cardMenu(ids.t2)
-    await see(p, 'menu', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template-create', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], 'the menu of a template has two rows: one to make a card from it, one to stop')
+    await see(p, 'menu', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template-create', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], 'the menu of a template has two rows: one to make a card from it, one to stop')
     t.eq([await B(p, 'text', 'card-menu-template-create'), await B(p, 'text', 'card-menu-template')], ['Create card from template', 'Stop being a template'], 'they read "Create card from template" and "Stop being a template"')
     await step(p, 'X6: "Stop being a template" in the card menu makes it an ordinary card again', () => d.T('card-menu-template').click(), ['local:Stop being a template'])
     await see(p, 'flag', [ids.t2], null, 'the flag is gone from the tile')
