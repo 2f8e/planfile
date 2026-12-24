@@ -92,7 +92,7 @@ export function createStore({ data, clock, now, rand, readonly = false })
 ```js
 store.header                       // plain copy of the header
 store.docId                        // minted as makeId('w', now, rand) by the first transaction that changes anything (F12)
-store.setBookkeeping({ rev, savedAt, savedBy, hlc })   // after a save; no event, no version change
+store.setBookkeeping({ rev, savedAt, savedBy, hlc })   // after a save; no event, no version change; E_READONLY in a read-only store
 store.setDocId(id)                 // content change: raises version, emits a change event with no record changes
 store.applyData(data, origin)      // make the store equal to filled `data` (records, quarantine, content header; rev and hlc become the larger). ONE change event carrying diffData(old, new). Records whose line is unchanged keep their identity. Undo stack untouched. Observes all stamps on the clock. Returns the changes.
 store.load(data)                   // applyData with origin 'load', then clears undo and redo
@@ -108,7 +108,7 @@ store.tx(label, fn, { coalesce, origin })   // origin defaults to 'local'; only 
 - `store.maintain()` (origin `maintenance`): R12 removes records whose `deleted` stamp time is older than `purgeDays` days before `now()` (diff kind `purge`); R13 deletes cards archived longer than `archiveDays` (judged by `archivedAt`). Returns the number of records affected. Settings come from `ws.settings` with `SETTINGS_DEFAULTS`.
 - `store.repairNumbers()` (origin `maintenance`): R14. Returns the number of cards renumbered.
 - `store.adoptOrphans()` (origin `local`): R11.
-- `store.problems`: `[{ where: 'quarantine', id, reason, entry }]` built with `quarantineReason`. `store.orphans()`: records.
+- `store.problems`: `[{ where: 'quarantine', id, reason, entry }]` built with `quarantineReason`; an entry that is valid on its own but repeats the id of a live record is reported as `duplicate id <id>: a record has it`. `store.orphans()`: records.
 - `store.list(type, { where, deleted = false, archived, orphans = false })`: `where` is `{ field: value }` (compared with `sameValue` against `valueOf`) or a function; `archived: true|false` filters on the `archived` field, undefined means both.
 - In read-only mode every method that would change anything throws `E_READONLY` (T9).
 
@@ -166,10 +166,10 @@ Design notes for the persistence owner (worked out with the spec's author):
 - Keep `disk = { text, stamp: { m, s }, header, data, key }`: the last file text read or written, its `lastModified`/`size`, its raw header, its data (filled) and `contentKey`. This is the **base**.
 - `dirty` in `file.status`: clean is tied to BOTH the store version and the base key (the base can change while the store does not, as when a stale copy replaces the file). Never compute `contentKey` inside a transaction (T8).
 - One queue (S1). Save task: maintenance if due → if `store.contentKey() === disk.key` stop → `getFile()`; stamp differs → run the outside-change routine, then re-check the key → build header (`rev = max(memory, disk) + 1`, `savedAt`, `savedBy = clock.client`, `hlc = clock.peek()`) → `spliceFile(disk.text, dataText, title)` → self-check (S3) → write (S4) → `getFile()` → new base.
-- Outside-change routine (W2 to W5): read text; no parsable block → remember `brokenSince`, leave the stamp untouched so the next poll retries, and enter `conflict` once 10 s have passed; a readable file clears it. Migrate the disk data if its schema is older. `diskKey = contentKey(normalised disk)`, except that text which migration or normalisation had to change gets a key no store can have, so the workspace stays dirty until it is rewritten (spec 7.6, section 11). Equal to `disk.key` → W3. Otherwise `sameHeader(diskRawHeader, disk.header)` ? `adoptExternal(disk.data, normalised, clock.tick('0ext'))` : `fillMissing(normalised, clock.tick('0ext'))`; `mergeData(store.data(), that)`; journal every `report.changes` entry the memory side lost (G12); `store.applyData(merged, 'external')`; `store.repairNumbers()`; new base = the disk as read (key = `diskKey`); if `store.contentKey() !== diskKey`, write in the same task.
+- Outside-change routine (W2 to W5): read text; no parsable block → remember `brokenSince`, leave the stamp untouched so the next poll retries, and enter `conflict` once 10 s have passed; a readable file clears it. Migrate the disk data if its schema is older. `diskKey = contentKey(normalised disk)`, except that text which migration or normalisation had to change gets a key no store can have, so the workspace stays dirty until it is rewritten (spec 7.6, section 11). Equal to `disk.key` → W3. Otherwise `sameHeader(diskRawHeader, disk.header)` ? `adoptExternal(disk.data, normalised, clock.tick('0ext'))` : `fillMissing(normalised, clock.tick('0ext'))`; `mergeData(store.data(), that)`; journal the `report.changes` entries where an unsaved local edit lost (G12 as amended, DECISIONS 19); `store.applyData(merged, 'external')`; `store.repairNumbers()`; new base = the disk as read (key = `diskKey`); if `store.contentKey() !== diskKey`, write in the same task.
 - W6: wrap each task that may write in `navigator.locks.request('planfile:' + docId, …)` when available.
 - Remembered handle key: `<docId>\u001f<file name>`; re-store it after a save if `docId` was minted since linking.
-- Draft key: `planfile:draft:<docId at load>` or `planfile:draft:new:<location.href>`.
+- Draft key (K1 as amended, DECISIONS 29): `planfile:draft:<docId>` once the base (the file this page would boot from) holds a docId, `planfile:draft:new:<location.href>` while it holds none.
 
 ## Writing browser tests (milestones 5 to 7)
 
@@ -204,7 +204,7 @@ These are the choices the persistence implementer made where the spec was silent
 - **Booted read-only.** Every writing method, including `downloadCopy()` and `discardDraft()`, rejects with `E_READONLY`.
 - **Undecided drafts.** A found draft that was neither restored nor discarded is not removed by a save; new drafts are written merged with it.
 - **`open()` and `newWorkspace()`** park unsaved work under the OLD workspace draft key; it surfaces when a page boots from that old file.
-- **Undo on a fresh page.** After the first change on a pristine page, undo does not make it clean, because the minted docId stays.
+- **Undo never makes a workspace clean.** An undo is a new transaction with a new stamp, and stamps are content (F13), so change + undo costs one write. On a pristine page the minted docId stays as well.
 - **Poll failures.** A non-permission poll failure emits one `error` event and leaves the state `linked`; the next save attempt moves it to `error`.
 - **Lock names.** `planfile:file:<name>` while the base has no docId, `planfile:<docId>` after.
 - **Not yet exercised by anyone before this wave:** the S3 failure branch, K4 pruning and 10-minute pacing, 24-hour maintenance, S8 intervals past 3 s.

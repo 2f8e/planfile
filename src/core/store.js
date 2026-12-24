@@ -319,15 +319,19 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
     return keyMemo
   }
 
+  let problemsAt = -1
+
   function problems() {
-    if (problemsFor !== quarantine) {
+    if (problemsFor !== quarantine || problemsAt !== version) {
       problemsMemo = quarantine.map((entry) => ({
         where: 'quarantine',
         id: entry !== null && typeof entry === 'object' && !Array.isArray(entry) && typeof entry.id === 'string' ? entry.id : null,
-        reason: quarantineReason(entry) || OLD_REASON,
+        // R8: an entry that would be a valid record on its own is kept out by the record that has its id
+        reason: quarantineReason(entry) || (recs.has(entry.id) ? 'duplicate id ' + entry.id + ': a record has it' : OLD_REASON),
         entry,
       }))
       problemsFor = quarantine
+      problemsAt = version
     }
     return problemsMemo.slice()
   }
@@ -844,7 +848,7 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
   // ---- whole-data operations ----
 
   function setBookkeeping(values) {
-    if (cur) throw new PlanfileError('E_STATE', 'a transaction is open: finish it first')
+    guard() // T9: a read-only store keeps the bookkeeping it was given too
     const v = values || {}
     for (const k of BOOKKEEPING) {
       if (v[k] === undefined || v[k] === header[k]) continue

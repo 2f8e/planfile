@@ -154,9 +154,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   let state = readonly ? 'readonly-newer' : idleState
   let lastError = null
   let handle = null
-  let waiting = false // P2: `handle` is a remembered handle that still needs a click and the P1 text check
-  let rememberedKey = null
-  let staleKey = null
+  // P2: `handle` still needs a click. true: a remembered handle, which then gets the P1 text check; 'link': one given to link()
+  let waiting = false
+  let rememberedKey = null // P1: the key under which `handle` is remembered
   let bootState = { dataText: boot.dataText, header: boot.header, data: boot.data, key: boot.key }
   let base = { text: null, stamp: null, dataText: boot.dataText, header: boot.header, data: boot.data, key: boot.key }
   let clean = { version: -1, key: null } // the store version whose content was found equal to a base with this key
@@ -169,6 +169,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   let chain = Promise.resolve()
   let saveTimer = null
+  let saveRuns = 0 // how many saves have come to an end, whatever the end was
   let firstChangeAt = null
   let retryTimer = null
   let retries = 0
@@ -182,13 +183,14 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   let snapshotAt = null
   let snapshotText = null
   let snapshotChain = Promise.resolve()
-  let draftId = missing(boot.header.docId) ? null : boot.header.docId // K1: the docId the page booted with
-  let draftLate = false
+  const earlySnapshots = [] // K4: `{ id, owner }` of the snapshots this page kept under no docId; owner: a `tenancy`
+  let tenancy = 0 // how often another workspace took this tab over (open, newWorkspace, a separate copy): 0 is the page's own
+  let storedKey = null // K1: the key under which the draft this session wrote or found is stored
   let draftTimer = null
   let draftedAt = 0
   let draftedVersion = -1
   let ownDraft = false // this session wrote (or restored) the stored draft, so a save may remove it (K2)
-  let pendingDraft = null // K3: `{ at, baseMatches, data }` found and not yet restored or discarded
+  let pendingDraft = null // K3: `{ at, baseMatches, data, fresh }` found and not yet restored or discarded
   let storageWarned = false
   let skewReported = false
   let sizeWarned = false
@@ -214,7 +216,8 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   }
 
   function status() {
-    return { state, dirty: isDirty(), saving, fileName: handle ? handle.name : null, lastSavedAt, error: lastError }
+    // `error` is a copy: a status object is the caller's to keep or change, the engine's own record is not
+    return { state, dirty: isDirty(), saving, fileName: handle ? handle.name : null, lastSavedAt, error: lastError && { ...lastError } }
   }
 
   /** Emit `status` when anything in it changed. */
@@ -343,7 +346,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
           for (const rec of baseline.records) known.set(rec.id, rec)
         }
         const was = known.get(change.id)
-        if (was && sameValue(valueOf(was, change.field), change.a)) continue
+        if (was && sameValue(valueOf(was, change.field), change.a) && !buried(change, was)) continue
       }
       const entry = { at, id: change.id, field: change.field, kept: change.b, discarded: change.a, source }
       journal.push(entry)
@@ -361,6 +364,21 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return !!def && def.rule === 'max'
   }
 
+  /**
+   * G12: an outside deletion of a record that carries an unsaved local edit. Memory's `deleted` was the base's
+   * (false), but the edit is now out of sight under the tombstone, so the deletion counts as a loss. Called
+   * before the merge is applied: the store still holds memory's record.
+   */
+  function buried(change, was) {
+    if (change.field !== 'deleted' || change.b !== true) return false
+    const mine = store.get(change.id, { deleted: true })
+    if (!mine || mine === was) return false
+    for (const field of Object.keys({ ...was, ...mine })) {
+      if (field !== 'c' && field !== 'fu' && !sameValue(valueOf(mine, field), valueOf(was, field))) return true
+    }
+    return false
+  }
+
   /** R4: say once when the data carries a stamp more than 24 hours ahead of this device's clock. */
   function reportSkew() {
     const high = clock.peek()
@@ -375,7 +393,11 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   /** mergeData into the store as one change, then R14. `baseline`: see noteLosses. */
   function mergeIn(incoming, source, baseline, origin) {
-    const merged = mergeData(store.data(), incoming)
+    return applyMerge(mergeData(store.data(), incoming), source, baseline, origin)
+  }
+
+  /** The result of a merge with the store's data on its `a` side, into the store as one change; then R14. */
+  function applyMerge(merged, source, baseline, origin) {
     const conflicts = noteLosses(merged.report, source, baseline)
     const changes = store.applyData(merged.data, origin)
     store.repairNumbers() // R14: after every merge applied to the store
@@ -405,10 +427,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   /** Make `h` the linked file, with what was just read from it as the base. */
   function attach(h, read, disk) {
     release()
-    if (h !== handle) {
-      if (rememberedKey !== null) staleKey = rememberedKey
-      rememberedKey = null
-    }
+    if (h !== handle) rememberedKey = null // DECISIONS 30: the file being left stays remembered for its own page
     handle = h
     waiting = false
     base = { text: read.text, stamp: stampOf(read.file), dataText: disk.dataText, header: disk.header, data: filled(disk), key: disk.key }
@@ -420,6 +439,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     pollFailing = false
     enter('linked')
     settle()
+    rehomeDraft() // K1: the linked file is the one this page would boot from now
     watch()
     announce()
   }
@@ -435,22 +455,25 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     firstChangeAt = null
   }
 
-  /** P1: remember the handle under `<docId>\u001f<file name>`; again when the docId has been minted since. */
+  /**
+   * P1: remember the handle under `<docId>\u001f<file name>`; again when the docId has been minted since, and
+   * then the key this same handle had before (`null\u001f<name>`) goes. No other file's key is touched.
+   */
   function remember() {
     if (handle === null || waiting) return
     const key = handleKey(store.docId, handle.name)
     if (key === rememberedKey) return
-    if (rememberedKey !== null) staleKey = rememberedKey
+    const before = rememberedKey // not null only for this very handle: attach() forgets it when the handle changes
     rememberedKey = key
     softHandle(handleStore.put(key, handle))
-    if (staleKey !== null && staleKey !== key) softHandle(handleStore.delete(staleKey))
-    staleKey = null
+    if (before !== null) softHandle(handleStore.delete(before))
   }
 
   async function link(target) {
     refuseWrite()
     if (!isHandle(target)) throw new PlanfileError('E_VALIDATION', 'link() needs a file handle; pickAndLink() asks for one')
     await started
+    if (!(await usable(target))) return enqueue(() => waitForLink(target)) // P2: not without a click
     return enqueue(async () => {
       const read = await readFrom(target)
       const disk = examine(read.text)
@@ -483,7 +506,6 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       if (bootState === null || extractDataText(read.text) !== bootState.dataText) return false
       attach(h, read, { dataText: bootState.dataText, header: bootState.header, data: bootState.data, key: bootState.key })
       rememberedKey = key
-      staleKey = null
       // spec 11: boot does not write. What migration or normalisation changed goes out with the first save.
       if (!settle()) scheduleSave(SAVE_DELAY_MS)
       return true
@@ -499,19 +521,60 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     announce()
   }
 
+  /** P2: may `h` be written without asking? A handle that cannot say counts as usable (see isGranted). */
+  async function usable(h) {
+    try {
+      return await isGranted(h)
+    } catch (err) {
+      return false
+    }
+  }
+
+  /**
+   * P2: link() was given a handle the browser wants a click for. Nothing is read or written through it before
+   * that click: the tab waits in needs-permission, and reconnect() then links the file as link() does. A file
+   * the tab was linked to until now is let go, as link() lets it go.
+   */
+  function waitForLink(h) {
+    release()
+    if (h !== handle) rememberedKey = null // DECISIONS 30: the file being left stays remembered for its own page
+    handle = h
+    waiting = 'link'
+    blocked = null
+    heldBack = false
+    base = { text: null, stamp: null, dataText: base.dataText, header: base.header, data: base.data, key: base.key }
+    enter('needs-permission')
+    if (!settle()) scheduleDraft() // K1: nothing can be saved meanwhile
+    announce()
+    return status()
+  }
+
+  /** P2: the file that waited for its click cannot be linked after all. The tab is unlinked. */
+  function stopWaiting() {
+    handle = null
+    waiting = false
+    rememberedKey = null
+    enter(idleState)
+    announce()
+  }
+
   async function reconnect() {
     if (handle === null || state !== 'needs-permission') throw new PlanfileError('E_STATE', 'there is no file waiting for permission')
     const h = handle
     const answer = typeof h.requestPermission === 'function' ? await h.requestPermission({ mode: 'readwrite' }) : 'granted'
     if (answer !== 'granted' || handle !== h) return status()
+    if (waiting === 'link') {
+      try {
+        return await link(h) // 10.3, every row
+      } catch (err) {
+        if (handle === h && waiting === 'link') stopWaiting()
+        throw err
+      }
+    }
     if (waiting) {
       const key = rememberedKey
       if (await linkRemembered(h, key)) return status()
-      handle = null
-      waiting = false
-      rememberedKey = null
-      enter(idleState)
-      announce()
+      stopWaiting()
       throw new PlanfileError('E_DIFFERENT_DOC', 'the remembered file no longer holds what this page was opened with; link it again to merge')
     }
     enter('linked')
@@ -529,7 +592,6 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       handle = null
       waiting = false
       rememberedKey = null
-      staleKey = null
       blocked = null
       heldBack = false
       base = { text: null, stamp: null, dataText: base.dataText, header: base.header, data: base.data, key: base.key }
@@ -559,18 +621,23 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (firstChangeAt === null) firstChangeAt = t
     const due = Math.min(t + delay, firstChangeAt + SAVE_MAX_WAIT_MS)
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(flush, Math.max(0, due - t))
+    saveTimer = setTimeout(() => flush(true), Math.max(0, due - t))
   }
 
-  function flush() {
+  /** `paced`: the save timer asks. Anyone else (saveNow, leaving the page) wants the save itself. */
+  function flush(paced) {
     clearTimeout(saveTimer)
     saveTimer = null
     firstChangeAt = null
-    return runSave()
+    return runSave(paced === true)
   }
 
-  function runSave() {
-    return enqueue(() => (canSave() ? locked(saveGuarded) : undefined))
+  function runSave(paced) {
+    const failed = retries // S8: a save that waited in the queue while another one failed leaves the next try to the retry timer
+    // S6: a save the timer asked for gives way when another save ran while it waited in the queue (a poll's, or a
+    // slow write's). What that one left unsaved goes out 250 ms after it finished: saveDone() has set that timer.
+    const ran = saveRuns
+    return enqueue(() => (canSave() && retries <= failed && !(paced && saveRuns !== ran) ? locked(saveGuarded) : undefined))
   }
 
   async function saveNow() {
@@ -678,6 +745,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     verifyLeft = VERIFY_POLLS
     quiet = 0
     heldBack = false
+    rehomeDraft() // K1: this write may have given the file its docId
     if (back === null || ours) return 'ours'
     return absorb(back.text, stampOf(back.file))
   }
@@ -691,6 +759,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   }
 
   function saveDone(outcome) {
+    saveRuns++
     if (outcome === 'held') {
       announce() // W2: polling goes on and takes the save up again
       return
@@ -708,6 +777,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   /** S8: the workspace stays dirty, the draft is kept, and the write is tried again later. */
   function saveFailed(err) {
+    saveRuns++
     clearTimeout(retryTimer)
     retryTimer = null
     if (isPermissionError(err)) {
@@ -829,7 +899,10 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     let outcome = 'rebased'
     if (disk.key === base.key) {
       // W3: only the app code, the layout or the bookkeeping changed. The disk text is the new base.
+      clock.observe(disk.header.hlc) // F13, R2: the next save must not write an hlc lower than the file had
+      reportSkew() // R4: that hlc may lie more than a day ahead
       base = { text, stamp, dataText: disk.dataText, header: disk.header, data: base.data, key: base.key }
+      rehomeDraft() // K1
     } else {
       mergeDisk(disk, text, stamp) // W5
       outcome = 'merged'
@@ -885,6 +958,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     })
     base = { text, stamp, dataText: disk.dataText, header: disk.header, data: next, key: disk.key }
     settle()
+    rehomeDraft() // K1: another tab may have given the file its docId
   }
 
   /** W2: no readable data block. Someone may be mid-write: every poll looks again, for ten seconds. */
@@ -965,24 +1039,57 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   // ---- 10.6: drafts ----
 
-  /** K1: the draft's key. A workspace that was opened or created in this tab uses its own docId. */
-  function currentDraftKey() {
-    if (draftLate && draftId === null) draftId = store.docId
-    if (draftLate && draftId === null) return null
-    return draftKey(draftId, location.href)
+  /**
+   * K1 (DECISIONS 29): the draft's key follows the base, the file this page would boot from: its docId once it
+   * holds one, `new:<location.href>` while it holds none. A file without a docId that was opened in this tab
+   * does not live at this page's address: its draft goes under the docId minted for it, and nowhere before that.
+   */
+  function draftKeyNow() {
+    if (!missing(base.header.docId)) return draftKey(base.header.docId, location.href)
+    if (tenancy === 0) return draftKey(null, location.href)
+    return missing(store.docId) ? null : draftKey(store.docId, location.href)
   }
 
-  /** `{ at, baseHash, text }` for the data in memory. A found draft nobody has decided about is kept inside it. */
+  /**
+   * K3 (DECISIONS 29): `mine` merged with a found draft. A draft from under the `new:` key comes from the same
+   * fresh file, whatever docId each session minted for it: it is merged all the same, and the docId this
+   * workspace has by now stays, because the file may already hold it.
+   */
+  function mergeDraft(mine, draft) {
+    const merged = mergeData(mine, draft.data, { force: draft.fresh })
+    if (!draft.fresh || missing(mine.docId) || merged.data.docId === mine.docId) return merged
+    return { data: { ...merged.data, docId: mine.docId }, report: merged.report }
+  }
+
+  /**
+   * `{ at, baseHash, text }` for the data in memory. A found draft nobody has decided about is kept inside it,
+   * so no draft written later lacks its work. Throws when the two cannot be merged: then nothing is written.
+   */
   function draftRecord() {
     let data = store.data()
-    if (pendingDraft !== null) {
-      try {
-        data = { ...mergeData(data, pendingDraft.data).data, rev: data.rev, savedAt: data.savedAt, savedBy: data.savedBy }
-      } catch (err) {
-        data = store.data()
-      }
-    }
+    if (pendingDraft !== null) data = { ...mergeDraft(data, pendingDraft).data, rev: data.rev, savedAt: data.savedAt, savedBy: data.savedBy }
     return { at: isoNow(), baseHash: hashText(base.dataText), text: serializeData(data) }
+  }
+
+  /**
+   * Store `draft` under the key the base asks for now and, once it is there, remove the one stored under the key
+   * it asked for before (K1: the first save gives a fresh file its docId). Returns true when the draft went
+   * into localStorage at once; otherwise a promise of whether IndexedDB took it. `then` runs once it is stored.
+   */
+  function putDraft(draft, then) {
+    const key = draftKeyNow()
+    if (key === null) return Promise.resolve(false)
+    const whose = tenancy
+    const stored = () => {
+      if (whose !== tenancy) return true // another workspace took the tab meanwhile: this draft waits for the page of the file that was left
+      const old = storedKey
+      storedKey = key
+      if (old !== null && old !== key) soft(drafts.remove(old))
+      then()
+      return true
+    }
+    if (drafts.writeSync(key, draft)) return stored()
+    return soft(drafts.writeLarge(key, draft)).then((ok) => (ok ? stored() : false))
   }
 
   /**
@@ -992,22 +1099,36 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function writeDraft() {
     if (readonly || settle()) return true
     const version = store.version
-    if (draftedVersion === version) return true
-    const key = currentDraftKey()
-    if (key === null) return false
-    const draft = draftRecord()
-    draftedAt = Date.now()
-    if (drafts.writeSync(key, draft)) {
-      draftedVersion = version
-      ownDraft = true
-      return true
+    if (draftedVersion === version && storedKey === draftKeyNow()) return true
+    let draft
+    try {
+      draft = draftRecord()
+    } catch (err) {
+      return false // K3: the stored draft is never replaced by one that lacks the found draft's work
     }
-    soft(drafts.writeLarge(key, draft)).then((ok) => {
-      if (!ok) return
+    draftedAt = Date.now()
+    const done = putDraft(draft, () => {
       ownDraft = true
       if (draftedVersion < version) draftedVersion = version
     })
-    return false
+    return done === true
+  }
+
+  /**
+   * K1: the base changed. When it asks for another key now (a docId reached the file), the stored draft is not
+   * left under the old one: it is removed when everything is saved, and moves along while it is still needed.
+   */
+  function rehomeDraft() {
+    if (storedKey === null || storedKey === draftKeyNow()) return
+    if (pendingDraft === null && settle()) {
+      dropOwnDraft()
+      return
+    }
+    try {
+      putDraft(draftRecord(), nothing)
+    } catch (err) {
+      // a found draft that cannot be merged stays where it was found
+    }
   }
 
   /** K1: at most one draft write a second, and only while saving is not possible. */
@@ -1027,16 +1148,17 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (!ownDraft || pendingDraft !== null) return
     ownDraft = false
     draftedVersion = -1
-    const key = currentDraftKey()
+    const key = storedKey
+    storedKey = null
     if (key !== null) soft(drafts.remove(key))
   }
 
-  /** Would merging `data` change the store? null when the two cannot be merged at all. */
-  function addsNothing(data) {
+  /** Would merging `draft` change the store? null when the two cannot be merged at all. */
+  function addsNothing(draft) {
     const mine = store.data()
     let key
     try {
-      key = contentKey(mergeData(mine, data).data)
+      key = contentKey(mergeDraft(mine, draft).data)
     } catch (err) {
       return null
     }
@@ -1045,28 +1167,48 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return key === contentKey(mergeData(mine, mine).data)
   }
 
+  /** The draft stored under `key` with its data filled, or null. `own`: one that is not a workspace is removed. */
+  async function readDraft(key, own) {
+    const held = await soft(drafts.read(key))
+    if (!held) return null
+    try {
+      return { key, held, data: fillData(readDataText(held.text, SCHEMA).normalised, clock) }
+    } catch (err) {
+      if (own && (!err || err.code !== 'E_NEWER_SCHEMA')) soft(drafts.remove(key)) // not a workspace: nothing to restore
+      return null // a newer app wrote it: that app can read it
+    }
+  }
+
   /** K3: look for a draft. One that changes nothing is deleted silently; any other is announced, never restored. */
   async function findDraft() {
     pendingDraft = null
-    const key = currentDraftKey()
+    storedKey = null
+    const key = draftKeyNow()
     if (key === null) return
-    const held = await soft(drafts.read(key))
-    if (!held) return
-    let data
-    try {
-      data = fillData(readDataText(held.text, SCHEMA).normalised, clock)
-    } catch (err) {
-      if (!err || err.code !== 'E_NEWER_SCHEMA') soft(drafts.remove(key)) // not a workspace: nothing to restore
-      return // a newer app wrote it: that app can read it
+    const early = draftKey(null, location.href)
+    let found = await readDraft(key, true)
+    if (found === null && key !== early && tenancy === 0) {
+      // K1: a draft written before this file was given its docId still waits under the `new:` key. Only one
+      // whose data carries this docId is this file's: any other fresh file served here may have left one.
+      found = await readDraft(early, false)
+      if (found !== null && found.data.docId !== base.header.docId) found = null
     }
-    const same = addsNothing(data)
+    if (found === null) return
+    // K3: found under the `new:` key by a file without a docId: the same fresh file, so docIds are not compared
+    const draft = { at: found.held.at, baseMatches: found.held.baseHash === hashText(base.dataText), data: found.data, fresh: key === early }
+    const same = addsNothing(draft)
     if (same === null) return
     if (same) {
-      soft(drafts.remove(key))
+      soft(drafts.remove(found.key))
       return
     }
-    pendingDraft = { at: held.at, baseMatches: held.baseHash === hashText(base.dataText), data }
-    emit('draft-found', { at: pendingDraft.at, baseMatches: pendingDraft.baseMatches })
+    storedKey = found.key
+    if (found.key !== key && (drafts.writeSync(key, found.held) || (await soft(drafts.writeLarge(key, found.held))) === true)) {
+      storedKey = key // K1: from now on it is kept where this page looks first
+      soft(drafts.remove(found.key))
+    }
+    pendingDraft = draft
+    emit('draft-found', { at: draft.at, baseMatches: draft.baseMatches })
   }
 
   /** K3: mergeData(current, draft), applied as one change. */
@@ -1077,7 +1219,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     pendingDraft = null
     let result
     try {
-      result = mergeIn(draft.data, 'draft', base.data, 'merge')
+      result = applyMerge(mergeDraft(store.data(), draft), 'draft', base.data, 'merge')
     } catch (err) {
       pendingDraft = draft
       throw err
@@ -1092,32 +1234,47 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   async function discardDraft() {
     refuseStore() // a draft this app cannot read is left for the newer app that wrote it
-    const key = currentDraftKey()
+    const key = storedKey === null ? draftKeyNow() : storedKey
     pendingDraft = null
     ownDraft = false
     draftedVersion = -1
+    storedKey = null
     if (key !== null) await soft(drafts.remove(key))
     if (!readonly && state !== 'linked' && !settle()) scheduleDraft() // what is unsaved now still needs keeping
     announce()
   }
 
-  /** P4: before another workspace replaces this one, unsaved work is kept as a draft. */
+  /**
+   * P4: before another workspace replaces this one, unsaved work is kept as a draft, under the key the page of
+   * the file being left will look under (K1).
+   */
   async function parkDraft() {
     if (settle()) return
-    const key = currentDraftKey()
-    if (key === null) return
-    const draft = draftRecord()
-    if (!drafts.writeSync(key, draft)) await soft(drafts.writeLarge(key, draft))
+    try {
+      await putDraft(draftRecord(), nothing)
+    } catch (err) {
+      // a found draft that cannot be merged stays as it is
+    }
   }
 
   // ---- K4: snapshots ----
 
-  /** Keep a data text. Resolves when it is stored, or when storing failed (K5). */
-  function keepSnapshot(reason, text, docId) {
+  /**
+   * Keep a data text. Resolves when it is stored, or when storing failed (K5). `owner`: the tenancy whose
+   * workspace the text is of, when that is not the one in the tab now (open() reads before it loads).
+   */
+  function keepSnapshot(reason, text, docId, owner) {
     const id = docId === undefined ? store.docId : docId
     const at = isoNow()
-    snapshotChain = snapshotChain.then(() => soft(snapshots.add(id, text, reason, at)))
+    const whose = owner === undefined ? tenancy : owner
+    snapshotChain = snapshotChain.then(() => soft(snapshots.add(id, text, reason, at))).then((kept) => noteSnapshot(kept, whose))
     return snapshotChain
+  }
+
+  /** K4: a snapshot kept under no docId is remembered, so that this page can still list it (see listSnapshots). */
+  function noteSnapshot(kept, owner) {
+    if (kept && kept.docId === null) earlySnapshots.push({ id: kept.id, owner })
+    return kept
   }
 
   /** The same, but not twice in a row for one text (a poll reads an unchanged old file every second). */
@@ -1135,9 +1292,18 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     keepSnapshot('save', plan.dataText)
   }
 
+  /**
+   * K4: the snapshots of this workspace, newest first. Those kept before it had a docId are stored under none,
+   * where every fresh file opened in this browser keeps its own (all pages opened from files share one origin):
+   * of those only the ones this page kept for this workspace are listed, before and after the docId is minted.
+   */
   async function listSnapshots() {
     await snapshotChain
-    return (await soft(snapshots.list(store.docId))) || []
+    const own = earlySnapshots.filter((s) => s.owner === tenancy).map((s) => s.id)
+    const early = own.length === 0 ? [] : ((await soft(snapshots.list(null))) || []).filter((s) => own.includes(s.id))
+    if (missing(store.docId)) return early
+    const listed = (await soft(snapshots.list(store.docId))) || []
+    return listed.concat(early).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
   }
 
   /** K4: make the store's live records equal the snapshot's, in one undoable transaction. */
@@ -1160,7 +1326,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function downloadCopy() {
     refuseStore()
     // S7 for a download: unchanged content goes out with the data text it came in with
-    const text = settle() ? canonical(base.dataText, titleOf(store.data())) : planSave(canonical).text
+    const unchanged = settle()
+    const text = unchanged ? canonical(base.dataText, titleOf(store.data())) : planSave(canonical).text
+    if (unchanged) selfCheck(text, base.dataText) // S3: planSave() has checked the other one
     startDownload(downloadName(titleOf(store.data())), text)
     return text
   }
@@ -1184,10 +1352,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         throw err
       }
       release()
-      if (target !== handle) {
-        if (rememberedKey !== null) staleKey = rememberedKey
-        rememberedKey = null
-      }
+      if (target !== handle) rememberedKey = null // DECISIONS 30: the file being left stays remembered for its own page
       handle = target
       waiting = false
       enter('linked')
@@ -1198,8 +1363,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         pendingDraft = null
         ownDraft = false
         draftedVersion = -1
-        draftId = store.docId
-        draftLate = true
+        storedKey = null
+        tenancy++
+        base = { ...base, header: plan.header } // K1: a draft written from here on is the copy's; written() sets the rest
       }
       const landed = await written(plan) // S5
       watch()
@@ -1251,7 +1417,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       const read = await readFrom(h)
       const dataText = extractDataText(read.text)
       if (dataText === null) throw new PlanfileError('E_NOT_PLANFILE', 'the file has no Planfile data block')
-      const loaded = readDataText(dataText, SCHEMA, { onOlder: (header) => keepSnapshot('migration', dataText, missing(header.docId) ? null : header.docId) })
+      const loaded = readDataText(dataText, SCHEMA, { onOlder: (header) => keepSnapshot('migration', dataText, missing(header.docId) ? null : header.docId, tenancy + 1) })
       await switchTo(h, read, { dataText, header: loaded.header, data: fillData(loaded.normalised, clock), key: loaded.key })
       return status()
     })
@@ -1260,18 +1426,30 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   /** Load another workspace into this tab (origin `load`, undo cleared) and link to its file. */
   async function switchTo(h, read, disk) {
     await parkDraft() // P4, K1
+    const undoable = store.canUndo || store.canRedo
+    const version = store.version
     engine(() => store.load(disk.data))
+    // T6: the load cleared undo. A file that holds what the tab already had changes nothing else, so the store
+    // says nothing: the usual event still goes out, for an interface to read canUndo and canRedo again.
+    if (undoable && store.version === version) emit('change', Object.freeze({ origin: 'load', label: 'load', changes: Object.freeze([]) }))
     bootState = null
     docIdOpen = missing(disk.header.docId)
     pendingDraft = null
     ownDraft = false
     draftedVersion = -1
-    draftId = missing(disk.header.docId) ? null : disk.header.docId
-    draftLate = true
+    storedKey = null // the draft just parked stays where the page of the file being left will look for it
+    tenancy++
     attach(h, read, disk)
     reportSkew()
     await findDraft()
-    await locked(saveGuarded) // what migration or normalisation changed
+    if (await usable(h)) {
+      await locked(saveGuarded) // what migration or normalisation changed
+    } else {
+      // P2: the file could be read but may not be written without a click. Said now, not by the first save.
+      enter('needs-permission')
+      if (!settle()) scheduleDraft()
+      announce()
+    }
     remember()
   }
 
@@ -1370,8 +1548,13 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   async function start() {
     try {
       if (!readonly) {
-        if (boot.snapshot) snapshotChain = soft(boot.snapshot)
+        if (boot.snapshot) snapshotChain = soft(boot.snapshot).then((kept) => noteSnapshot(kept, 0))
         reportSkew()
+        try {
+          window.localStorage.getItem('planfile:probe') // K5: a localStorage that cannot even be read is unavailable storage, although drafts then go to IndexedDB (K1)
+        } catch (err) {
+          storageFailed(err)
+        }
         await findDraft()
         await findHandle()
       }

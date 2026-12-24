@@ -10,7 +10,7 @@ const DB_NAME = 'planfile-drafts'
 const STORE_NAME = 'drafts'
 const SYNC_LIMIT = 1000000
 
-/** K1: `planfile:draft:<docId the page booted with>`, or `planfile:draft:new:<location.href>` when that was null. */
+/** K1: `planfile:draft:<docId>`, or `planfile:draft:new:<location.href>` for a file that holds no docId yet. */
 export function draftKey(docId, href) {
   return docId === null || docId === undefined ? PREFIX + 'new:' + href : PREFIX + docId
 }

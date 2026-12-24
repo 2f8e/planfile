@@ -87,6 +87,25 @@ try {
   const copy = await page.evaluate(() => window.planfile.file.downloadCopy())
   t.ok(copy === html, 'F7 the canonical render of a pristine page (downloadCopy) is the built file, byte for byte', 'lengths ' + copy.length + ' / ' + html.length)
 
+  // S3 for a download. No built file can do this (the build refuses such styles), a hand-made one can: its styles
+  // spell the data block marker, so in a canonical render the block would be found in the wrong place.
+  b.server.put('/marked.html', html.replace('</style>', '/* a note that spells id="planfile-data" */</style>'))
+  const marked = await openApp(await b.newContext(), '/marked.html')
+  const refused = await marked.evaluate(() => {
+    const p = window.planfile
+    const attempt = () => {
+      try {
+        return typeof p.file.downloadCopy()
+      } catch (err) {
+        return err.code || err.name
+      }
+    }
+    const clean = [p.file.status.dirty, attempt()]
+    p.store.tx('change', (tx) => tx.create('board', { name: 'Board' }))
+    return { clean, dirty: [p.file.status.dirty, attempt()] }
+  })
+  t.eq([refused.clean, refused.dirty, marked.errors], [[false, 'E_SERIALIZE'], [true, 'E_SERIALIZE'], []], 'S3 downloadCopy() checks the text it hands out, of a clean workspace as of a changed one: a render whose data block would not be found again is refused with E_SERIALIZE')
+
   const events = await page.evaluate(async (names) => {
     const p = window.planfile
     const out = { heard: [], survived: false, unsubscribed: true, types: [] }
