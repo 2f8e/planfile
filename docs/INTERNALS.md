@@ -1,0 +1,172 @@
+# Planfile internals: module contracts
+
+This file fixes the interfaces between modules so they can be written in parallel. `docs/SPEC.md` says **what** the engine must do; this file says **which module does it and with what signature**. If the two disagree, the spec wins; tell the coordinator.
+
+## Rules for everyone working in this repo
+
+- Read `docs/SPEC.md` sections 3 and 5.1 first. They hold the environment and module rules.
+- Shell: never pipe through `head` or `tail` (it hangs here). `cp` is interactive: use `/bin/cp -f`. `cat` is aliased: read files with the Read tool. Keep shell commands short. Use absolute paths; the repo is `/home/necro/code/planfile`.
+- Touch only the files you were assigned. If you need a change in someone else's file, make the smallest possible `Edit` (never rewrite the file), and say so in your final report.
+- Do not run `git` commands that change anything. The coordinator commits.
+- Source modules (`src/**`, `tests/lib/next-migration.js`) obey spec 5.1: single-line `import { a, b as c } from './x.js'` only; `export function`, `export async function`, `export const`, `export class` only; no default exports, no `export { }` lists, no dynamic import, no top-level await, no cycles. The text `</script` and `<!--` must never appear in `src/**` (write `'</scr' + 'ipt>'`).
+- `src/core` is pure: no `window`, `document`, `navigator`, `localStorage`, `indexedDB`, `Date.now()`, `new Date()` without an argument, or `Math.random()`. Time and randomness come in as `now` (function returning ms) and `rand` (function returning [0,1)).
+- No dependencies. Node built-ins only in `tools/` and `tests/`.
+- Unit tests: `tests/unit/m<N>-<topic>.test.mjs`, standalone scripts using `tests/lib/assert.mjs` (`const t = suite('name')`, `t.ok`, `t.eq`, `t.throws`, `await t.rejects`, `t.done()` as the last statement). Run one with `node tests/unit/<file>`. Name each assertion after the rule it proves where one applies, for example `t.eq(a, b, 'G3 tie resolves to larger JSON')`.
+- Finish only when your own tests pass. Report: files written, rules covered by tests, anything you could not do, every edit to a file you did not own.
+
+## Already written (read them, do not rewrite)
+
+`src/core/version.js`, `errors.js` (`PlanfileError(code, message, info)`), `env.js`, `json.js` (`cmp`, `stableStringify`, `sameValue`, `escapeForScript`, `freezeDeep`, `hashText`, `escapeHtml`), `clock.js`, `ids.js`, `registry.js`, `record.js`, `migrate.js`, `tests/lib/assert.mjs`, `tests/lib/next-migration.js`, `src/app/main.js` (placeholder).
+
+## Data shapes
+
+- **Raw data**: what `JSON.parse` of the data text gives. `{ format, schema, docId, rev, savedAt, savedBy, hlc, ...unknownHeaderKeys, records: [...], quarantine: [...] }`. Records are whatever the file held.
+- **Normalised data**: same header; `records` is an array of canonical frozen records (`canonRecord`), each valid per R8/R9; `quarantine` is an array of verbatim entries. Records may still lack `c` or `pos`.
+- **Filled data**: normalised data in which every record has `c` and every ordered record has `pos`. The store, `mergeData` and `serializeData` work on filled data.
+- **Header** = every key except `records` and `quarantine`. **Bookkeeping** = `rev`, `savedAt`, `savedBy`, `hlc`. **Content** = everything else (F13).
+- A fresh workspace: `rev` 0, `savedAt` null, `savedBy` null, `hlc` = `SEED_STAMP`, `docId` null, one record `{ id: 'ws', type: 'workspace', c: SEED_STAMP }`.
+
+## Error codes
+
+`E_NOT_PLANFILE`, `E_NEWER_SCHEMA`, `E_MIGRATION`, `E_DIFFERENT_DOC`, `E_VALIDATION`, `E_NOT_FOUND`, `E_REQUIRED`, `E_REF`, `E_READONLY`, `E_ORDER`, `E_SERIALIZE`, `E_EXISTS` (id already used), `E_STATE` (operation not possible in the current file state), `E_OLDER_BUILD`, `E_USAGE` (CLI).
+
+## src/core/order.js
+
+```js
+export function keyBetween(a, b)      // a, b: key or null. Returns a key strictly between. Throws PlanfileError('E_ORDER') if a >= b or either key is not one this scheme can extend.
+export function keysBetween(a, b, n)  // n ascending keys strictly between a and b, short and evenly spread. keysBetween(null, null, n) is what a rebalance uses.
+```
+Rules R5, R6. Fractional indexing, base 62 (`0-9A-Za-z`, code-unit order), integer part with a length-prefix letter (`a0` … `az`, `b00` …; `Zz` downwards for prepends), fraction never ending in `0`. First key: `keyBetween(null, null) === 'a0'`.
+
+## src/core/format.js
+
+```js
+export const BOOKKEEPING                  // ['rev', 'savedAt', 'savedBy', 'hlc']
+export const HEADER_ORDER                 // ['format', 'schema', 'docId', 'rev', 'savedAt', 'savedBy', 'hlc']
+export function emptyData(schema)         // a fresh workspace (filled data), see "Data shapes"
+export function parseDataText(text)       // → raw data. Normalises \r\n, trims. Throws E_NOT_PLANFILE when it is not JSON, `format` is not 'planfile', `schema` is not an integer, or `records` is not an array. A missing `quarantine` becomes [].
+export function headerOf(data)            // plain object of all header keys
+export function sameHeader(a, b)          // true when every header key is equal (bookkeeping included). Rule G9.
+export function sortRecords(records)      // new array in F9 order (compareRecords from registry.js)
+export function serializeData(data)       // filled data → data text, exactly F8 to F12. Uses recordLine() so unchanged records cost nothing (S10). Quarantine entries are written as escapeForScript(JSON.stringify(entry)).
+export function contentKey(data)          // a string equal for two data objects exactly when their content is equal (F13): like serializeData but without the bookkeeping keys
+export function locateDataBlock(html)     // { start, end } of the block body, or null (F2, indexOf only)
+export function extractDataText(html)     // the body with \r\n normalised and trimmed, or null when there is no block
+export function spliceFile(html, dataText, title)   // replace the block body (F3) and the first <title> before it (F5); every other character untouched. Throws E_NOT_PLANFILE when there is no block.
+export function renderFile({ css, js, build, schema, title, dataText })   // the canonical file text, exactly the layout in spec 6.1
+export function extractParts(html)        // { css, js, build, schema (integer), title } or null. css: text of the style element with id planfile-css; js: text of the script element with id planfile-js (ends at the LAST closing script tag in the file)
+export function titleOf(data)             // the workspace name from the `ws` record, or 'Planfile'
+```
+Header line (F8, F12): the seven `HEADER_ORDER` keys in that order (missing ones written as `null`), then unknown header keys in code-unit order, then a comma and newline. The template lives inside this module as string pieces, because `renderFile` must run in the browser and in Node; there is no `src/shell.html` (recorded in `docs/DECISIONS.md`). F7 must hold: the build calls `renderFile`.
+
+## src/core/normalise.js
+
+```js
+export function normaliseData(raw)        // → { data, problems, changed }
+export function fillMissing(data, stamp)  // → { data, changed }
+export function quarantineReason(entry)   // why an entry would be quarantined on its own, or null if it looks valid
+```
+- `normaliseData` applies R8 and R9. `data` is normalised data. A record goes to quarantine whole when: it is not a plain object; `id` fails `isId`; `type` fails `isTypeName`; the id repeats an earlier record's; a key other than the reserved ones fails `isFieldName`; `c` is present and fails `isStamp`; `fu` is present and is not an object of field-name → stamp; a known field fails `normaliseValue`. Existing `raw.quarantine` entries are kept first, in order; newly quarantined records are appended verbatim.
+- `problems`: `[{ where: 'quarantine', id, reason, entry }]` for every quarantine entry (old ones use `quarantineReason(entry) || 'quarantined earlier'`).
+- `changed` is true when any value was repaired (`fixed`), any record was newly quarantined, or the `ws` record had to be added. If no record has id `ws`, add `{ id: 'ws', type: 'workspace', c: SEED_STAMP }`.
+- `fillMissing` applies R10: a record without `c` gets `c = stamp`; an ordered record (per `isOrdered(type)`) without `pos` gets a key after the last sibling (siblings: same type, same value of `parentField(type)`), with `fu.pos = stamp` when the record already had a `c`. Returns new canonical records; untouched records keep their identity.
+
+## src/core/merge.js
+
+```js
+export function mergeData(a, b, { force = false } = {})   // filled data × 2 → { data, report }
+export function adoptExternal(base, disk, stamp)          // → filled data
+export function diffData(from, to)                        // → changes
+```
+- `mergeData`: rules G1 to G8. Field set for a record on both sides = `fieldNames(a) ∪ fieldNames(b)`. Value = `valueOf`, stamp = `stampOf`. `rule: 'max'` fields: the larger value (null counts as smaller than any number) and the later stamp. Same id with different `type` (hand edits only): the record whose `recordLine` is larger wins whole. Header: G5; other content header keys present on one side are kept, on both sides the larger `stableStringify` wins; `savedAt` and `savedBy` come from the side with the larger `rev` (ties: the larger `stableStringify`). Result records are canonical and in F9 order; a record that comes out identical to an input record should be that same object. `report = { changes: [{ id, field, winner: 'a' | 'b', tie, a, b }], onlyA, onlyB }`, one entry per field whose values differed on a record present on both sides.
+- `adoptExternal`: rule G10. `base` is filled data; `disk` is normalised data whose records may lack `c`; `stamp` is one stamp newer than everything (the caller makes it, client `0ext`). For a disk record that exists in base and lacks `c`, take base's `c` and `fu` first. Then every field whose value differs from base while its effective stamp does not gets `fu[field] = stamp`. A disk record not in base and lacking `c` gets `c = stamp`. A base record missing from disk is added as base's record with `deleted: true` and `fu.deleted = stamp` (a base record already deleted is added unchanged). Ordered records still lacking `pos` are filled as in `fillMissing`.
+- `diffData`: `[{ id, type, kind, fields, before, after }]`, comparing by `recordLine`. `kind`: `create` (absent → present), `delete` (`deleted` became true), `restore` (`deleted` became false), `update`, `purge` (present → absent). `fields` lists changed field names (value or stamp). `before`/`after` are the records or null.
+
+## src/core/store.js
+
+```js
+export function createStore({ data, clock, now, rand, readonly = false })
+```
+`data` is filled data. Implements spec section 8 (T1 to T9), 7.7 (R12, R13), 7.8 (R14), R7, R11. `store.get` returns canonical frozen records, so read fields with `valueOf(rec, field)` (also exposed as `store.value(rec, field)`). Beyond the spec's list the store has:
+
+```js
+store.header                       // plain copy of the header
+store.docId                        // minted as makeId('w', now, rand) by the first transaction that changes anything (F12)
+store.setBookkeeping({ rev, savedAt, savedBy, hlc })   // after a save; no event, no version change
+store.setDocId(id)                 // content change: raises version, emits a change event with no record changes
+store.applyData(data, origin)      // make the store equal to filled `data` (records, quarantine, content header; rev and hlc become the larger). ONE change event carrying diffData(old, new). Records whose line is unchanged keep their identity. Undo stack untouched. Observes all stamps on the clock. Returns the changes.
+store.load(data)                   // applyData with origin 'load', then clears undo and redo
+store.replaceLive(data, label)     // K4: one undoable local transaction after which the live (not deleted) records equal data's live records
+store.contentKey()                 // contentKey(store.data()), memoised per store.version
+store.tx(label, fn, { coalesce, origin })   // origin defaults to 'local'; only 'local' transactions are undoable
+```
+- Change event: `{ origin, label, changes }` with changes shaped as `diffData` gives them.
+- `t.create(type, fields, { id })`: validates with `normaliseValue` (failure → `E_VALIDATION`), checks required fields (`E_REQUIRED`) and that refs point at live records of the right type (`E_REF`); an ordered record with no `pos` is appended to its siblings; a card gets `num`/`cardSeq` (7.8). Unknown types and unknown fields are allowed (R1) as long as names pass `isTypeName`/`isFieldName`. A patch value of `null` clears a field.
+- `t.remove` cascades: board → its lists and views → their cards → their checks, comments and links. `t.restore(id)` also restores the records whose `deleted` stamp equals this record's.
+- `t.move(id, { parent, before, after })`: `before: x` places the record immediately before sibling `x`; `after: x` immediately after; neither appends. R7 rebalance uses `keysBetween(null, null, n)`.
+- `store.undo()` / `store.redo()` return `{ applied, skipped }` (T6). A created record is represented in the undo step by the single item `{ id, field: 'deleted', before: true, after: false }`.
+- `store.maintain()` (origin `maintenance`): R12 removes records whose `deleted` stamp time is older than `purgeDays` days before `now()` (diff kind `purge`); R13 deletes cards archived longer than `archiveDays` (judged by `archivedAt`). Returns the number of records affected. Settings come from `ws.settings` with `SETTINGS_DEFAULTS`.
+- `store.repairNumbers()` (origin `maintenance`): R14. Returns the number of cards renumbered.
+- `store.adoptOrphans()` (origin `local`): R11.
+- `store.problems`: `[{ where: 'quarantine', id, reason, entry }]` built with `quarantineReason`. `store.orphans()`: records.
+- `store.list(type, { where, deleted = false, archived, orphans = false })`: `where` is `{ field: value }` (compared with `sameValue` against `valueOf`) or a function; `archived: true|false` filters on the `archived` field, undefined means both.
+- In read-only mode every method that would change anything throws `E_READONLY` (T9).
+
+## tools/build.mjs
+
+- Entry module: `src/app/main.js`. The bundle holds every module reachable from it, each after its imports. Module variable: `__m_` + repo-relative path without `.js`, non-alphanumerics as `_` (`src/core/clock.js` → `__m_src_core_clock`).
+- Output `dist/planfile.html`, written to a temp file and renamed (other processes build concurrently). `--out <file>` overrides the path. Calls `renderFile` from `src/core/format.js` with `dataText = serializeData(emptyData(SCHEMA))` and title `Planfile`.
+- `--test-next`: rewrite `APP_VERSION` to `'99.0.0'` and `SCHEMA` to the real value + 1 inside the bundled text of `src/core/version.js`; force-include `src/core/migrate.js` and `tests/lib/next-migration.js`; after those modules and before the entry module runs, emit `__m_src_core_migrate.migrations[<real SCHEMA>] = __m_tests_lib_next_migration.nextMigration`. The seed data keeps the variant's schema number. Default output for this variant: `dist/planfile-next.html`.
+- Also export from `tools/build.mjs` (it must be importable without side effects when not run directly): `export async function buildHtml({ testNext = false } = {})` returning `{ html, build, schema }`, and `export async function checkSources()` returning a list of rule violations.
+
+## tools/test.mjs and tests/lib
+
+Spec 16.1. Also: before running, build `dist/planfile.html` and `dist/planfile-next.html` (unless `--no-build`). Files run as child processes (`node <file>`), default 4 jobs, default timeout 120 s per file. Environment passed to tests: `PLANFILE_DIST` (absolute path of `dist/`). Only browser tests need Playwright: if none are selected, do not require it.
+
+`tests/lib/server.mjs`:
+```js
+export async function startServer()   // → { port, origin, url(path), put(path, text, type?), get(path), close() }; HTTP PUT <path> also replaces an entry; unknown paths 404; text/html; charset=utf-8 by default
+```
+
+`tests/lib/browser.mjs`:
+```js
+export async function launch()        // → { browser, server, newContext(), close() }. Finds playwright-core via PLANFILE_PLAYWRIGHT, then NODE_PATH, then ~/planfile-pw/node_modules; exits with code 3 and a one-line reason when missing. server.put('/planfile.html', dist main) and '/blank.html' are preloaded.
+export function distText(name = 'planfile.html')       // text of a file in dist/
+export function fileWith(shellHtml, data)              // Node side: spliceFile(shellHtml, typeof data === 'string' ? data : serializeData(data), titleOf)
+export async function openApp(ctx, url, { init, wait = true } = {})   // new page; records console errors and page errors in page.errors (array of strings); runs the in-page helper script and optional `init` (a function or string) before any page script; goto; when wait, waits for window.planfile and awaits planfile.whenReady if present
+export async function publish(page, server, name = 'planfile.html', path = '/' + name)   // copy the OPFS file's current text to the server (spec 16.1 "standing in for a real file")
+```
+In-page helpers installed by `openApp` as `window.__t` (all async unless noted):
+```js
+__t.seed(name, text)          // create/overwrite an OPFS file
+__t.read(name)                // its text
+__t.write(name, text)         // an outside write: separate handle, createWritable, write, close
+__t.handle(name)              // the OPFS FileSystemFileHandle
+__t.link(name)                // planfile.file.link(await __t.handle(name))
+__t.fake(name, text, opts)    // sync; a fake handle (see below)
+__t.saved(timeoutMs = 5000)   // resolves when planfile.file.status is { state: 'linked', dirty: false, saving: false }
+__t.until(fn, timeoutMs = 5000, label)   // polls fn() every 50 ms until truthy; rejects with label on timeout
+__t.dataOf(htmlText)          // sync; JSON.parse of the data block
+__t.sleep(ms)
+```
+Fake handle (`tests/lib/fake-handle.mjs` exports the source installed into the page): an object with `name`, `getFile()`, `createWritable()`, `queryPermission()`, `requestPermission()`, `isSameEntry()`; plus test controls: `.text` (current content, settable = outside write, bumps lastModified), `.writes` (count of successful closes), `.fail = null | 'close' | 'write' | 'NotAllowedError' | 'getFile'` (next operations reject; `'NotAllowedError'` rejects createWritable with a DOMException of that name), `.permission = 'granted' | 'prompt' | 'denied'`, `.onRequest = () => 'granted'`. `close()` replaces the text atomically; `abort()` discards. `lastModified` strictly increases on every content change.
+
+## src/platform and src/app (milestones 5 to 7)
+
+One owner writes these; the surface is spec sections 10, 11, 12.3 and 15 plus:
+
+- `planfile.whenReady`: a promise that resolves after boot step 7 (draft lookup and remembered-handle check finished).
+- `planfile.file.draft`: `{ at, baseMatches }` or null, so a late listener can still see `draft-found`.
+- `planfile.file.status` is a fresh plain object on every read.
+- Picker-less variants: `file.link(handle)`, `file.open(handle)`, `file.saveAs({ separate, handle })`, `file.newWorkspace(name, { handle })`, `file.mergeFrom(handleOrText)`, `file.updateApp(sourceText, { force })`, `file.downloadCopy()` (returns the file text as well as triggering the download).
+- Test seam: `window.__planfileTest.handleStore` (spec 10.1).
+
+Design notes for the persistence owner (worked out with the spec's author):
+
+- Keep `disk = { text, stamp: { m, s }, header, data, key }`: the last file text read or written, its `lastModified`/`size`, its raw header, its data (filled) and `contentKey`. This is the **base**.
+- `dirty` in `file.status`: `store.version !== cleanVersion`, where `cleanVersion` is set whenever `store.contentKey() === disk.key` is observed. Never compute `contentKey` inside a transaction (T8).
+- One queue (S1). Save task: maintenance if due → if `store.contentKey() === disk.key` stop → `getFile()`; stamp differs → run the outside-change routine, then re-check the key → build header (`rev = max(memory, disk) + 1`, `savedAt`, `savedBy = clock.client`, `hlc = clock.peek()`) → `spliceFile(disk.text, dataText, title)` → self-check (S3) → write (S4) → `getFile()` → new base.
+- Outside-change routine (W2 to W5): read text; no parsable block → remember `brokenSince`, leave the stamp untouched so the next poll retries, and enter `conflict` once 10 s have passed; a readable file clears it. Migrate the disk data if its schema is older. `diskKey = contentKey(normalised disk)`. Equal to `disk.key` → W3. Otherwise `sameHeader(diskRawHeader, disk.header)` ? `adoptExternal(disk.data, normalised, clock.tick('0ext'))` : `fillMissing(normalised, clock.tick('0ext'))`; `mergeData(store.data(), that)`; journal every `report.changes` entry the memory side lost (G12); `store.applyData(merged, 'external')`; `store.repairNumbers()`; new base = the disk as read (key = `diskKey`); if `store.contentKey() !== diskKey`, write in the same task.
+- W6: wrap each task that may write in `navigator.locks.request('planfile:' + docId, …)` when available.
+- Remembered handle key: `<docId>\u001f<file name>`; re-store it after a save if `docId` was minted since linking.
+- Draft key: `planfile:draft:<docId at load>` or `planfile:draft:new:<location.href>`.
