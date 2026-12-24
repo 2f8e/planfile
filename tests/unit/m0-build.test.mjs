@@ -35,16 +35,16 @@ const copyReal = (root, rel) => {
   mkdirSync(dirname(to), { recursive: true })
   cpSync(join(REPO, ...rel.split('/')), to)
 }
-/** The real modules that `rels` import, directly or not (the sources keep to single-line imports). */
+/** The real modules that `rels` import, directly or not. */
 function closure(rels) {
   const seen = new Set()
   const visit = (rel) => {
     if (seen.has(rel)) return
     seen.add(rel)
-    const text = readFileSync(join(REPO, ...rel.split('/')), 'utf8')
-    for (const m of text.matchAll(/^import \{[^}]*\} from '(\.[^']+)'/gm)) {
-      const parts = dirname(rel).split('/')
-      for (const step of m[1].split('/')) {
+    const text = readFileSync(join(REPO, ...rel.split('/')), 'utf8').replace(/\r\n?/g, '\n')
+    for (const imp of analyzeModule(rel, text).imports) {
+      const parts = rel.split('/').slice(0, -1)
+      for (const step of imp.spec.split('/')) {
         if (step === '..') parts.pop()
         else if (step !== '.') parts.push(step)
       }
@@ -245,7 +245,8 @@ try {
   t.eq(parts.title, 'Planfile', 'the title of a built file is Planfile')
 
   // -------------------------------------------------------------------------------------------------------------------
-  // The real bundle: shape, and it runs
+  // The real bundle: its shape. (It is not run here: the real entry boots the app and needs a browser. Bundles are
+  // run below with fixture entries; the browser tests cover the real boot.)
 
   t.eq(real.modules[real.modules.length - 1], ENTRY, 'the entry module src/app/main.js is the last module of the bundle')
   t.eq(moduleVar('src/core/clock.js'), '__m_src_core_clock', 'module variable is __m_ + the path without .js, non-alphanumerics as _')
@@ -264,10 +265,24 @@ try {
     t.ok(parsed, 'the bundle parses as a classic script: no import or export statement is left')
   }
   {
-    const page = runScript(real.js, real.html)
+    // A built file really runs: a fixture tree (the real core modules, CSS and template) whose entry does what a
+    // boot does first: read the build id from its own page and publish version, build and schema.
+    const root = tree({
+      'src/app/main.js': [
+        "import { APP_VERSION, SCHEMA } from '../core/version.js'",
+        '',
+        "const meta = document.querySelector('meta[name=\"planfile-build\"]')",
+        'const build = meta ? meta.content : APP_VERSION',
+        'window.planfile = { version: APP_VERSION, build, schema: SCHEMA }',
+        "document.getElementById('planfile-app').textContent = 'Planfile ' + build",
+        '',
+      ].join('\n'),
+    }, { core: true })
+    const built = await buildHtml({ root })
+    const page = runScript(extractParts(built.html).js, built.html)
     const pf = page.window.planfile || {}
     t.ok(page.error === null, 'the bundled script runs in a page-like context without throwing', String(page.error && page.error.stack))
-    t.eq(pf.build, real.build, 'the app sets window.planfile.build to the build id of its own page')
+    t.eq([pf.build, page.app.textContent], [built.build, 'Planfile ' + built.build], 'the app sets window.planfile.build to the build id of its own page')
     t.eq([pf.version, pf.schema], [APP_VERSION, SCHEMA], 'the app sets window.planfile.version and .schema from src/core/version.js')
   }
 
@@ -635,17 +650,33 @@ try {
   t.ok(renderFile({ ...nextParts, dataText: extractDataText(next.html) }) === next.html, 'B5 the variant round-trips through renderFile too (F7)')
   t.ok((await buildHtml({ testNext: true })).html === next.html && next.html !== real.html, 'B5 the variant is deterministic (B1) and differs from the normal build')
   {
-    // Run the variant with a probe placed just before the entry module: by then the migration must be registered.
-    const at = next.js.indexOf(entryStart)
-    const probed = next.js.slice(0, at) + 'globalThis.__probe = ' + moduleVar('src/core/migrate.js') + ';\n' + next.js.slice(at)
-    const page = runScript(probed, next.html)
-    const probe = page.window.__probe || { migrations: {} }
-    t.ok(typeof probe.migrations[SCHEMA] === 'function' && probe.migrations[SCHEMA + 1] === undefined, 'B5 evaluating the variant registers the migration for the real schema, before the entry module runs')
-    const out = probe.migrateData ? probe.migrateData(JSON.parse(dataText), SCHEMA + 1) : {}
+    // Run a variant in node:vm. The entry is a fixture, not the real app (which needs a browser): it publishes
+    // version, build and schema as a boot does, notes which migrations exist at the moment it starts, and hands out
+    // the bundled migrate.js. The tree holds the real core modules and the real test migration.
+    const root = tree({
+      'src/app/main.js': [
+        "import { migrations, migrateData } from '../core/migrate.js'",
+        "import { APP_VERSION, SCHEMA } from '../core/version.js'",
+        "const meta = document.querySelector('meta[name=\"planfile-build\"]')",
+        'window.planfile = { version: APP_VERSION, build: meta ? meta.content : APP_VERSION, schema: SCHEMA }',
+        'window.atStart = Object.keys(migrations)',
+        'window.migrate = { migrations, migrateData }',
+        '',
+      ].join('\n'),
+    }, { core: true })
+    const variant = await buildHtml({ root, testNext: true })
+    const page = runScript(extractParts(variant.html).js, variant.html)
+    const migrate = page.window.migrate || { migrations: {} }
+    t.ok(
+      typeof migrate.migrations[SCHEMA] === 'function' && migrate.migrations[SCHEMA + 1] === undefined && JSON.stringify(page.window.atStart) === JSON.stringify([String(SCHEMA)]),
+      'B5 evaluating the variant registers the migration for the real schema, before the entry module runs',
+      'at start: ' + JSON.stringify(page.window.atStart) + ' error: ' + page.error,
+    )
+    const out = migrate.migrateData ? migrate.migrateData(JSON.parse(dataText), SCHEMA + 1) : {}
     const ws = ((out.data && out.data.records) || []).find((r) => r.id === 'ws') || {}
     t.eq([out.migrated, out.data && out.data.schema, ws.note, ws.fu], [true, SCHEMA + 1, 'migrated', { note: '000000000000mig' }], 'B5 the registered migration adds note "migrated" to the workspace record of real-schema data')
     const pf = page.window.planfile || {}
-    t.eq([page.error, pf.version, pf.schema, pf.build], [null, '99.0.0', SCHEMA + 1, next.build], 'B5 the variant app runs and reports version 99.0.0, the next schema and its build id')
+    t.eq([page.error, pf.version, pf.schema, pf.build], [null, '99.0.0', SCHEMA + 1, variant.build], 'B5 the variant app runs and reports version 99.0.0, the next schema and its build id')
   }
   {
     // The same through an app that uses the migration at start-up, built both ways.

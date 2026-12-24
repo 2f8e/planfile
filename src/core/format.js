@@ -18,13 +18,15 @@ const CONTENT_ORDER = Object.freeze(HEADER_ORDER.filter((k) => !BOOKKEEPING.incl
 // Closing tags are assembled from halves so that this source can itself sit inside a script element (B3).
 const CLOSE_SCRIPT = '</scr' + 'ipt>'
 const CLOSE_STYLE = '</sty' + 'le>'
-const DATA_MARK = ' id="planfile-data"'
+// The markers a file is searched for are assembled from halves as well: this source is part of the app script,
+// and a damaged file that lacks one of them must not find it again further down, inside the app code (12.3).
+const DATA_MARK = ' id="planfile' + '-data"'
 const TITLE_OPEN = '<title>'
 const TITLE_CLOSE = '</title>'
-const BUILD_OPEN = '<meta name="planfile-build" content="'
-const SCHEMA_OPEN = '<meta name="planfile-schema" content="'
-const CSS_OPEN = '<style id="planfile-css">'
-const JS_OPEN = '<script id="planfile-js">'
+const BUILD_OPEN = '<meta name="planfile' + '-build" content="'
+const SCHEMA_OPEN = '<meta name="planfile' + '-schema" content="'
+const CSS_OPEN = '<style id="planfile' + '-css">'
+const JS_OPEN = '<script id="planfile' + '-js">'
 
 // The template of spec 6.1, cut where the six variable parts go.
 const T_HEAD = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' + BUILD_OPEN
