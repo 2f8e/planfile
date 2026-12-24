@@ -124,7 +124,9 @@ its `data-test`: `menu-labels`, `menu-file`, `menu-import` go to Workspace, `men
 `menu-shortcuts` to Help, anything else to This board. A row with one of these five names replaces the plain row
 `render.js` makes from the hook. Returning nothing means no row), `ctx.emptySlot` (an element under the form of the
 empty state; `boards.js` lists the archived boards there), `ctx.workspace()` (the workspace name, "Planfile" when it
-has none), `ctx.onPaint(fn)`, `ctx.act(label, fn)`,
+has none), `ctx.onPaint(fn)`, `ctx.act(label, fn)`, `ctx.sayUndo(text, key)` (a toast with Undo that goes at the next
+change made here, so that Undo never takes back a later action: every "done, Undo" toast is made with it or
+follows the same rule),
 `ctx.layers` (`open` for popovers, `sheet` for dialogs and drawers, `toast`, `onEscape`, `modalOpen`).
 
 ### Working in parallel

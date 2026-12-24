@@ -146,7 +146,11 @@ export function createLayers() {
     const key = opts.key || kind + ':' + text
     dismiss(key)
     while (toasts.size >= MAX_TOASTS) dismiss(toasts.keys().next().value)
-    const shut = () => dismiss(key)
+    // Only this toast: by the time an owner closes it, a newer one may be up under the same key.
+    const shut = () => {
+      const entry = toasts.get(key)
+      if (entry && entry.el === node) dismiss(key)
+    }
     const node = h(
       'div',
       { class: 'pf-toast', test: 'toast', 'data-kind': kind, role: kind === 'error' ? 'alert' : null },

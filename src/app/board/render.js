@@ -77,6 +77,8 @@ function failure(label, err, explain) {
  *   now()                the time in milliseconds
  *   frozen()             whether the workspace is read-only (its schema is newer than this app)
  *   filter()             the card filter in force, or null (see `matches` in src/app/board/model.js)
+ *   sayUndo(text, key)   say what was just done, in a toast that offers Undo for as long as Undo still means that
+ *                        action: the toast goes at the next change made here. → { close() }
  *   act(label, fn, explain)  run a user action. `fn` may be async. A failure becomes a toast (`explain(err)` may
  *                        give the words) and the promise resolves to false; otherwise it resolves to what `fn` gave
  *   schedule()           ask for a repaint at the next animation frame
@@ -126,6 +128,25 @@ export function mountBoard(planfile, root) {
       } catch (err) {
         return Promise.resolve(fail(err))
       }
+    },
+    sayUndo(text, key) {
+      let off = () => {}
+      const toast = layers.toast(text, {
+        key,
+        action: 'Undo',
+        onAction() {
+          off()
+          ctx.act('Undo', () => void store.undo())
+        },
+      })
+      // The change that is being announced has been told already; the next one made here (an action, an undo, a
+      // redo) is another step, and Undo would take back that one instead.
+      off = planfile.on('change', (event) => {
+        if (event.origin !== 'local' && event.origin !== 'undo' && event.origin !== 'redo') return
+        off()
+        toast.close()
+      })
+      return toast
     },
     schedule() {
       if (!frame) frame = requestAnimationFrame(paint)

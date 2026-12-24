@@ -220,7 +220,7 @@ export function mountLists(ctx) {
           input.value = before // nothing was added: give the text back
           grow(input)
         } else if (ok && titles.length > 1) {
-          ctx.layers.toast(titles.length + ' cards added', { key: 'added', action: 'Undo', onAction: () => ctx.act('Undo', () => store.undo()) })
+          ctx.sayUndo(titles.length + ' cards added', 'added')
         }
       })
   }

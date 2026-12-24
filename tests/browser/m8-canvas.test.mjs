@@ -907,10 +907,14 @@ try {
     const box = await d.list(L.long).locator(q('list-cards')).boundingBox()
     const x = box.x + box.width / 2
     const bottom = box.y + box.height
+    // Pixels per second over about `ms`, by the clock of the page: the time between the two readings is longer than
+    // `ms` by what the readings themselves take, and on a busy machine that is not little.
+    const read = () => p.evaluate((id) => [window.__b.scroll(id).top, performance.now()], L.long)
     const gain = async (ms) => {
-      const before = (await B(p, 'scroll', L.long)).top
+      const from = await read()
       await p.waitForTimeout(ms)
-      return (await B(p, 'scroll', L.long)).top - before
+      const to = await read()
+      return ((to[0] - from[0]) * 1000) / (to[1] - from[1])
     }
 
     // ---- up and down: faster the closer to the edge, and no further than the end ----
@@ -918,11 +922,11 @@ try {
     await p.mouse.move(x, bottom - 120, { steps: 3 })
     const still = await gain(300)
     await p.mouse.move(x, bottom - 44)
-    const slow = (await gain(600)) / 0.6
+    const slow = await gain(600)
     await p.mouse.move(x, bottom - 6)
-    const fast = (await gain(400)) / 0.4
+    const fast = await gain(400)
     await p.mouse.move(x, bottom + 50)
-    const beyond = (await gain(250)) / 0.25
+    const beyond = await gain(250)
     t.ok(still === 0 && slow > 25 && fast > 2 * slow && beyond > 1.3 * fast, 'held away from the edge the list rests; held near the lower edge it scrolls, faster the closer the pointer is, and faster still past the edge (px per second: ' + [slow, fast, beyond].map(Math.round).join(', ') + ')', JSON.stringify([still, slow, fast, beyond]))
     await until(p, (id) => {
       const s = window.__b.scroll(id)
@@ -941,7 +945,7 @@ try {
     await d.pick(low)
     await p.mouse.move(x, box.y + 4, { steps: 3 })
     await p.waitForTimeout(100)
-    const up = -(await gain(500)) / 0.5
+    const up = -(await gain(500))
     // 4 px inside the upper edge the pace is about 880 px a second. (The gap travels up the list with the pointer:
     // were the browser left to hold the page still around it, the list would leap by hundreds of pixels a frame.)
     t.ok(up > 500 && up < 1400, 'held at the upper edge the list scrolls up at the pace of that place, without leaps (' + Math.round(up) + ' px per second)', String(up))

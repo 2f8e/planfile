@@ -64,7 +64,7 @@ export function mountDialog(ctx) {
     })
     return ok
   }
-  const undoToast = (text, key) => layers.toast(text, { key, action: 'Undo', onAction: () => ctx.act('Undo', () => store.undo()) })
+  const undoToast = (text, key) => ctx.sayUndo(text, key)
 
   /** Build the dialog for the card `firstId` inside the sheet `body`. → { id(), refresh(), closing(), shut() } */
   function show(body, shut, firstId) {
