@@ -13,8 +13,22 @@
 // below the pointer. Moving the gap never moves that middle back across the pointer (the cards between the old and
 // the new place shift by the height of the gap, away from the pointer), so the gap does not flutter when cards of
 // different heights pass. A collapsed list takes the card at its end.
-import { moveCard, moveList } from './actions.js'
-import { place } from './dom.js'
+//
+// Several cards as one (docs/BOARD.md, "Where the extras meet"): when the card that is picked up is one of several
+// that are selected (`ctx.selection`, which another module sets after this one is mounted: it is read when a drag
+// starts, and only read), all of them travel. The copy says how many, the others wait out of sight, and a drop puts
+// them together where the gap is, in the order they have on the board, in one transaction (moveCards).
+//
+// Swimlanes (src/app/board/lists.js): a board drawn in lanes has a cell for every list and lane. The gap goes into
+// the cell of the list nearest to the pointer sideways and of the lane whose row the pointer is in, and a drop
+// there also puts the card into that lane, in the same transaction (moveCards with lanePut). A lane that is folded has no
+// cells: its header takes the card (it is marked, and the gap is out of sight); so does the strip of a collapsed
+// list, at the height of the lane the pointer is in. The canvas scrolls up and down under the pointer there, and
+// a list is picked up as its header alone.
+import { laneDrop, lanePut } from './actions-canvas.js'
+import { moveCard, moveCards, moveList } from './actions.js'
+import { h, place } from './dom.js'
+import { cardsOf, listsOf } from './model.js'
 
 const START_PX = 4 // a mouse has to travel this far before a press becomes a drag
 const TOUCH_HOLD_MS = 350 // a finger has to rest this long; moving earlier is a scroll
@@ -113,26 +127,64 @@ export function mountDrag(ctx, lists) {
   }
 
   /**
-   * The tiles of a list without the one that is dragged, top to bottom. The canvas is not repainted during a drag,
-   * so the array holds until the drag ends; a list of thousands is walked once.
+   * The box of tiles of a list (`lane` null), or in lanes the box of its cell of that lane (null: the lane is folded
+   * and has no cells), and the tiles in it without those that travel, top to bottom. The canvas is not repainted
+   * during a drag, so the array holds until the drag ends; a list of thousands is walked once.
    */
-  function tilesOf(listEl) {
-    let found = drag.tiles.get(listEl)
+  function tilesOf(listEl, lane = null) {
+    let mine = drag.tiles.get(listEl)
+    if (!mine) drag.tiles.set(listEl, (mine = new Map()))
+    let found = mine.get(lane)
     if (!found) {
-      const box = listEl.querySelector(':scope > .pf-cards')
+      const cell = lane === null ? listEl : Array.from(listEl.children).find((part) => part.classList.contains('pf-cell') && part.getAttribute('data-lane') === lane)
+      const box = cell ? cell.querySelector(':scope > .pf-cards') : null
       const tiles = []
-      for (const tile of box.children) if (tile !== drag.el) tiles.push(tile)
-      drag.tiles.set(listEl, (found = { box, tiles }))
+      if (box) for (const tile of box.children) if (tile !== drag.el && !tile.hasAttribute('data-away')) tiles.push(tile)
+      mine.set(lane, (found = { box, tiles }))
     }
     return found
   }
 
-  /** Show which collapsed list would take the card (null: none). */
-  function mark(listEl) {
-    if (drag.over === listEl) return
-    if (drag.over) drag.over.removeAttribute('data-drop')
-    drag.over = listEl
-    if (listEl) listEl.setAttribute('data-drop', '')
+  /** In lanes: the header of the lane whose row the height `y` lies in. The headers stand top to bottom, each above its row. */
+  function laneAt(y) {
+    const rows = drag.laneEls
+    let lo = 0
+    let hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (y < rows[mid].getBoundingClientRect().top) hi = mid
+      else lo = mid + 1
+    }
+    return rows[Math.max(0, lo - 1)] || null
+  }
+
+  /** Show which collapsed list would take the card, and in lanes which lane when the gap cannot show it (null: none). */
+  function mark(listEl, laneEl = null) {
+    if (drag.over !== listEl) {
+      if (drag.over) drag.over.removeAttribute('data-drop')
+      drag.over = listEl
+      if (listEl) listEl.setAttribute('data-drop', '')
+    }
+    if (drag.overLane !== laneEl) {
+      if (drag.overLane) drag.overLane.removeAttribute('data-drop')
+      drag.overLane = laneEl
+      if (laneEl) laneEl.setAttribute('data-drop', '')
+    }
+  }
+
+  /** The first tile of `tiles` whose middle lies below the height `y` (null: none does). */
+  function tileBelow(tiles, y) {
+    // The middles of the tiles grow from top to bottom wherever the gap is: halve the way to the first one below
+    // the pointer.
+    let lo = 0
+    let hi = tiles.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      const r = tiles[mid].getBoundingClientRect()
+      if (y < r.top + r.height / 2) hi = mid
+      else lo = mid + 1
+    }
+    return lo < tiles.length ? tiles[lo] : null
   }
 
   /** Put the gap where a drop at the pointer would land. */
@@ -141,22 +193,26 @@ export function mountDrag(ctx, lists) {
     if (drag.kind === 'card') {
       const listEl = nearestList(x)
       if (!listEl) return
-      const { box, tiles } = tilesOf(listEl)
       const shut = listEl.hasAttribute('data-collapsed')
-      let ref = null
-      if (!shut) {
-        // The middles of the tiles grow from top to bottom wherever the gap is: halve the way to the first one
-        // below the pointer.
-        let lo = 0
-        let hi = tiles.length
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1
-          const r = tiles[mid].getBoundingClientRect()
-          if (y < r.top + r.height / 2) hi = mid
-          else lo = mid + 1
+      if (drag.rows) {
+        // In lanes: the cell of that list in the lane the pointer is in. Where there is none to show the gap (the
+        // lane is folded, or the list is a strip) what takes the card is marked, and the gap waits out of sight.
+        const laneEl = laneAt(y)
+        const lane = laneEl ? laneEl.getAttribute('data-lane') : null
+        const { box, tiles } = shut || lane === null ? { box: null, tiles: [] } : tilesOf(listEl, lane)
+        mark(shut ? listEl : null, box ? null : laneEl)
+        drag.at = { listEl, lane, box, shut }
+        if (!box) {
+          if (!el.hasAttribute('data-away')) el.setAttribute('data-away', '')
+          return
         }
-        ref = lo < tiles.length ? tiles[lo] : null
+        if (el.hasAttribute('data-away')) el.removeAttribute('data-away')
+        const ref = tileBelow(tiles, y)
+        if (el.parentNode !== box || el.nextElementSibling !== ref) place(box, el, ref)
+        return
       }
+      const { box, tiles } = tilesOf(listEl)
+      const ref = shut ? null : tileBelow(tiles, y)
       mark(shut ? listEl : null)
       drag.box = shut ? null : box
       if (el.parentNode !== box || el.nextElementSibling !== ref) place(box, el, ref)
@@ -199,7 +255,12 @@ export function mountDrag(ctx, lists) {
     const c = canvas.getBoundingClientRect()
     const edgeX = Math.min(EDGE_X, c.width / 4)
     let moved = glide(canvas, 'scrollLeft', 'restX', (pace(drag.x - (c.right - edgeX), edgeX, SPEED_X) - pace(c.left + edgeX - drag.x, edgeX, SPEED_X)) * dt)
-    if (drag.kind === 'card' && drag.box) {
+    if (drag.kind === 'card' && drag.rows) {
+      // In lanes it is the canvas that scrolls up and down, under the headers of the lists, which stay.
+      const top = c.top + drag.headH
+      const edgeY = Math.min(EDGE_Y, (c.bottom - top) / 3)
+      if (edgeY > 0) moved = glide(canvas, 'scrollTop', 'restY', (pace(drag.y - (c.bottom - edgeY), edgeY, SPEED_Y) - pace(top + edgeY - drag.y, edgeY, SPEED_Y)) * dt) || moved
+    } else if (drag.kind === 'card' && drag.box) {
       const b = drag.box.getBoundingClientRect()
       const edgeY = Math.min(EDGE_Y, b.height / 3)
       if (edgeY > 0) moved = glide(drag.box, 'scrollTop', 'restY', (pace(drag.y - (b.bottom - edgeY), edgeY, SPEED_Y) - pace(b.top + edgeY - drag.y, edgeY, SPEED_Y)) * dt) || moved
@@ -249,8 +310,21 @@ export function mountDrag(ctx, lists) {
     return copy
   }
 
-  function picture(kind, el, rect) {
-    const ghost = kind === 'card' ? el.cloneNode(true) : listPicture(el)
+  /** In lanes a list is as tall as the board: its copy is its header alone (of a collapsed list: the top of its strip). */
+  function headPicture(el) {
+    const copy = el.cloneNode(false)
+    const head = el.querySelector(':scope > .pf-list-head')
+    const twin = head.cloneNode(true)
+    const typed = head.querySelectorAll('textarea, input')
+    const blank = twin.querySelectorAll('textarea, input')
+    for (let i = 0; i < typed.length; i++) blank[i].value = typed[i].value // what is typed is not part of a clone
+    copy.append(twin)
+    return copy
+  }
+
+  /** `many`: how many cards travel (the copy says so when there are several); `flat`: the board is drawn in lanes. */
+  function picture(kind, el, rect, many, flat) {
+    const ghost = kind === 'card' ? el.cloneNode(true) : flat ? headPicture(el) : listPicture(el)
     // The copy is only a picture: nothing in it may be found by a test, by the keyboard or by a screen reader.
     for (const node of [ghost, ...ghost.querySelectorAll('*')]) {
       for (const name of ['data-test', 'data-id', 'id', 'tabindex']) node.removeAttribute(name)
@@ -262,7 +336,27 @@ export function mountDrag(ctx, lists) {
     // It keeps the size of what was picked up, whatever the list it travels over.
     ghost.style.width = rect.width + 'px'
     ghost.style.height = rect.height + 'px'
+    if (many > 1) {
+      ghost.setAttribute('data-many', '')
+      ghost.append(h('span', { class: 'pf-ghost-count', test: 'drag-count' }, String(many)))
+    }
     return ghost
+  }
+
+  /**
+   * The cards that travel when this one is picked up: the card alone; or, when it is one of several that are
+   * selected, all of those that are still on this board, in the order they have there (list by list, top to
+   * bottom). The selection is another module's (docs/BOARD.md): it is read here, never written.
+   */
+  function picked(id) {
+    const chosen = ctx.selection
+    if (!chosen || typeof chosen.has !== 'function' || typeof chosen.ids !== 'function' || !chosen.has(id)) return [id]
+    const mine = new Set(Array.from(chosen.ids()).filter((one) => typeof one === 'string' && alive('card', one)))
+    mine.add(id)
+    if (mine.size < 2) return [id]
+    const out = []
+    for (const list of listsOf(store, ctx.board().id)) for (const card of cardsOf(store, list.id, null, ctx.now())) if (mine.has(card.id)) out.push(card.id)
+    return out.includes(id) ? out : [id]
   }
 
   // ---- start, move, end ----
@@ -273,9 +367,27 @@ export function mountDrag(ctx, lists) {
     if (!alive(kind, id) || !el.isConnected) return release()
     ctx.layers.close(false)
     park(el)
-    const rect = el.getBoundingClientRect()
-    const ghost = picture(kind, el, rect)
-    drag = { kind, el, id, pointerId, ghost, x: press.x, y: press.y, grabX: press.startX - rect.left, grabY: press.startY - rect.top, home: el.parentNode, homeNext: el.nextElementSibling, cols: columns().filter((col) => col !== el), tiles: new Map(), box: null, over: null, frame: 0, time: performance.now(), restX: 0, restY: 0, offEscape: null }
+    const rows = lists.lanes ? lists.lanes() : null // the swimlanes the board is drawn in (null: none)
+    const ids = kind === 'card' ? picked(id) : [id]
+    const rect = (kind === 'list' && rows ? el.querySelector(':scope > .pf-list-head') : el).getBoundingClientRect()
+    const ghost = picture(kind, el, rect, ids.length, !!rows)
+    drag = { kind, el, id, ids, pointerId, ghost, x: press.x, y: press.y, grabX: press.startX - rect.left, grabY: press.startY - rect.top, home: el.parentNode, homeNext: el.nextElementSibling, cols: columns().filter((col) => col !== el), tiles: new Map(), box: null, over: null, frame: 0, time: performance.now(), restX: 0, restY: 0, offEscape: null }
+    // In lanes: the headers of the lanes, top to bottom; where the gap is (see settle); how high the list headers are.
+    drag.rows = kind === 'card' ? rows : null
+    drag.laneEls = drag.rows ? Array.from(canvas.children).filter((part) => part.classList.contains('pf-lane')) : []
+    drag.at = null
+    drag.overLane = null
+    drag.headH = drag.rows ? parseFloat(getComputedStyle(canvas).getPropertyValue('--pf-head-h')) || 0 : 0
+    // The other cards that travel wait out of sight until the drop: one pass over the tiles, however many there are.
+    drag.others = []
+    if (ids.length > 1) {
+      const mine = new Set(ids)
+      for (const tile of canvas.querySelectorAll('.pf-card[data-id]')) {
+        if (tile === el || !mine.has(tile.getAttribute('data-id'))) continue
+        tile.setAttribute('data-away', '')
+        drag.others.push(tile)
+      }
+    }
     press = null
     follow()
     ctx.layers.el.append(ghost)
@@ -303,6 +415,8 @@ export function mountDrag(ctx, lists) {
     was.offEscape()
     was.ghost.remove()
     was.el.removeAttribute('data-dragging')
+    was.el.removeAttribute('data-away')
+    for (const tile of was.others) tile.removeAttribute('data-away')
     canvas.removeAttribute('data-drag')
     try {
       canvas.releasePointerCapture(was.pointerId)
@@ -351,32 +465,67 @@ export function mountDrag(ctx, lists) {
    * canvas is not repainted during a drag, so the neighbours on screen may have been deleted, archived or moved
    * away elsewhere meanwhile; a drop in front of one of those is a drop in front of the next that is left.
    */
-  function nextLive(el, kind, listId) {
-    for (let node = el.nextElementSibling; node; node = node.nextElementSibling) {
+  function nextLive(el, kind, listId, skip = null, back = false) {
+    for (let node = back ? el.previousElementSibling : el.nextElementSibling; node; node = back ? node.previousElementSibling : node.nextElementSibling) {
       if (!node.classList.contains(kind === 'card' ? 'pf-card' : 'pf-list')) continue
       const id = node.getAttribute('data-id')
+      if (skip && skip.has(id)) continue // (one of the cards that travel: it is not a place to land at)
       if (kind === 'card' ? !!live(id) && store.value(live(id), 'list') === listId : alive('list', id)) return node
     }
     return null
+  }
+
+  /** "Move card", or "Move 4 cards" when several travel: what the transaction of a drop is called. */
+  const moveLabel = (ids) => (ids.length === 1 ? 'Move card' : 'Move ' + ids.length + ' cards')
+
+  /**
+   * A drop on a board drawn in lanes: the cards go into the list and the lane the gap is in (or that are marked),
+   * and the lanes part puts into that lane every one of them that is not in it yet: one transaction. In its list a
+   * card lands in front of the card that follows the gap in that cell; at the end of a cell, right behind the cell's
+   * last card; where the lane shows no card in that list (an empty cell, a folded lane) a card of that list keeps
+   * its place and one from another list goes to the end, as it does on a strip.
+   */
+  function dropInLane(was) {
+    const at = was.at
+    if (!at || at.lane === null) return
+    if (at.box && atHome(was) && was.ids.length === 1) return // let go where it was picked up: nothing happened
+    const listId = at.listEl.getAttribute('data-id')
+    if (!listId || !alive('list', listId)) return
+    const skip = new Set(was.ids)
+    const card = live(was.id)
+    const own = card && store.value(card, 'list') === listId ? was.id : null
+    let before = null
+    if (at.box) {
+      const next = nextLive(was.el, 'card', listId, skip)
+      const prev = nextLive(was.el, 'card', listId, skip, true)
+      before = laneDrop(was.rows.shown(listId), was.ids, next && next.getAttribute('data-id'), prev && prev.getAttribute('data-id'), own)
+    } else if (!at.shut) before = own
+    // (The place is a card of the whole list already: it needs no filter.)
+    ctx.act(moveLabel(was.ids), () => moveCards(store, was.ids, listId, before, { now: ctx.now, each: lanePut(store, was.ids, at.lane, { of: was.rows.of, put: was.rows.put }) }))
   }
 
   function drop() {
     settle()
     const was = finish()
     land(was)
-    if (atHome(was)) return // let go where it was picked up: nothing happened
+    if (was.kind === 'card' && was.rows) return dropInLane(was)
+    const many = was.ids.length > 1
+    if (atHome(was) && !many) return // let go where it was picked up: nothing happened
     if (was.kind === 'card') {
       const listEl = was.el.closest('.pf-list')
       const listId = listEl && listEl.getAttribute('data-id')
       // The list under the card left the board during the drag (deleted, archived, moved to another board): there is
       // nothing to drop into. The card stays where it was; the repaint that follows puts its tile back.
       if (!listId || !alive('list', listId)) return
-      const next = nextLive(was.el, 'card', listId)
+      const next = nextLive(was.el, 'card', listId, many ? new Set(was.ids) : null)
       const before = next ? next.getAttribute('data-id') : null
       // A card that is in view although the filter would hide it (lists.js keeps a card that was just typed) is
       // not among the cards the filter knows: a drop in front of it is placed on the whole list instead.
       const filter = next && next.hasAttribute('data-kept') ? null : ctx.filter()
-      ctx.act('Move card', () => moveCard(store, was.id, listId, before, { filter, now: ctx.now }))
+      // Several cards land together, in the order they have on the board; let go where they already lie in that
+      // order, nothing happens.
+      if (many) ctx.act(moveLabel(was.ids), () => moveCards(store, was.ids, listId, before, { filter, now: ctx.now }))
+      else ctx.act('Move card', () => moveCard(store, was.id, listId, before, { filter, now: ctx.now }))
     } else {
       const next = nextLive(was.el, 'list')
       const before = next ? next.getAttribute('data-id') : null

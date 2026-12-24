@@ -308,7 +308,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`), listMenu `estimate` (order 65: "Estimate unit…") | | `ws.settings.estimateUnit` |
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
 | dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates"; the row of the card menu (`card-menu-due`) reads "Dates…" and the shortcut row `due` (`d`) "Dates", under the names they had |
-| lanes | lanes `label` | | `ctx.state` key `lanes`; the "Group" button |
+| lanes | lanes `label` | | `ctx.state` keys `lanes` and `lanesFolded`; the "Group" button; `ctx.lists.lanes()`, `ctx.lists.carry(cardId, listId, dy)` |
 | select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a`; `select-bar`: `a` (to the bar of actions and back, while cards are selected) | `ctx.selection` |
 
 No other module takes a shortcut key this round. A test that makes up parts or rows uses keys and ids that begin
@@ -368,6 +368,76 @@ only cards that are on the open board, on the canvas and in view.
   "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`) and
   "Due date…" (a day and a time for all of them, or none; start dates and repeat rules are left as each card has
   them). It never drives a single-card picker.
+
+**Swimlanes**, as built (`lists.js`, `drag.js`; the rules that need no page are in `actions-canvas.js`, with unit
+tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m8-lanes.test.mjs`).
+
+- **The choice** is interface state, per board: `ctx.state` key `lanes` is `{ [boardId]: part key }` (no entry:
+  none). It is made with the "Group" button right of the filter in `ctx.slot` (`lanes-button`; it reads
+  "Group: Label" while a grouping is on; popover `lanes-pop` with the rows `lanes-by-none` and `lanes-by-<key>`).
+  At 600 px and under the button is gone and the choice is rows of the "⋯" menu, group "This board"
+  (`menu-lanes-none`, `menu-lanes-<key>`: "Group cards: Label"). The choices are "None" and one row for every
+  part of `ctx.parts.lanes`, by `order`. A chosen part that is not there, or gives no lanes, leaves the plain
+  board; what was chosen stays remembered and holds again when the part is back. Which lanes are folded is the
+  key `lanesFolded`: `{ [boardId]: ['<part key>:<lane id>'] }`.
+- **What the canvas does with a lanes part** (its shape is in the table of the parts above). `lanes()` gives
+  `[{ id, title, color }]` in order (`id` text, each once; `color` a label colour or null); the LAST one is the
+  lane of the cards that belong to no other, whatever its id. `of(card)` gives the id of the one lane the card is
+  shown in (anything else counts as the last lane). `put(t, cardId, laneId)` is called INSIDE the transaction
+  `t` of a move or of "Add card", and only for a card that `of` puts in another lane (every card that is made in
+  a lane is put); after it, `of` must answer `laneId`. `lanes()` and `of` are asked at every paint that looks
+  at every tile, so they must be cheap and must not write. A part that throws counts as giving nothing.
+- **The part `label`** is the canvas's own: one lane for each label in the order of the labels, then "No label"
+  (id `none`). A card with several labels is shown once, under its first. `put` gives the card the label of the
+  lane in place of the one it was shown under; so that it is then shown where it was put, it also loses every
+  other label that stands before that lane, and keeps those after it (labels A, B, C in that order: a card with
+  A and C put into B has B and C; one with A and B put into C has C; one with B and C put into A has A and C).
+  "No label" takes every label off. The ids of deleted labels stay in the set. When a card lost more than the
+  label it was shown under, the canvas says so a frame after the step, in one toast with Undo (key
+  `labels-put`): "Also removed the label “Feature” from this card." (several are listed, each cut after 30
+  characters; a label without a name is called as its lane is, “Purple label”), or, when the step moved several
+  cards, "Also removed other labels from 2 cards.", which counts the cards that lost some. Nothing is said when
+  another change was made here before the toast came up: its Undo would not mean that step any more.
+- **The page.** The canvas carries `data-lanes="<key>"`. A lane has a header across the lists
+  (`[data-test="lane"][data-lane]`, a child of the canvas, before the lists) with one button, `lane-fold` (the
+  name, the colour as a dot; `aria-expanded`), and `lane-count`: the cards of the lane on the board ("2 of 5"
+  under a filter). Every open list has a cell for every lane that is not folded
+  (`[data-test="lane-cell"][data-lane]`, `role="group"`, named after the lane) with its own `list-cards` box and
+  its own "Add a card". The headers of the lists stay on top while the lanes scroll under them: in lanes the
+  canvas scrolls both ways and a list does not scroll by itself. A lane that shows no card is slim
+  (`data-empty`) and still takes a drop. A folded lane (`data-folded`) is its header alone: its cards have no
+  tile, and the header takes a drop. A collapsed list stays a strip through all the lanes (on a phone: its bar
+  on top, its column empty, and still a place the canvas comes to rest on). Tile parts, list parts, the filter,
+  the counts and the card limit are what they are without lanes; "No matching cards" is not shown in lanes (the
+  counts of the lanes say it). The rows are lined up by the style sheet alone, from three inline values
+  that are worked out from counts (`grid-template-rows` and `grid-template-columns` on the canvas: how many lanes
+  and lists there are; `grid-row-start` on headers and cells: which row): no paint measures anything.
+- **Adding.** "Add a card" of a cell makes its cards in that lane: `addCards(store, listId, titles, { now, each })`
+  with the part's `put` in `each(t, id)`, one "Add card". `n` on a card opens the one of that card's cell;
+  `ctx.lists.openComposer(listId, laneId)`.
+- **Dragging a card.** The gap stands in the cell under the pointer: the list nearest sideways, the lane whose row
+  the pointer is in. A drop is ONE "Move card" (`moveCards`, with the part's `put` in `each`), so one Undo takes
+  back the move and the label. In its list the card goes in front of the next card of that cell; at the end of
+  the cell, right behind its last card, whatever cards of other lanes follow in the list; where the lane shows
+  no card in that list (an empty cell, a folded lane, a strip), a card of that list keeps its place and one from
+  another list goes to the end. Dropped where it was picked up, nothing is written. Near the upper and lower edge
+  the canvas scrolls under the pointer. A list is dragged by its header and moves through all the lanes.
+- **Several cards as one.** When the card that is picked up is one of several that are selected, all of
+  `ctx.selection.ids()` travel: the copy under the pointer carries `[data-test="drag-count"]` with their number
+  (and `data-many`), the other tiles are taken out of the way (`data-away`), and they land together, in board
+  order, through `moveCards`: "Move 4 cards", one Undo, in lanes each one `put` into the lane of the drop. The
+  selection is read when the drag starts and never written; without `ctx.selection` nothing changes.
+- **Keys** (`keys.js`, which asks `ctx.lists.carry`). Up and Down walk the tiles of a list in the order of the
+  page, so they go on from one lane into the next (a folded lane is passed over); Left and Right go to the next
+  list as always. Shift+Up and Shift+Down change places with the neighbour INSIDE the lane; at the edge of its
+  lane the card goes into the next lane that is not folded (down: in front of the first card that lane shows in
+  this list; up: behind its last; into an empty cell: the card keeps its place in the list), with the part's
+  `put`, as one "Move card". Shift+Left and Shift+Right keep the lane, and the place in it. At the edge of the
+  board nothing happens. No new shortcut key.
+- **For other modules.** `ctx.lists.lanes()` is null without a grouping, else
+  `{ key, ids, folded(laneId), of(card), put(t, cardId, laneId), shown(listId) }` (`shown`: the cards that list
+  shows, in order, as `[{ id, lane }]`). `ctx.lists.carry(cardId, listId, dy)` is the keyboard move above (null
+  without a grouping).
 
 **Who this browser is** (`me`) is interface state, set in the Members sheet. The comments module reads it when a
 comment is posted (`author`) and shows a comment's author by the member record; with no `me`, a comment has no

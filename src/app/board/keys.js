@@ -4,7 +4,9 @@
 // The canvas is drawn by src/app/board/lists.js and this module only reads it. What it counts on: a list is a
 // `[data-test="list-column"][data-id]`; its cards are the `[data-test="card-tile"][data-id]` children of its
 // `[data-test="list-cards"]`, in order, and can take the focus; "Add a card" is `[data-test="composer-open"]`. A
-// collapsed list (it carries `data-collapsed`, or its card box is not laid out) is passed over.
+// collapsed list (it carries `data-collapsed`, or its card box is not laid out) is passed over. On a board drawn in
+// swimlanes a list has a card box and an "Add a card" for every lane, one under the other: its cards are walked in
+// the order of the page all the same, so Up and Down go on from one lane into the next.
 //
 // The focused card is simply the card that has the browser's focus: there is no cursor of its own here. The one
 // thing remembered is where the keyboard last was (`last`), so that the focus can go to a neighbour when its card
@@ -238,11 +240,16 @@ export function mountKeys(ctx) {
     const all = tilesOf(at.col)
     const from = at.tile || at.el
     const i = at.tile ? all.indexOf(at.tile) : -1
-    // Off a card the focus is on the list itself: on its name above the cards, or on "Add a card" below them.
-    const box = boxOf(at.col)
-    const below = !at.tile && !!box && !!(box.compareDocumentPosition(at.el) & Node.DOCUMENT_POSITION_FOLLOWING)
-    if (key === 'ArrowUp') go(at.tile ? all[i - 1] : below ? all[all.length - 1] : null)
-    else if (key === 'ArrowDown') go(at.tile ? all[i + 1] : below ? null : all[0] || at.col.querySelector(FOOT))
+    // Off a card the focus is on the list itself: on its name above the cards, or on an "Add a card" below them (in
+    // swimlanes every lane has one). Up is the last card above it, Down the first card below it, else the first
+    // "Add a card" below it.
+    const after = (el) => !!(at.el.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const above = () => {
+      for (let k = all.length - 1; k >= 0; k--) if (!after(all[k])) return all[k]
+      return null
+    }
+    if (key === 'ArrowUp') go(at.tile ? all[i - 1] : above())
+    else if (key === 'ArrowDown') go(at.tile ? all[i + 1] : all.find(after) || Array.from(at.col.querySelectorAll(FOOT)).find(after))
     else if (key === 'Home') go(all[0])
     else if (key === 'End') go(all[all.length - 1])
     else {
@@ -297,7 +304,19 @@ export function mountKeys(ctx) {
     if (i < 0) return
     let to = from
     let before = null
+    // On a board drawn in swimlanes the canvas moves the card (lists.js, `carry`): up and down inside its lane and on
+    // into the next one, sideways into the same lane of the list it enters. Without swimlanes it answers null.
+    const inLane = () => {
+      const going = ctx.lists.carry ? ctx.lists.carry(id, to, dy) : null
+      if (!going) return false
+      moved = id
+      going.then((ok) => {
+        if (!ok && moved === id) moved = null
+      })
+      return true
+    }
     if (dy) {
+      if (inLane()) return
       const j = i + dy
       if (j < 0 || j >= mine.length) return
       before = dy < 0 ? mine[j].id : mine[j + 1] ? mine[j + 1].id : null
@@ -314,6 +333,7 @@ export function mountKeys(ctx) {
         return
       }
       to = lists[k].id
+      if (inLane()) return
       const theirs = shownCards(to, filter)
       before = theirs[i] ? theirs[i].id : null
     }

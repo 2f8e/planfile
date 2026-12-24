@@ -187,6 +187,95 @@ img.pf-cover { height: 96px; }
 .pf-card-faces { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .pf-face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: var(--pf-gray); color: var(--pf-on-gray); font: 600 11px/24px var(--pf-font); letter-spacing: 0; text-transform: uppercase; white-space: nowrap; object-fit: cover; user-select: none; -webkit-user-select: none; }
 
+/* ---- swimlanes: the cards of every list in rows, one row for each lane (src/app/board/lists.js) ----
+   The canvas is a grid and scrolls both ways: one column for each list, a row for the list headers, a row for each
+   lane, a row for what stands at the foot of a list. A list stays ONE element and a child of the canvas: it spans
+   all the rows and hands them on to its cells (subgrid), so the cells of a lane are as tall as the tallest of them
+   in every list, with no script measuring anything. The header of a lane is a child of the canvas too, taken out of
+   the flow and put on its row (grid-row, set by the script): in the flow it would push the lists out of its cells.
+   It lies in the gap above its row, which is there whether the row holds anything or not: a lane that is folded is
+   that gap and nothing else.
+   The list headers stick to the top. Each spans all the rows of its list, so that the whole list is the room it may
+   stick in, and the first row is as high as a header by rule (--pf-head-h), not by content. Behind every header a
+   band of the board's own background (fixed to the window, as the screen behind it is) hides what scrolls under. */
+.pf-lanes-btn[data-on="true"], .pf-lanes-btn[data-on="true"]:hover { background: var(--pf-on-board); color: var(--pf-board-solid); }
+.pf-lanes-btn > span { min-width: 0; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* When the top bar gets tight, the word on the "Group" control gives way after the description of the board and
+   before the name of the workspace (boards.css says who gives way when): what is left of it is its icon. For
+   that the control must be an item of the bar itself, so the slot it stands in is no box of its own. */
+.pf-slot { display: contents; }
+.pf-slot > * { flex: none; }
+.pf-slot > .pf-lanes-btn { flex: 0 1000000000 auto; min-width: 42px; margin-left: -2px; }
+.pf-canvas[data-lanes] { --pf-head-h: 44px; --pf-lane-h: 44px; position: relative; display: grid; grid-auto-flow: column; grid-template-columns: max-content; grid-auto-columns: max-content; grid-template-rows: var(--pf-head-h) auto auto; align-content: start; justify-content: start; align-items: start; gap: var(--pf-lane-h) 12px; margin-top: 12px; padding-top: 0; overflow-y: auto; overscroll-behavior-y: contain; scroll-padding-top: calc(var(--pf-head-h) + var(--pf-lane-h)); scroll-padding-bottom: 8px; }
+.pf-canvas[data-lanes] > .pf-list { grid-row: 1 / -1; align-self: stretch; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); max-height: none; border-radius: 0; background: none; box-shadow: none; }
+.pf-canvas[data-lanes] > .pf-list::before { content: ""; grid-area: 1 / 1 / -1 / 2; align-self: start; position: sticky; top: 0; z-index: 2; height: calc(var(--pf-head-h) + 4px); margin-left: -12px; background: var(--pf-board); background-attachment: fixed; pointer-events: none; }
+.pf-canvas[data-lanes] > .pf-list:first-of-type::before { margin-left: -16px; }
+.pf-canvas[data-lanes] > .pf-list > .pf-list-head { grid-area: 1 / 1 / -1 / 2; align-self: start; position: sticky; top: 0; z-index: 3; height: var(--pf-head-h); border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
+.pf-canvas[data-lanes] > .pf-list > .pf-list-note { display: none; }
+.pf-canvas[data-lanes] > .pf-list > .pf-list-foot { grid-area: -2 / 1 / -1 / 2; padding: 0; }
+.pf-canvas[data-lanes] > .pf-list > .pf-list-foot:has(> .pf-list-parts:not([hidden])) { margin-top: calc(8px - var(--pf-lane-h)); padding: 6px 8px; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
+.pf-canvas[data-lanes] > .pf-list > .pf-list-foot > .pf-list-parts { max-width: 100%; }
+.pf-canvas[data-lanes] > .pf-newlist { grid-row: 1 / -1; align-self: start; position: sticky; top: 0; z-index: 3; }
+.pf-app .pf-canvas[data-lanes] > .pf-newlist > .pf-on-board:focus-visible { outline-offset: -2px; } /* (it lies at the very top of the canvas there: a ring around it would be cut off) */
+.pf-canvas[data-lanes] > .pf-newlist:empty::before { content: none; }
+.pf-canvas[data-lanes] > .pf-newlist::before { content: ""; position: absolute; z-index: -1; inset: 0 -16px -4px -12px; background: var(--pf-board); background-attachment: fixed; pointer-events: none; }
+.pf-cell { grid-column: 1; align-self: stretch; min-width: 0; display: flex; flex-direction: column; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
+.pf-cell > .pf-cards { flex: none; min-height: 0; padding: 8px 8px 0; overflow: visible; }
+.pf-cell > .pf-cards:empty { padding: 0; }
+.pf-cell-foot { flex: none; padding: 8px; }
+.pf-cell-foot:empty { padding: 4px 0; }
+/* a lane with no card in view is slim: its cells are "Add a card" and nothing else */
+.pf-cell[data-empty] > .pf-cell-foot { padding: 4px; }
+.pf-cell[data-empty] > .pf-cell-foot:empty { padding: 8px 0; } /* (a workspace that cannot be changed: no "Add a card") */
+.pf-lane { position: absolute; grid-column: 1 / -1; top: calc(8px - var(--pf-lane-h)); left: 0; right: 0; z-index: 1; display: flex; align-items: center; height: 32px; border-radius: var(--pf-r-ctl); background: var(--pf-glass); color: var(--pf-on-board); transition: background-color 0.12s ease, color 0.12s ease; }
+/* the name of a lane stays in view while the board is scrolled sideways */
+.pf-lane-title { position: sticky; left: 4px; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: min(100%, calc(100vw - 32px)); margin: 0; font: inherit; }
+.pf-lane-btn { display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 10px 0 6px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 600 14px/20px var(--pf-font); text-align: left; cursor: pointer; }
+.pf-lane-btn:hover { background: var(--pf-glass-hover); }
+.pf-lane-btn > .pf-i { flex: none; width: 16px; height: 16px; transition: transform 0.12s ease; }
+.pf-lane-btn[aria-expanded="false"] > .pf-i { transform: rotate(-90deg); }
+.pf-lane-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-chip.pf-lane-dot { flex: none; min-width: 0; width: 12px; height: 12px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--pf-on-board); }
+.pf-lane .pf-count { margin: 0 8px 0 0; background: var(--pf-slot-board); color: inherit; }
+.pf-lane[data-drop] { background: var(--pf-on-board); color: var(--pf-board-solid); }
+.pf-lane[data-drop] .pf-count { background: none; box-shadow: inset 0 0 0 1px currentColor; }
+.pf-app .pf-lane :focus-visible { outline-color: var(--pf-on-board); }
+.pf-canvas[data-lanes] > .pf-list[data-collapsed] > .pf-cell { display: none; }
+@media (min-width: 601px) {
+  /* a collapsed list stays a strip through all the lanes: the headers of the lanes pass behind it */
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed] { position: relative; z-index: 2; display: flex; min-height: 0; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed][data-drop] { background: var(--pf-surface); box-shadow: 0 0 0 2px var(--pf-on-board), var(--pf-shadow-raised); }
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed]::before { content: none; }
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed] > .pf-list-head { flex: 0 1 auto; height: auto; max-height: calc(100vh - 96px); border-radius: 0; background: none; box-shadow: none; }
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed] > .pf-list-head::before { content: ""; position: absolute; top: 0; right: 100%; width: 12px; height: calc(var(--pf-head-h) + 4px); background: var(--pf-board); background-attachment: fixed; pointer-events: none; }
+}
+.pf-canvas[data-lanes] > .pf-list[data-dragging] { border-radius: var(--pf-r-list); background: var(--pf-slot-board); }
+.pf-canvas[data-lanes] > .pf-list[data-dragging]::before { content: none; }
+@media (max-width: 900px) {
+  .pf-lanes-btn > span { display: none; }
+}
+@media (max-width: 600px) {
+  /* the choice is a row of the "⋯" menu there */
+  .pf-lanes-btn { display: none; }
+  .pf-canvas[data-lanes] { column-gap: 8px; padding: 0 20px 8px; }
+  .pf-canvas[data-lanes]::before, .pf-canvas[data-lanes]::after { content: none; }
+  .pf-canvas[data-lanes] > .pf-list::before { margin-left: -8px; }
+  .pf-canvas[data-lanes] > .pf-list:first-of-type::before { margin-left: -20px; }
+  .pf-canvas[data-lanes] > .pf-newlist::before { inset: 0 -20px -4px -8px; }
+  /* ("Add another list" lies wholly under the headers too: the room under it counts as its place to rest) */
+  .pf-canvas[data-lanes] > .pf-newlist { scroll-margin-bottom: 100vh; }
+  /* A collapsed list is a bar there, on top with the headers of the lists; its column stays empty through the lanes.
+     (The column, not the bar, is what the canvas comes to rest on: a box that lies wholly under the headers is no
+     place to rest for the browser.) */
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed][data-drop] { background: none; box-shadow: none; }
+  .pf-canvas[data-lanes] > .pf-list[data-collapsed][data-drop] > .pf-list-head { background: var(--pf-surface); box-shadow: 0 0 0 2px var(--pf-on-board), var(--pf-shadow-raised); }
+  .pf-lane-title { max-width: calc(100vw - 56px); }
+}
+@media (pointer: coarse) {
+  .pf-canvas[data-lanes] { --pf-head-h: 48px; --pf-lane-h: 52px; }
+  .pf-lane, .pf-lane-btn { height: 40px; }
+}
+
 /* ---- drag and drop: the element picked up stays as the gap, a tilted copy follows the pointer ---- */
 .pf-canvas[data-drag], .pf-canvas[data-drag] * { cursor: grabbing !important; }
 .pf-canvas[data-drag] { scroll-snap-type: none; }
@@ -196,6 +285,11 @@ img.pf-cover { height: 96px; }
 .pf-card[data-dragging] > *, .pf-list[data-dragging] > * { visibility: hidden; }
 .pf-layers > .pf-ghost { position: fixed; left: 0; top: 0; z-index: 3; margin: 0; pointer-events: none; box-shadow: var(--pf-shadow-raised); will-change: transform; }
 .pf-layers > .pf-ghost, .pf-ghost .pf-card { content-visibility: visible; }
+/* Several cards picked up as one: the copy is a pile and says how many; the others wait out of sight until they land.
+   A card whose gap has nowhere to show (it hangs over a folded lane) waits out of sight too. */
+.pf-card[data-away] { display: none; }
+.pf-layers > .pf-ghost[data-many] { box-shadow: 4px 4px 0 -1px var(--pf-card), 4px 4px 0 0 var(--pf-line-strong), 8px 8px 0 -1px var(--pf-card), 8px 8px 0 0 var(--pf-line-strong), var(--pf-shadow-raised); }
+.pf-ghost-count { position: absolute; top: -10px; right: -10px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: var(--pf-accent); color: var(--pf-on-accent); font: 700 13px/24px var(--pf-font); font-variant-numeric: tabular-nums; text-align: center; box-shadow: var(--pf-shadow-card); }
 
 /* ---- layers: popovers, menus, toasts ---- */
 .pf-layers { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
@@ -307,6 +401,9 @@ img.pf-cover { height: 96px; }
    What a fill or a shadow told gets a border, and the focus of a field an outline in place of its inset shadow. ---- */
 @media (forced-colors: active) {
   .pf-app .pf-btn, .pf-app .pf-input, .pf-app select, .pf-app textarea, .pf-app input[type="date"], .pf-app input[type="time"], .pf-app .pf-filter-field, .pf-app .pf-card, .pf-app .pf-list, .pf-app .pf-tick, .pf-app .pf-chip, .pf-app .pf-flag, .pf-app .pf-face, .pf-app .pf-cover, .pf-app .pf-count, .pf-app .pf-file, .pf-app .pf-banner, .pf-app .pf-pop, .pf-app .pf-sheet, .pf-app .pf-toast, .pf-app .pf-lab-swatch { border: 1px solid CanvasText; }
+  .pf-app .pf-cell, .pf-app .pf-lane, .pf-app .pf-canvas[data-lanes] > .pf-list > .pf-list-head { border: 1px solid CanvasText; }
+  .pf-app .pf-canvas[data-lanes] > .pf-list:not([data-collapsed]) { border: 0; } /* (in lanes a list is its header and its cells: each has its own border) */
+  .pf-app .pf-lane[data-drop] { outline: 3px solid Highlight; }
   .pf-app .pf-btn, .pf-app .pf-tick, .pf-app .pf-file, .pf-app .pf-lab-swatch { border-color: ButtonText; }
   .pf-app .pf-top > .pf-file { border-width: 1px; } /* (a finger's see-through border of 6 px would be painted whole) */
   .pf-app [aria-pressed="true"].pf-tick, .pf-app [aria-checked="true"].pf-tick, .pf-app [aria-checked="true"].pf-lab-swatch { border-width: 3px; }

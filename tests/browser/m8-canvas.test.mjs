@@ -1648,6 +1648,30 @@ try {
     }, alpha)
     await p.keyboard.press('Escape')
     t.eq([composing, await B(p, 'focus')], [[256, true, true], ['composer-open', alpha]], 'with the composer open the foot parts stand under it and the composer keeps the width of the list; Escape gives the focus back to "Add a card"')
+    // A frame that is long in coming, as on a busy machine. A composer that opens looks at the foot of its list once
+    // more a frame later, and that look is the composer's: here the frames of the page are held back while a
+    // composer is opened and closed again and the list goes back to its top. Let go, they leave the list where it is.
+    // (The late look used to pull a list that was not at its foot back there, whoever had moved it since: away
+    // under a pointer about to press on a card. That is how the assertion on the copy in flight, below, came to see
+    // another card on a busy machine.)
+    const listTop = () => inPage(p, (id) => document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop, alpha)
+    await inPage(p, () => {
+      window.__held = []
+      window.__raf = window.requestAnimationFrame
+      window.requestAnimationFrame = (fn) => (window.__held.push(fn), 0)
+    })
+    await d.list(alpha).locator(q('composer-open')).click()
+    const atFoot = await listTop()
+    await p.keyboard.press('Escape')
+    await inPage(p, (id) => (document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop = 0), alpha)
+    const late = await inPage(p, async () => {
+      window.requestAnimationFrame = window.__raf
+      const held = window.__held.splice(0)
+      for (const fn of held) fn(performance.now())
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return held.length
+    })
+    t.eq([atFoot > 0, late > 0, await listTop(), await B(p, 'focus')], [true, true, 0, ['composer-open', alpha]], 'a frame that comes late, after the composer it was asked for has closed and the list was scrolled elsewhere, leaves the list where it is', JSON.stringify([atFoot, late]))
 
     // ---- the keyboard, a drag, a record that goes ----
     await d.card(a2).focus()
@@ -1658,6 +1682,7 @@ try {
     }
     t.eq(stops, [['card-done', a2], ['card-menu', a2], ['card-tile', a3]], 'parts add no stops: Tab goes from a tile to its tick, its quick-edit button and the next tile, as without them')
     await d.pick(await d.center(d.card(a4)))
+    t.eq(await inPage(p, () => Array.from(document.querySelectorAll('.pf-card[data-dragging]'), (el) => el.getAttribute('data-id'))), [a4], 'the card that is picked up is the one the pointer was pressed on: nothing moved the list between the look and the press')
     const slot = await d.slot(b1)
     await p.mouse.move(slot.x, slot.y, { steps: 3 })
     const flying = await inPage(p, () => {

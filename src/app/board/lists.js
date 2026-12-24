@@ -22,13 +22,23 @@
 // to the filter or the interface state, a new day, new parts, the end of a drag, and any ctx.schedule() that did
 // not follow such a change (that is how a part says that something outside the store has changed).
 //
+// Swimlanes (docs/BOARD.md, "Where the extras meet"): a board can be drawn in rows, one for each lane that a lanes
+// part gives (`ctx.parts.lanes`; this file adds the part for labels). Which part, and which lanes are folded, is
+// interface state, per board: `lanes` ({ boardId: part key }) and `lanesFolded` ({ boardId: ["key:laneId"] }).
+// A list is then a header and one cell for each lane that is not folded (`.pf-cell[data-lane]`); a cell holds its
+// own box of tiles and its own "Add a card". The header of a lane is a child of the canvas (`.pf-lane[data-lane]`),
+// before the lists. The rows are lined up by the style sheet alone (src/css/board.css): no paint measures anything.
+// A card in a folded lane has no tile. With no grouping the page is what it always was, element for element.
+//
 // Class names other modules rely on (src/app/board/drag.js): .pf-canvas, .pf-list[data-id] (with data-collapsed
 // while it is a strip), .pf-list-head, .pf-list-name, .pf-cards, .pf-card[data-id] (with data-kept while only the
-// composer keeps it in view), .pf-newlist. The tiles of a list are the children of its .pf-cards and nothing else is.
-import { setListCollapsed } from './actions-canvas.js'
-import { addCards, addList, renameList, setCardDone } from './actions.js'
+// composer keeps it in view), .pf-newlist, and in lanes .pf-lane[data-lane] and .pf-cell[data-lane]. The tiles of a
+// list are the children of its .pf-cards (in lanes: of the .pf-cards of its cells) and nothing else is.
+import { cleanLanes, labelLanes, lanePut, laneSide, laneStep, setListCollapsed } from './actions-canvas.js'
+import { addCards, addList, moveCards, renameList, setCardDone } from './actions.js'
 import { button, fill, h, icon, isTextField, place, setCaret } from './dom.js'
 import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, titlesFrom } from './model.js'
+import { menuItem, menuLabel } from './popover.js'
 import { TYPES, fieldDef } from '../../core/registry.js'
 
 // The four ways a due date is written, made when first needed. (To ask the date itself, toLocaleString with options,
@@ -70,6 +80,9 @@ const MOVES = new Set(['list', 'pos', 'archived', 'deleted'])
 // The records that hang on a card (a checklist item, a comment): a change to one concerns that card alone.
 const ON_CARD = new Set(Object.keys(TYPES).filter((type) => TYPES[type].parent === 'card'))
 const SAID_MAX = 60 // how much of a name or of a typed text a toast quotes
+const LISTED_MAX = 30 // and how much of each name where it lists several
+const LANES_ICON = 'M4 5h16v5H4zM4 14h16v5H4z' // two rows, for the control that groups the cards
+const NARROW = '(max-width: 600px)' // where the top bar has no room for that control: it is a row of the "⋯" menu
 
 const byPlace = (a, b) => a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
@@ -111,10 +124,16 @@ export function arrangeParts(parts, zones, pieces = {}) {
   return out
 }
 
-/** A name or a typed text as a toast quotes it: on one line, cut where it gets long, in curly quotes. */
-function quoted(text, unnamed) {
+/** A name or a typed text as a toast quotes it: on one line, cut where it gets long (after `max`), in curly quotes. */
+function quoted(text, unnamed, max = SAID_MAX) {
   const line = String(text || '').replace(/\s+/g, ' ').trim()
-  return '“' + (line.length > SAID_MAX ? line.slice(0, SAID_MAX).replace(/[\uD800-\uDBFF]$/, '') + '…' : line || unnamed || '') + '”'
+  return '“' + (line.length > max ? line.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') + '…' : line || unnamed || '') + '”'
+}
+
+/** Names as a sentence lists them: one, "one and two", "one, two and three"; of more than three, two and how many others. */
+function listed(names) {
+  if (names.length > 3) return names[0] + ', ' + names[1] + ' and ' + (names.length - 2) + ' others'
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
 }
 
 /** Let a textarea be as tall as its text. */
@@ -130,14 +149,24 @@ function grow(field) {
  * and a card that is not on the canvas (filtered out, archived, on another board, gone) leaves the focus alone.
  * The canvas itself can take the focus (it is no tab stop): a module whose tile is gone can leave the focus there.
  * It also puts itself in front of `ctx.schedule`, to know who asked for a paint (see the head of this file).
- * → { el, paint(board), touch(event), openComposer(listId), startRename(listId), openNewList(), closeInputs() }
+ * → { el, paint(board), touch(event), openComposer(listId, laneId), startRename(listId), openNewList(), closeInputs(),
+ *     lanes(), carry(cardId, listId, dy) }
  *   el                     the scrolling canvas element
  *   paint(board)           bring the canvas in line with the store for this board record (null: clear it)
  *   touch(event)           tell the canvas about a change event before the next paint (which cards to redraw)
- *   openComposer(listId)   open "add a card" in that list and focus it (a collapsed list is expanded first)
+ *   openComposer(listId, laneId)  open "add a card" in that list and focus it (a collapsed list is expanded first).
+ *                          In lanes: in the cell of that lane; without `laneId`, in the cell the focus is in, else in
+ *                          the first one (a folded lane is unfolded first)
  *   startRename(listId)    turn that list's name into an input (a collapsed list is expanded first)
  *   openNewList()          open "add another list" and focus it
  *   closeInputs()          close whatever inline input is open, without saving it
+ *   lanes()                the swimlanes the canvas is drawn in, for the pointer and the keys: null without a
+ *                          grouping, else { key, ids, folded(laneId), of(card), put(t, cardId, laneId), shown(listId) }
+ *                          (`shown`: the cards that list shows, in order, as [{ id, lane }])
+ *   carry(cardId, listId, dy)  Shift with an arrow on that card while the board is drawn in lanes: one "Move card".
+ *                          Up or down (`dy` -1 or 1, `listId` its own list), or into the list `listId` (`dy` 0).
+ *                          → null without a grouping (the keys then move the card as they always did); else a
+ *                          promise of whether the card moved
  */
 export function mountLists(ctx) {
   const { store } = ctx
@@ -149,7 +178,17 @@ export function mountLists(ctx) {
   const blamed = new Set() // parts that threw: each is named in a toast once
   let threw = false // whether the last call of a part's function failed (see ask)
   const kept = new Set() // cards made in the composer while a filter was in force: in view until the filter changes
-  const ui = { composer: null, renaming: null, adding: false }
+  const ui = { composer: null, lane: null, renaming: null, adding: false } // (`lane`: the lane of the open composer, in lanes)
+  const laneEls = new Map() // lane id → the header of that lane on the canvas (see makeLane)
+  // The swimlanes of the last paint, or null: { key, part, list: [{ id, title, color }], at: Map(lane id → its
+  // place), folded: Set(lane id), last: the id of the last lane, tally: Map(lane id → { shown, all }) }
+  let lanes = null
+  let tallying = false // paintAll is counting the cards of every lane
+  const hidden = new Map() // card id → { rec, lane, list } of the cards that have no tile because their lane is folded
+  let laneKey = null // the grouping the canvas is shaped for (the key of a lanes part), or null
+  let laneRows = 0 // what the canvas tells the style sheet: how many lanes there are …
+  let laneCols = 0 // … and how many columns (the lists and "add another list"); 0: no lanes
+  let groupShown = null // what the "Group" control says ('': it is hidden)
   let boardId = null
   let labelsSeen = []
   let labelEpoch = 0
@@ -331,28 +370,52 @@ export function mountLists(ctx) {
   function whole(part) {
     const frame = el.getBoundingClientRect()
     const r = part.getBoundingClientRect()
-    if (r.left < frame.left || r.right > frame.right) part.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (r.left >= frame.left && r.right <= frame.right) return
+    const top = el.scrollTop
+    part.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // In lanes the canvas scrolls up and down as well, and a list is as tall as the board: sideways is all that is meant.
+    if (lanes && el.scrollTop !== top) el.scrollTop = top
   }
 
   // ---- the composer at the foot of a list ----
 
-  /** Scroll a list to its end. Tiles that were never drawn have an estimated height, so look again once they are. */
+  /**
+   * Scroll a list to its end, where its composer is. Tiles that were never drawn have an estimated height, so look
+   * again once they are: but only while the composer is still open and the list is where this left it. (A look that
+   * came late, on a machine too busy to draw a frame in time, used to pull the list back to its foot after the
+   * composer had been closed and the focus had gone to a card further up: the list leapt under the pointer.)
+   */
   function toFoot(col, again = 2) {
+    if (col.cells) return toCell(col)
     col.box.scrollTop = col.box.scrollHeight
     if (again < 1) return
+    const left = col.box.scrollTop
     requestAnimationFrame(() => {
-      if (col.el.isConnected && col.box.scrollTop + col.box.clientHeight < col.box.scrollHeight - 1) toFoot(col, again - 1)
+      if (!col.el.isConnected || col.cells || ui.composer !== col.id || col.box.scrollTop !== left) return
+      if (left + col.box.clientHeight < col.box.scrollHeight - 1) toFoot(col, again - 1)
     })
+  }
+
+  /** In lanes it is the canvas that scrolls: the foot of the cell that holds the composer comes into view. */
+  function toCell(col, again = 1) {
+    const cell = col.cells && ui.composer === col.id ? col.cells.get(ui.lane) : null
+    if (!cell || !cell.composer || document.activeElement !== cell.composer.input) return
+    cell.foot.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (again > 0) requestAnimationFrame(() => toCell(col, again - 1))
   }
 
   function closeComposer(refocus) {
     const col = cols.get(ui.composer)
+    const cell = col && col.cells ? col.cells.get(ui.lane) : null
     ui.composer = null
+    ui.lane = null
     if (!col) return
     if (col.composer && col.composer.input.value.trim()) drafts.set(col.id, col.composer.input.value)
     else drafts.delete(col.id)
     paintFoot(col)
-    if (refocus) (col.foot.firstChild !== col.footParts ? col.foot.firstChild : col.nameBtn).focus()
+    if (!refocus) return
+    const again = col.cells ? cell && cell.foot.firstChild : col.foot.firstChild !== col.footParts ? col.foot.firstChild : null
+    ;(again || col.nameBtn).focus()
   }
 
   /**
@@ -371,12 +434,28 @@ export function mountLists(ctx) {
     return true
   }
 
-  function openComposer(listId) {
+  function openComposer(listId, laneId) {
     const col = cols.get(listId)
     if (ctx.frozen() || !col || !unfold(col)) return
-    if (ui.composer && ui.composer !== listId) closeComposer(false)
+    let lane = null
+    if (lanes) {
+      // The lane that was asked for; else the one the focus is in; else the first that is not folded, or the first.
+      const held = col.el.contains(document.activeElement) ? document.activeElement.closest('.pf-cell') : null
+      const asked = laneId === undefined || laneId === null ? null : String(laneId)
+      lane = asked !== null && lanes.at.has(asked) ? asked : held ? held.getAttribute('data-lane') : (lanes.list.find((one) => !lanes.folded.has(one.id)) || lanes.list[0]).id
+      if (lanes.folded.has(lane)) {
+        // A folded lane is unfolded first, and drawn at once so that its cell is there to take the composer.
+        foldLane(lane, false)
+        broad = true
+        paint(ctx.board())
+      }
+      if (!lanes || !col.cells || !col.cells.has(lane)) return
+    }
+    if (ui.composer && (ui.composer !== listId || ui.lane !== lane)) closeComposer(false)
     ui.composer = listId
+    ui.lane = lane
     paintFoot(col)
+    if (!col.composer) return
     col.composer.input.focus()
     toFoot(col)
     whole(col.el)
@@ -390,9 +469,13 @@ export function mountLists(ctx) {
     input.value = ''
     grow(input)
     col.toBottom = true
+    // In lanes the card is made in the lane its composer stands in: the lanes part puts it there, in the transaction
+    // that makes it.
+    const lane = lanes && col.cells && ui.composer === col.id && lanes.at.has(ui.lane) ? ui.lane : null
+    const part = lane === null ? null : lanes.part
     ctx
       .act(titles.length === 1 ? 'Add card' : 'Add cards', () => {
-        const ids = addCards(store, col.id, titles, { now: ctx.now })
+        const ids = addCards(store, col.id, titles, { now: ctx.now, each: part ? (t, id) => void part.put(t, id, lane) : null })
         // Under a filter, a card that was just typed must not vanish: it stays in view until the filter changes.
         if (ctx.filter()) for (const id of ids) kept.add(id)
         return ids
@@ -460,6 +543,7 @@ export function mountLists(ctx) {
   }
 
   function paintFoot(col) {
+    if (col.cells) return paintFeet(col)
     const want = ctx.frozen() || col.shut ? 'none' : ui.composer === col.id ? 'composer' : 'button'
     if (col.footShown === want) return
     col.footShown = want
@@ -471,6 +555,29 @@ export function mountLists(ctx) {
     } else {
       fill(col.foot, want === 'button' && button('Add a card', { class: 'pf-btn pf-quiet pf-wide', test: 'composer-open', icon: 'plus', onclick: () => openComposer(col.id) }), col.footParts)
     }
+  }
+
+  /** In lanes every cell has an "Add a card" of its own, and the foot of the list holds the parts of other modules alone. */
+  function paintFeet(col) {
+    if (col.footShown !== 'parts') {
+      col.footShown = 'parts'
+      fill(col.foot, col.footParts)
+    }
+    let open = null
+    for (const cell of col.cells.values()) {
+      const want = ctx.frozen() || col.shut ? 'none' : ui.composer === col.id && ui.lane === cell.lane ? 'composer' : 'button'
+      if (cell.footShown !== want) {
+        cell.footShown = want
+        cell.composer = null
+        if (want === 'composer') {
+          cell.composer = composerEl(col)
+          fill(cell.foot, cell.composer.el)
+          grow(cell.composer.input)
+        } else fill(cell.foot, want === 'button' && button('Add a card', { class: 'pf-btn pf-quiet pf-wide', test: 'composer-open', icon: 'plus', onclick: () => openComposer(col.id, cell.lane) }))
+      }
+      if (cell.composer) open = cell.composer
+    }
+    col.composer = open
   }
 
   // ---- the list header, and the strip of a collapsed list ----
@@ -543,7 +650,7 @@ export function mountLists(ctx) {
   }
 
   function makeColumn(list) {
-    const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null, all: [], shown: [], partRec: null, partSig: '', partsShown: 0 }
+    const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null, all: [], shown: [], partRec: null, partSig: '', partsShown: 0, cells: null, shape: '' }
     col.nameBtn = h('button', { type: 'button', class: 'pf-list-name', test: 'list-name', onclick: () => (col.shut ? fold(col, false) : startRename(col.id)) })
     col.title = h('h2', { class: 'pf-list-title' }, col.nameBtn)
     col.countEl = h('span', { class: 'pf-count', test: 'list-count', role: 'img' }) // read as its aria-label: "4 cards, limit 2, over the limit"
@@ -565,6 +672,71 @@ export function mountLists(ctx) {
     return col
   }
 
+  /** What was typed into the composer of this list is put aside, and the composer is closed: its place is going. */
+  function shelve(col) {
+    if (ui.composer !== col.id) return
+    if (col.composer && col.composer.input.value.trim()) drafts.set(col.id, col.composer.input.value)
+    ui.composer = null
+    ui.lane = null
+  }
+
+  /**
+   * Give a column the shape the canvas is drawn in: one box of tiles, or in lanes one cell for every lane that is
+   * not folded, top to bottom (a cell: its box of tiles and its "Add a card"). The paint that follows puts every
+   * tile where it belongs. A composer whose place goes with the old shape closes; what was typed in it is kept for
+   * the next one that opens in this list.
+   */
+  function shapeColumn(col) {
+    const shape = lanes ? lanes.stamp : ''
+    if (col.shape === shape) return
+    const old = col.shape.split('\u001f')[0]
+    col.shape = shape
+    if (col.cells && (!lanes || old !== lanes.key)) {
+      shelve(col)
+      for (const cell of col.cells.values()) cell.el.remove()
+      col.cells = lanes ? new Map() : null
+      col.composer = null
+      col.footShown = ''
+      if (!lanes) col.el.insertBefore(col.box, col.note)
+    }
+    if (!lanes) return
+    if (!col.cells) {
+      shelve(col)
+      col.cells = new Map()
+      col.composer = null
+      col.footShown = ''
+      col.box.remove()
+    }
+    for (const [id, cell] of col.cells) {
+      if (lanes.at.has(id) && !lanes.folded.has(id)) continue
+      if (ui.composer === col.id && ui.lane === id) shelve(col)
+      cell.el.remove()
+      col.cells.delete(id)
+    }
+    let at = col.head.nextElementSibling
+    lanes.list.forEach((lane, i) => {
+      if (lanes.folded.has(lane.id)) return
+      let cell = col.cells.get(lane.id)
+      if (!cell) {
+        cell = { lane: lane.id, row: -1, title: null, empty: null, footShown: '', composer: null, at: null }
+        cell.box = h('div', { class: 'pf-cards', test: 'list-cards' })
+        cell.foot = h('div', { class: 'pf-cell-foot' })
+        cell.el = h('div', { class: 'pf-cell', test: 'lane-cell', 'data-lane': lane.id, role: 'group' }, cell.box, cell.foot)
+        col.cells.set(lane.id, cell)
+      }
+      if (cell.row !== i) {
+        cell.row = i
+        cell.el.style.gridRowStart = String(i + 2) // (the first row is that of the list headers)
+      }
+      if (cell.title !== lane.title) {
+        cell.title = lane.title
+        cell.el.setAttribute('aria-label', lane.title)
+      }
+      if (at === cell.el) at = at.nextElementSibling
+      else place(col.el, cell.el, at)
+    })
+  }
+
   /** Bring one column in line with the store. `view` is the scene() it is painted in. */
   function paintColumn(col, list, view) {
     const renamed = col.rec !== list
@@ -573,6 +745,7 @@ export function mountLists(ctx) {
       // composer is kept for the next time it opens; a half-typed name is not saved, and a toast says so.
       if (ui.composer === col.id) {
         ui.composer = null
+        ui.lane = null
         if (col.composer && col.composer.input.value.trim()) drafts.set(col.id, col.composer.input.value)
       }
       if (ui.renaming === col.id) {
@@ -591,11 +764,17 @@ export function mountLists(ctx) {
       // the composer) hands the focus to the name on the strip; the menu button keeps it.
       if (inside && (!inside.isConnected || inside.getClientRects().length === 0)) col.nameBtn.focus({ preventScroll: true })
     }
+    shapeColumn(col)
     const all = cardsOf(store, list.id, null, view.now)
     const seen = view.filter ? [] : all // the cards in view: with no filter, all of them
-    let at = col.box.firstElementChild
+    const cells = col.cells // in lanes: the cell of every lane that is not folded
+    if (cells) for (const cell of cells.values()) cell.at = cell.box.firstElementChild
+    let at = cells ? null : col.box.firstElementChild
     for (const card of all) {
       let odd = false
+      const lane = cells ? laneOf(card) : ''
+      const sum = cells && tallying ? lanes.tally.get(lane) : null
+      if (sum) sum.all++
       if (view.filter) {
         if (!matches(store, card, view.filter, view.now)) {
           if (!kept.has(card.id)) continue
@@ -603,14 +782,31 @@ export function mountLists(ctx) {
         }
         seen.push(card)
       }
+      if (sum) {
+        sum.shown++
+        if (!shut) sum.drawn++
+      }
+      const cell = cells ? cells.get(lane) : null
+      if (cells && !cell) {
+        hidden.set(card.id, { rec: card, lane, list: col.id }) // its lane is folded: the card is in view by its count alone
+        continue
+      }
       let entry = cards.get(card.id)
-      if (!entry) cards.set(card.id, (entry = { el: null, rec: null, sig: '', seen: 0, flipAt: 0, list: '' }))
+      if (!entry) cards.set(card.id, (entry = { el: null, rec: null, sig: '', seen: 0, flipAt: 0, list: '', lane: '' }))
       const sig = sigOf(card, view.day, odd)
       if (redraw || entry.rec !== card || entry.sig !== sig || touched.has(card.id) || (entry.flipAt && entry.flipAt <= view.now)) drawCard(entry, card, sig, view, odd)
       entry.seen = round
       entry.list = col.id
+      entry.lane = lane
       if (entry.flipAt && entry.flipAt < nextFlip) nextFlip = entry.flipAt
-      if (at === entry.el) at = at.nextElementSibling
+      if (cell) {
+        if (cell.at === entry.el) cell.at = cell.at.nextElementSibling
+        else {
+          // (The tile may be what another cell of this list is looking at, which it now leaves: that cell looks on.)
+          for (const other of cells.values()) if (other.at === entry.el) other.at = entry.el.nextElementSibling
+          place(cell.box, entry.el, cell.at)
+        }
+      } else if (at === entry.el) at = at.nextElementSibling
       else place(col.box, entry.el, at)
     }
     col.all = all
@@ -653,6 +849,349 @@ export function mountLists(ctx) {
       box.hidden = made.length === 0
       col.partsShown += made.length
     }
+  }
+
+  // ---- swimlanes ----
+
+  /** The lanes parts there are (ctx.parts.lanes), read when asked: by `order`, then `key`; the first of a key. */
+  function laneParts() {
+    const out = []
+    for (const part of ctx.parts && Array.isArray(ctx.parts.lanes) ? ctx.parts.lanes : []) {
+      if (!part || part.key === undefined || part.key === null || typeof part.lanes !== 'function' || typeof part.of !== 'function' || typeof part.put !== 'function') continue
+      out.push({ key: String(part.key), order: Number.isFinite(part.order) ? part.order : AFTER, title: typeof part.title === 'string' && part.title.trim() ? part.title : String(part.key), part })
+    }
+    out.sort(byPlace)
+    const seen = new Set()
+    return out.filter((one) => !seen.has(one.key) && !!seen.add(one.key))
+  }
+
+  /** What is remembered for each board under the state key `name`, as a new object without the boards that are gone. */
+  function perBoard(name) {
+    const found = ctx.state.get(name)
+    const out = {}
+    if (found && typeof found === 'object') for (const id of Object.keys(found)) if (store.get(id)) out[id] = found[id]
+    return out
+  }
+
+  /**
+   * The swimlanes this board is to be drawn in, or null: the lanes of the part that is chosen for it, as long as
+   * that part is there and gives some. (A part that is gone, or gives none, is no grouping; what was chosen stays
+   * remembered, and holds again when the part is back.)
+   */
+  function readLanes(board) {
+    const chosen = perBoardValue('lanes', board.id)
+    const found = typeof chosen === 'string' ? laneParts().find((one) => one.key === chosen) : null
+    const list = found ? cleanLanes(ask(found.part, 'lanes')) : null
+    if (!list) return null
+    const marks = perBoardValue('lanesFolded', board.id)
+    const now = { key: found.key, part: found.part, title: found.title, list, at: new Map(), folded: new Set(), last: list[list.length - 1].id, tally: new Map(), stamp: found.key }
+    list.forEach((lane, i) => {
+      now.at.set(lane.id, i)
+      now.tally.set(lane.id, { all: 0, shown: 0, drawn: 0 })
+      const shut = Array.isArray(marks) && marks.includes(found.key + ':' + lane.id)
+      if (shut) now.folded.add(lane.id)
+      now.stamp += '\u001f' + lane.id + (shut ? '\u001e-' : '\u001e+') + lane.title
+    })
+    return now
+  }
+
+  function perBoardValue(name, id) {
+    const found = ctx.state.get(name)
+    return found && typeof found === 'object' && Object.hasOwn(found, id) ? found[id] : null
+  }
+
+  /** The lane a card is in, as its part says; a card the part cannot place is in the last lane, that of the cards that belong to none. */
+  function laneOf(card) {
+    const said = ask(lanes.part, 'of', card)
+    const id = typeof said === 'number' ? String(said) : said
+    return typeof id === 'string' && lanes.at.has(id) ? id : lanes.last
+  }
+
+  /** Fold a lane or unfold it (`shut`; left out: the other of what it is). Which lanes are folded is interface state, per board. */
+  function foldLane(id, shut) {
+    if (!lanes || !boardId) return
+    const mark = lanes.key + ':' + id
+    const all = perBoard('lanesFolded')
+    const mine = Array.isArray(all[boardId]) ? all[boardId] : []
+    const want = shut === undefined ? !mine.includes(mark) : shut
+    // (What is kept: the marks of other groupings, and those of lanes that are still there.)
+    const next = mine.filter((one) => typeof one === 'string' && one !== mark && (!one.startsWith(lanes.key + ':') || lanes.at.has(one.slice(lanes.key.length + 1))))
+    if (want) next.push(mark)
+    ctx.state.set({ lanesFolded: { ...all, [boardId]: next } })
+  }
+
+  /** Group the cards of the open board by the lanes part of that key (null: not at all). */
+  function groupBy(key) {
+    if (!boardId) return
+    const all = perBoard('lanes')
+    if (key === null) delete all[boardId]
+    else all[boardId] = key
+    ctx.state.set({ lanes: all })
+  }
+
+  /** The header of a lane: a button with its name that folds and unfolds it, and the number of its cards. */
+  function makeLane(id) {
+    const one = { id, row: -1, title: null, color: undefined, shut: null, count: null, empty: null }
+    one.dot = h('span', { class: 'pf-chip pf-lane-dot', 'aria-hidden': 'true', hidden: true })
+    one.name = h('span', { class: 'pf-lane-name' })
+    one.btn = h('button', { type: 'button', class: 'pf-lane-btn', test: 'lane-fold', onclick: () => foldLane(id) }, icon('down'), one.dot, one.name)
+    one.countEl = h('span', { class: 'pf-count', test: 'lane-count', role: 'img' })
+    one.el = h('div', { class: 'pf-lane', test: 'lane', 'data-lane': id }, h('div', { class: 'pf-lane-title' }, one.btn, one.countEl))
+    laneEls.set(id, one)
+    return one
+  }
+
+  /**
+   * The canvas as a whole, before its lists are painted: whether it is drawn in lanes, the numbers of rows and
+   * columns the style sheet lays out (the only things a paint writes for the layout: it measures nothing), and the
+   * header of every lane, in order, in front of the lists. Only what is not there already is written.
+   * → the child of the canvas the first list goes in front of
+   */
+  function paintLanes() {
+    const key = lanes ? lanes.key : null
+    if (key !== laneKey) {
+      // Another grouping, or none: nothing of the old rows is kept, and the canvas starts at its top.
+      for (const one of laneEls.values()) one.el.remove()
+      laneEls.clear()
+      if (key === null) el.removeAttribute('data-lanes')
+      else el.setAttribute('data-lanes', key)
+      if (laneKey !== null) el.scrollTop = 0
+      laneKey = key
+    }
+    const rows = lanes ? lanes.list.length : 0
+    const columns = lanes ? listCount + 1 : 0
+    if (rows !== laneRows) {
+      laneRows = rows
+      el.style.gridTemplateRows = rows ? 'var(--pf-head-h) repeat(' + rows + ', auto) auto' : '' // the list headers, the lanes, the feet of the lists
+    }
+    if (columns !== laneCols) {
+      laneCols = columns
+      el.style.gridTemplateColumns = columns ? 'repeat(' + columns + ', max-content)' : ''
+      if (!columns && el.getAttribute('style') === '') el.removeAttribute('style') // (with no grouping the canvas is the element it always was)
+    }
+    if (!lanes) return el.firstElementChild
+    for (const [id, one] of laneEls) {
+      if (lanes.at.has(id)) continue
+      one.el.remove()
+      laneEls.delete(id)
+    }
+    let at = el.firstElementChild
+    lanes.list.forEach((lane, i) => {
+      const one = laneEls.get(lane.id) || makeLane(lane.id)
+      if (one.row !== i) {
+        one.row = i
+        one.el.style.gridRowStart = String(i + 2) // (the first row is that of the list headers)
+      }
+      if (one.title !== lane.title) {
+        one.title = lane.title
+        one.name.textContent = lane.title
+      }
+      if (one.color !== lane.color) {
+        one.color = lane.color
+        one.dot.hidden = !lane.color
+        if (lane.color) one.dot.setAttribute('data-color', lane.color)
+        else one.dot.removeAttribute('data-color')
+      }
+      const shut = lanes.folded.has(lane.id)
+      if (one.shut !== shut) {
+        one.shut = shut
+        one.btn.setAttribute('aria-expanded', String(!shut))
+        one.btn.title = shut ? 'Unfold this lane' : 'Fold this lane'
+        one.el.toggleAttribute('data-folded', shut)
+      }
+      if (at === one.el) at = at.nextElementSibling
+      else place(el, one.el, at)
+    })
+    return at
+  }
+
+  /** After the lists are painted: how many cards every lane has, and which lanes show none (they are slim). */
+  function paintTallies(view) {
+    for (const lane of lanes.list) {
+      const one = laneEls.get(lane.id)
+      const sum = lanes.tally.get(lane.id)
+      const count = view.filter ? sum.shown + ' of ' + sum.all : String(sum.all)
+      if (one.count !== count) {
+        one.count = count
+        one.countEl.textContent = count
+        const words = view.filter ? count + (sum.all === 1 ? ' card' : ' cards') + ' shown by the filter' : sum.all === 1 ? '1 card' : sum.all + ' cards'
+        one.countEl.title = words
+        one.countEl.setAttribute('aria-label', words)
+        one.countEl.toggleAttribute('data-long', count.length > 4)
+      }
+      const empty = sum.drawn === 0
+      if (one.empty !== empty) {
+        one.empty = empty
+        one.el.toggleAttribute('data-empty', empty)
+      }
+    }
+    for (const col of cols.values()) {
+      if (!col.cells) continue
+      for (const cell of col.cells.values()) {
+        const empty = lanes.tally.get(cell.lane).drawn === 0
+        if (cell.empty === empty) continue
+        cell.empty = empty
+        cell.el.toggleAttribute('data-empty', empty)
+      }
+    }
+  }
+
+  /** The cards a list shows, in order, each with its lane: [{ id, lane }]. Those the filter lets through, and those kept in view. */
+  function shownIn(listId, view) {
+    const out = []
+    if (!lanes) return out
+    for (const card of cardsOf(store, listId, null, view.now)) {
+      if (view.filter && !matches(store, card, view.filter, view.now) && !kept.has(card.id)) continue
+      out.push({ id: card.id, lane: laneOf(card) })
+    }
+    return out
+  }
+
+  /** What the pointer and the keys are told about the lanes (see mountLists). */
+  function lanesNow() {
+    if (!lanes) return null
+    const now = lanes
+    return {
+      key: now.key,
+      ids: now.list.map((one) => one.id),
+      folded: (id) => now.folded.has(id),
+      of: (card) => (lanes === now ? laneOf(card) : now.last),
+      put: (t, cardId, laneId) => now.part.put(t, cardId, laneId),
+      shown: (listId) => (lanes === now ? shownIn(listId, scene()) : []),
+    }
+  }
+
+  /**
+   * Shift with an arrow on a card while the board is drawn in lanes (see mountLists): one "Move card". Up and down
+   * (`dy`) the card changes places with its neighbour in its lane; at the edge of its lane it goes on into the next
+   * lane that is not folded, and the lanes part puts it there in the same transaction. Sideways (`dy` 0, `listId`:
+   * the list it enters) it keeps its lane, and its place in it. At the edge of the board nothing happens.
+   */
+  function carry(cardId, listId, dy) {
+    const card = store.get(cardId)
+    if (!lanes || !card || card.type !== 'card') return null
+    const from = store.value(card, 'list')
+    const view = scene()
+    const mine = shownIn(from, view)
+    let lane = laneOf(card)
+    let before
+    if (dy) {
+      const step = laneStep(
+        mine,
+        lanes.list.filter((one) => !lanes.folded.has(one.id)).map((one) => one.id),
+        cardId,
+        dy,
+      )
+      if (!step) return Promise.resolve(false)
+      lane = step.lane
+      before = step.before
+    } else {
+      before = laneSide(mine, shownIn(listId, view), cardId)
+      if (before === undefined) return Promise.resolve(false)
+    }
+    const part = lanes.part
+    return ctx
+      .act('Move card', () => moveCards(store, [cardId], dy ? from : listId, before, { now: ctx.now, each: lanePut(store, [cardId], lane, { of: laneOf, put: (t, id, to) => part.put(t, id, to) }) }).length > 0)
+      .then((ok) => {
+        if (ok) ctx.hooks.focusCard(cardId) // the card may be out of sight now, in a lane further up or down
+        return ok
+      })
+  }
+
+  // ---- the control that groups the cards: a button next to the filter; on a small screen, rows of the "⋯" menu ----
+
+  /** The choices: none, then every lanes part there is. */
+  function groupRows(close, lead, test) {
+    const chosen = lanes ? lanes.key : null
+    const pick = (key) => () => {
+      close(true)
+      groupBy(key)
+    }
+    return [menuItem(lead + 'None', pick(null), { test: test + 'none', checked: chosen === null }), ...laneParts().map((one) => menuItem(lead + one.title, pick(one.key), { test: test + one.key, checked: chosen === one.key }))]
+  }
+
+  const groupBtn = button('Group', {
+    class: 'pf-btn pf-filter-btn pf-lanes-btn',
+    test: 'lanes-button',
+    icon: LANES_ICON,
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    hidden: true,
+    onclick: () => ctx.layers.open(groupBtn, (box, close) => fill(box, menuLabel('Group cards by'), groupRows(close, '', 'lanes-by-')), { test: 'lanes-pop', align: 'end' }),
+  })
+
+  const groupMenu = (close) => {
+    if (!boardId || !window.matchMedia(NARROW).matches) return null
+    const rows = document.createDocumentFragment()
+    rows.append(...groupRows(close, 'Group cards: ', 'menu-lanes-'))
+    return rows
+  }
+  groupMenu.group = 'board'
+  ctx.menu.push(groupMenu)
+  // The lanes part of the canvas itself: by label. A card that is put into another lane keeps the labels that do
+  // not stand in the way (actions-canvas.js). When it lost more than the label it was shown under, nobody saw that
+  // happen: it is said in a toast with Undo, once the step is made (docs/BOARD.md, the part `lanes`).
+  let steps = 0 // the changes made here so far (an action, an undo, a redo): what an Undo toast can be about
+  let lost = null // card id → the titles of the labels it lost besides, in the transaction that is open
+
+  /** Remember, until the transaction that is open is over, what a card that was put into a lane lost besides. */
+  function notePut(cardId, titles) {
+    if (!lost) {
+      const mine = (lost = new Map())
+      // A transaction is over before anything else runs: one that failed, or changed nothing, tells nobody, and
+      // what was noted in it must not be said of a later step.
+      queueMicrotask(() => {
+        if (lost === mine) lost = null
+      })
+    }
+    lost.set(cardId, (lost.get(cardId) || []).concat(titles))
+  }
+
+  /** After a step made here: say what the cards that were put into lanes in it lost besides. */
+  function sayPut(event) {
+    const noted = lost
+    lost = null
+    if (!noted || event.origin !== 'local') return
+    const cards = event.changes.filter((change) => change.type === 'card')
+    const put = new Set(cards.filter((change) => change.kind === 'create' || change.fields.includes('labels')).map((change) => change.id))
+    const told = Array.from(noted).filter(([cardId, titles]) => titles.length > 0 && put.has(cardId))
+    if (!told.length) return
+    // The labels by name when the step was about one card; a count of the cards when it moved several, whichever
+    // of them lost some ("this card" would not say which).
+    const names = told[0][1].map((title) => quoted(title, '', LISTED_MAX))
+    const text =
+      cards.length === 1
+        ? 'Also removed the ' + (names.length === 1 ? 'label ' : 'labels ') + listed(names) + ' from this card.'
+        : 'Also removed other labels from ' + (told.length === 1 ? '1 card' : told.length + ' cards') + '.'
+    // Said a frame later, as the dates module says the next card of a repeating one (due.js): by then whoever made
+    // the step has said its own, and there is one Undo toast at a time, the last that was said. Should another
+    // change have been made here by then, Undo would no longer mean this step: then nothing is said.
+    const step = steps
+    requestAnimationFrame(() => {
+      if (steps === step) ctx.sayUndo(text, 'labels-put')
+    })
+  }
+
+  ctx.planfile.on('change', (event) => {
+    if (event.origin === 'local' || event.origin === 'undo' || event.origin === 'redo') steps += 1
+    sayPut(event)
+  })
+  ctx.parts.lanes.push(labelLanes(store, { note: notePut }))
+
+  /** The "Group" control: there while a board is open, and it says what the cards are grouped by. */
+  function paintGroup() {
+    if (!groupBtn.isConnected) {
+      // Right of the filter, which another module puts into the slot after the canvas is made.
+      const filter = ctx.slot.querySelector('[data-test="filter"]')
+      ctx.slot.insertBefore(groupBtn, filter ? filter.nextSibling : null)
+    }
+    const text = !boardId ? '' : lanes ? 'Group: ' + lanes.title : 'Group'
+    if (text === groupShown) return
+    groupShown = text
+    groupBtn.hidden = !text
+    if (!text) return
+    groupBtn.lastChild.textContent = text
+    groupBtn.setAttribute('data-on', String(!!lanes))
   }
 
   // ---- "add another list" ----
@@ -736,11 +1275,19 @@ export function mountLists(ctx) {
     cards.clear()
     drafts.clear()
     kept.clear()
+    hidden.clear()
     ui.composer = null
+    ui.lane = null
     ui.renaming = null
     ui.adding = false
     fresh = true
+    listCount = 0
+    lanes = null
+    paintLanes() // no rows are left of a board that has gone
   }
+
+  /** The lists on the canvas, left to right (in lanes the headers of the lanes stand in front of them). */
+  const listEls = () => Array.from(el.children).filter((child) => child.classList.contains('pf-list'))
 
   // ---- what was typed and has nowhere to go ----
   // Text in a composer, a half-typed list name and the name in the form for a new list used to vanish without a
@@ -766,7 +1313,7 @@ export function mountLists(ctx) {
    * the place of the first of them.
    */
   function rehome(gone) {
-    const left = Array.from(el.children, (child) => cols.get(child.getAttribute('data-id'))).filter(Boolean)
+    const left = listEls().map((child) => cols.get(child.getAttribute('data-id'))).filter(Boolean)
     const heir = left[Math.min(gone[0].at, left.length - 1)]
     const text = gone.map((lost) => lost.text).join('\n')
     const why = gone.length === 1 ? 'The list ' + quoted(gone[0].name, 'Untitled list') + ' is gone' : gone.length + ' lists are gone'
@@ -852,20 +1399,33 @@ export function mountLists(ctx) {
     const entry = cards.get(cardId)
     if (!col || !col.el.isConnected) return
     if (col.shut) {
-      col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (lanes) whole(col.el)
+      else col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       col.nameBtn.focus({ preventScroll: true })
       return
     }
-    if (!entry || !entry.el.isConnected) return
+    if (!entry || !entry.el.isConnected) {
+      // In a folded lane the card has no tile: the focus goes to the header of its lane, which unfolds it.
+      const away = lanes ? hidden.get(cardId) : null
+      const one = away ? laneEls.get(away.lane) : null
+      if (one) one.btn.focus()
+      return
+    }
     const show = () => {
-      col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      // (In lanes a list is as tall as the board: it comes into view sideways, and the card up or down.)
+      if (lanes) whole(col.el)
+      else col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       entry.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     show()
     entry.el.focus({ preventScroll: true })
     // Far down a long list the way there was measured on estimated heights: look again once the tiles are drawn.
+    // Not when somebody has scrolled since: the frame can be long in coming on a busy machine, and a hand on the
+    // wheel, or a press that follows, is faster; the card must not be pulled back under it.
+    const box = entry.el.parentNode
+    const left = [el.scrollLeft, el.scrollTop, box.scrollTop]
     requestAnimationFrame(() => {
-      if (entry.el.isConnected && document.activeElement === entry.el) show()
+      if (entry.el.isConnected && document.activeElement === entry.el && el.scrollLeft === left[0] && el.scrollTop === left[1] && box.scrollTop === left[2]) show()
     })
   }
 
@@ -878,7 +1438,10 @@ export function mountLists(ctx) {
 
   /** What takes the focus of a control whose list is gone: the like control of the list now in its place. */
   function heir(seat) {
-    const columns = Array.from(el.children).filter((child) => child !== newListEl)
+    // (The header of a lane that is gone: the header now in its place.)
+    const rows = seat.lane >= 0 ? Array.from(laneEls.values()) : []
+    if (rows.length) return rows[Math.min(seat.lane, rows.length - 1)].btn
+    const columns = listEls()
     const column = seat.at < 0 ? null : columns[Math.min(seat.at, columns.length - 1)] // not in a list: it was the "add a list" form
     const wanted = seat.head ? ['list-name', 'composer-open'] : ['composer-open', 'list-name']
     const found = column && wanted.map((name) => column.querySelector('[data-test="' + name + '"]')).find((node) => node && !node.disabled && node.getClientRects().length > 0)
@@ -897,10 +1460,25 @@ export function mountLists(ctx) {
       const entry = cards.get(id)
       const col = card && card.type === 'card' && store.value(card, 'archived') !== true ? cols.get(store.value(card, 'list')) : null
       if (!entry) {
+        const away = col && lanes ? hidden.get(id) : null
+        if (away) {
+          // Its lane is folded, so there is no tile to look at: as long as it is still in that lane, only the parts of
+          // its list are told.
+          if (away.list !== col.id || laneOf(card) !== away.lane) return false
+          if (away.rec !== card) {
+            const at = col.all.indexOf(away.rec)
+            if (at < 0) return false
+            col.all[at] = card
+            away.rec = card
+          }
+          lists.add(col)
+          continue
+        }
         if (col) return false
         continue // a card of another board, or one in the archive
       }
       if (!col || col.id !== entry.list) return false
+      if (lanes && laneOf(card) !== entry.lane) return false // it belongs in another lane now
       const sig = sigOf(card, view.day, false)
       if (entry.rec !== card || entry.sig !== sig || touched.has(id) || (entry.flipAt && entry.flipAt <= view.now)) {
         if (entry.rec !== card) {
@@ -936,12 +1514,14 @@ export function mountLists(ctx) {
 
     const lists = listsOf(store, board.id)
     listCount = lists.length
+    lanes = readLanes(board)
+    hidden.clear()
     const wanted = new Set(lists.map((list) => list.id))
     const gone = []
     let orphan = null
     for (const col of Array.from(cols.values())) {
       if (wanted.has(col.id)) continue
-      const at = Array.prototype.indexOf.call(el.children, col.el)
+      const at = listEls().indexOf(col.el)
       // The menu of this list may be open and hold the keyboard. It closes when it sees that its list is gone,
       // after this paint, and has no button left to hand the focus back to.
       const held = document.activeElement && document.activeElement.closest('.pf-pop')
@@ -956,7 +1536,8 @@ export function mountLists(ctx) {
       col.el.remove()
       cols.delete(col.id)
     }
-    let at = el.firstElementChild
+    let at = paintLanes()
+    tallying = !!lanes
     for (const list of lists) {
       const col = cols.get(list.id) || makeColumn(list)
       paintColumn(col, list, view)
@@ -971,6 +1552,8 @@ export function mountLists(ctx) {
         if (!col.shut) toFoot(col)
       }
     }
+    tallying = false
+    if (lanes) paintTallies(view)
     for (const [id, entry] of cards) {
       if (entry.seen === round) continue
       entry.el.remove()
@@ -984,6 +1567,7 @@ export function mountLists(ctx) {
       // browser would otherwise stay with what it had snapped to, the "add a list" button at the far end.
       fresh = false
       el.scrollLeft = 0
+      if (lanes) el.scrollTop = 0
     } else if (toEnd) el.scrollLeft = el.scrollWidth
     toEnd = false
     return orphan
@@ -999,6 +1583,7 @@ export function mountLists(ctx) {
       touched.clear()
       stale = false
       wantFocus = null
+      paintGroup()
       return
     }
     painting++
@@ -1009,7 +1594,7 @@ export function mountLists(ctx) {
       const owner = active && active.closest('[data-id]')
       const trail = active && owner ? [owner.getAttribute('data-id'), active.getAttribute('data-test')] : null
       // Where it sat, should it leave with its list or its board (a card that leaves is the keys' to follow).
-      const seat = active && active !== el && !active.closest('.pf-card') ? { at: Array.prototype.indexOf.call(el.children, active.closest('.pf-list')), head: !!active.closest('.pf-list-head') } : null
+      const seat = active && active !== el && !active.closest('.pf-card') ? { at: listEls().indexOf(active.closest('.pf-list')), head: !!active.closest('.pf-list-head'), lane: Array.from(laneEls.values()).findIndex((one) => one.el.contains(active)) } : null
 
       if (board.id !== boardId) {
         if (boardId) farewell()
@@ -1030,6 +1615,7 @@ export function mountLists(ctx) {
       broad = false
       dirty.clear()
       touched.clear()
+      paintGroup()
 
       // The focus goes back to what had it, unless the paint itself has handed it on inside the canvas.
       const now = document.activeElement
@@ -1122,5 +1708,5 @@ export function mountLists(ctx) {
     if (part && part.parentNode === el) whole(part)
   })
 
-  return { el, paint, touch, openComposer, startRename, openNewList, closeInputs }
+  return { el, paint, touch, openComposer, startRename, openNewList, closeInputs, lanes: lanesNow, carry }
 }

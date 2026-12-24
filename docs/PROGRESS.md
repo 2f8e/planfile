@@ -185,6 +185,6 @@ Ticked by the same rule as the boxes above.
 - [x] X6 card templates: make from a card, create a card from one, manage — `tests/browser/m8-templates.test.mjs` (45 assertions named `X6:`), `tests/unit/m8-templates.test.mjs`
 - [x] X7 start dates: a span with the due date on the tile and in the dialog — `tests/browser/m8-dates.test.mjs` (24 assertions named `X7:`), `tests/unit/m8-dates.test.mjs`
 - [x] X8 recurring cards: a rule on a card makes the next one when it is done — `tests/browser/m8-dates.test.mjs` (57 assertions named `X8:`: by the tick, the menus, Space, a move into a list that completes its cards, "Move all cards to…"), `tests/unit/m8-dates.test.mjs`, `tests/unit/m8-many.test.mjs`
-- [ ] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it
+- [x] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it — `tests/browser/m8-lanes.test.mjs` (71 assertions named `X9:`, by label with the canvas’s own part and by member with the real members part: Alice and Dana into Bob is Bob and Dana), `tests/browser/m8-scale.test.mjs` (5,024 cards in ten lanes), `tests/browser/m8-members.test.mjs`, `tests/unit/m8-canvas.test.mjs`
 - [ ] X10 multi-select: pick several cards by pointer and keyboard; move, label, assign, archive and drag them as one step
 - [ ] X11 the extras together: outside changes, hostile text, keyboard alone, the three sizes and both themes

@@ -1,6 +1,8 @@
-// M8, the canvas at scale (docs/BOARD.md rule 7). Two generated files are opened on the board:
+// M8, the canvas at scale (docs/BOARD.md rule 7). Three generated files are opened on the board:
 //   - a board with one list of 5,000 cards beside three small lists;
-//   - the workspace of 20 boards, 200 lists and 20,000 cards (tests/lib/fixtures.mjs), of which one board is open.
+//   - the workspace of 20 boards, 200 lists and 20,000 cards (tests/lib/fixtures.mjs), of which one board is open;
+//   - the board of 5,000 cards again, drawn in ten swimlanes (nine labels and "No label"): the same budgets and the
+//     same counts hold there, where the board scrolls as one and a card can be carried from one lane into another.
 // The budgets, each an assertion that fails when it is missed:
 //   the board is on screen in under 3 s (navigation start to the second frame after the first card, median of
 //   three cold loads) · a one-card change is repainted in under 100 ms (median; by a transaction and by a real
@@ -15,6 +17,8 @@
 // list lands where the gap was.
 // Every measured number is printed, in the name of its assertion or on a `# ` line. Timings are medians of several
 // samples; the slowest sample is printed beside each. A `# NEAR LIMIT` line marks a budget passed within 30%.
+// What is counted (tiles drawn, parts asked, nodes made, layout read, blank probes) does not depend on how busy the
+// machine is, and nothing here waits for a set time: the wheel is paced by the frames of the page (see scrolls()).
 //
 // Both boards carry parts (docs/BOARD.md, "ctx.parts"), made up here the way the modules of the next step will mount
 // them: ten on every tile (a cover, two flags, five badges, two faces; each with a signature, each showing on some
@@ -65,9 +69,12 @@ const built = distText()
 if (built.split(ANCHOR).length !== 2) throw new Error('m8-scale: the built file does not hold "' + ANCHOR + '" exactly once')
 const html = built.replace(ANCHOR, TAP)
 
-/** One board: a list of `n` cards (labels, due dates and checklists among them) and three lists of eight. */
-function longList(n) {
-  const data = bigWorkspace({ boards: 1, lists: 1, cards: n, checks: Math.round(n / 4), seed: 5 })
+/**
+ * One board: a list of `n` cards (labels, due dates and checklists among them) and three lists of eight.
+ * `labels`: how many labels the workspace has (a card carries none to three of them); the fixture's own number when 0.
+ */
+function longList(n, labels = 0) {
+  const data = bigWorkspace({ boards: 1, lists: 1, cards: n, checks: Math.round(n / 4), seed: 5, ...(labels ? { labels } : {}) })
   let at = Date.UTC(2026, 11, 2)
   let seed = 7
   const now = () => (at += 1000)
@@ -196,19 +203,38 @@ function probes() {
     const t0 = performance.now()
     raf(() => raf(() => window.__clicks.push(performance.now() - t0)))
   }, true)
-  // Whether what is seen at five heights of the first list is a drawn card (or the list's own ground between two).
+  // The box that scrolls the cards of the first list up and down: the list's own, or, in swimlanes, the canvas.
+  window.__box = () => {
+    const canvas = document.querySelector('[data-test="canvas"]')
+    return canvas.hasAttribute('data-lanes') ? canvas : document.querySelector('[data-test="list-cards"]')
+  }
+  // Where the cards of the first list can be seen: the middle of its column, and from where to where down the page
+  // (in swimlanes the list headers stay on top of the canvas: the cards show below them).
+  window.__view = () => {
+    const box = window.__box()
+    const first = document.querySelector('[data-test="list-cards"]')
+    const [r, c] = [box.getBoundingClientRect(), first.getBoundingClientRect()]
+    const lanes = box !== first
+    const top = lanes ? document.querySelector('[data-test="list-column"] .pf-list-head').getBoundingClientRect().bottom : r.top
+    return { lanes, x: c.left + c.width / 2, top, bottom: lanes ? r.top + box.clientHeight : r.bottom }
+  }
+  // Whether what is seen at five heights of the first list is a drawn card (or the list's own ground between two:
+  // in swimlanes also the header of a lane or the foot of a cell, whatever of the canvas is not a card).
   window.__blank = () => {
-    const box = document.querySelector('[data-test="list-cards"]')
-    const r = box.getBoundingClientRect()
+    const box = window.__box()
+    const view = window.__view()
     let blank = 0
     for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {
-      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f)
+      const el = document.elementFromPoint(view.x, view.top + (view.bottom - view.top) * f)
       const tile = el && el.closest('[data-test="card-tile"]')
       const title = tile && tile.querySelector('[data-test="card-title"]')
-      if (el !== box && !(title && title.checkVisibility({ contentVisibilityAuto: true }))) blank++
+      const ground = view.lanes ? !!el && !tile && box.contains(el) : el === box
+      if (!ground && !(title && title.checkVisibility({ contentVisibilityAuto: true }))) blank++
     }
     return blank
   }
+  // The tiles of the first list, in the order of the page.
+  window.__tiles = () => document.querySelector('[data-test="list-column"]').querySelectorAll('[data-test="card-tile"]')
 }
 
 const inPage = (page, fn, arg) => page.evaluate(fn, arg)
@@ -395,16 +421,25 @@ async function repaints(page, what, limit) {
   budget(median(took), limit, what + ': a click on a tick is on screen ' + (limit === LIMIT.repaint ? 'in under 100 ms' : 'within ' + limit + ' ms') + ' (from the click to the frame after the paint: ' + show(took) + ')')
 }
 
-/** Scroll the first list: set positions down it (up to 50 steps of more than a screen), a leap to its end, then a real wheel. */
-async function scrolls(page, what) {
-  const set = await inPage(page, async () => {
-    const box = document.querySelector('[data-test="list-cards"]')
+/**
+ * Scroll the first list (in swimlanes: the board): set positions down it (up to 50 steps of more than a screen), a
+ * leap to its end, then a real wheel. `from`: where down the box all of it starts, so that in swimlanes the way leads
+ * over the borders of lanes.
+ */
+async function scrolls(page, what, from = 0) {
+  const set = await inPage(page, async (start) => {
+    const box = window.__box()
+    if (start) {
+      box.scrollTop = start // a leap to where it starts: it gets its frames, as every leap here
+      for (let i = 0; i < 4; i++) await window.__frame()
+      start = box.scrollTop
+    }
     const gaps = []
     let blank = 0
     let last = performance.now()
     let steps = 0
     const end = box.scrollHeight - box.clientHeight
-    for (let y = 0; y < Math.min(end, 35000); y += 700) {
+    for (let y = start; y < Math.min(end, start + 35000); y += 700) {
       box.scrollTop = y
       await window.__frame()
       const now = performance.now()
@@ -424,23 +459,35 @@ async function scrolls(page, what) {
     box.scrollTop = box.scrollHeight // their heights are known now: the end is where it is
     await window.__frame()
     await window.__frame()
-    const lastTile = box.lastElementChild
-    const atEnd = window.__blank() === 0 && lastTile.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1 && lastTile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })
+    const tiles = window.__tiles()
+    const lastTile = tiles[tiles.length - 1]
+    const atEnd = window.__blank() === 0 && box.scrollTop >= box.scrollHeight - box.clientHeight - 1 && lastTile.getBoundingClientRect().bottom <= window.__view().bottom + 1 && lastTile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })
     return { gaps, blank, steps, leap, atEnd, height: box.scrollHeight }
-  })
+  }, from)
   t.eq(set.blank, 0, what + ': scrolled in ' + set.steps + ' steps of 700 px, a screen and more per frame, the list shows drawn cards at every probe (five heights a step): no blank gaps')
   const filled = set.leap.findIndex((n, i) => set.leap.slice(i).every((x) => x === 0))
   t.ok(filled >= 0 && filled <= 2 && set.atEnd, what + ': after one leap to the far end, to cards that were never drawn, the cards are drawn by the second frame, and the list comes to rest on its last card', JSON.stringify([set.leap, set.atEnd]))
   note(what + ': blank probes in the six frames after the leap: ' + set.leap.join(', ') + '; time between two frames while scrolling by set positions: ' + show(set.gaps) + '; the list is ' + set.height + ' px high')
 
-  await inPage(page, async () => {
-    document.querySelector('[data-test="list-cards"]').scrollTop = 0 // a leap again: give it its frames
-    for (let i = 0; i < 4; i++) await window.__frame()
-  })
-  const box = await page.locator(q('list-cards')).first().boundingBox()
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  /** Turn a real wheel `notches` times by `by` pixels, one notch every `every` ms, and look at every frame meanwhile. */
-  const wheel = async (notches, by, every) => {
+  /** Back to where it started, and drawn there: a leap again, which gets its frames. */
+  const back = () =>
+    inPage(page, async (start) => {
+      window.__box().scrollTop = start
+      for (let i = 0; i < 4; i++) await window.__frame()
+    }, from)
+  await back()
+  const over = await inPage(page, () => window.__view())
+  await page.mouse.move(over.x, (over.top + over.bottom) / 2)
+  /**
+   * Turn a real wheel `notches` times by `by` pixels and look at every frame meanwhile.
+   * The page sets the pace, not the clock: a notch is sent when the page has taken the one before (that is when
+   * the browser answers) and has drawn a frame since. So no two notches ever fall into one frame, on a quiet machine
+   * and on a busy one alike, and how far the list goes in a frame is a matter of the notch alone. (Paced by the
+   * clock, 8 ms a notch, two notches of the fling shared a frame now and then, 1,800 px at once: those frames were
+   * its blank probes, 0 to 13 of some 450 on a quiet machine, and past the limit on a busy one.) Nor does it wait a
+   * set time at the end: it waits until the list is where the wheel sent it.
+   */
+  const wheel = async (notches, by) => {
     await inPage(page, () => {
       const w = (window.__wheel = { on: true, gaps: [], blank: 0, frames: 0, last: performance.now() })
       const step = () => {
@@ -456,30 +503,37 @@ async function scrolls(page, what) {
     const t0 = Date.now()
     for (let i = 0; i < notches; i++) {
       await page.mouse.wheel(0, by)
-      await page.waitForTimeout(every)
+      await inPage(page, () => window.__frame())
     }
     const took = Date.now() - t0
-    await page.waitForTimeout(300)
-    const seen = await inPage(page, () => {
+    const turning = await inPage(page, () => window.__wheel.frames)
+    const there = await page.waitForFunction(([start, far]) => {
+      const box = window.__box()
+      return box.scrollTop >= Math.min(start + far, box.scrollHeight - box.clientHeight) - 1
+    }, [from, notches * by], { timeout: 30000 }).then(() => true, () => false)
+    const seen = await inPage(page, async (start) => {
+      await window.__frame() // the frame in which it arrived is looked at as well
+      await window.__frame()
       window.__wheel.on = false
-      return { ...window.__wheel, top: document.querySelector('[data-test="list-cards"]').scrollTop }
-    })
-    await inPage(page, async () => {
-      document.querySelector('[data-test="list-cards"]').scrollTop = 0
-      for (let i = 0; i < 4; i++) await window.__frame()
-    })
-    return { ...seen, speed: Math.round((seen.top / took) * 1000) }
+      return { ...window.__wheel, top: window.__box().scrollTop - start }
+    }, from)
+    await back()
+    return { ...seen, there, turning, speed: Math.round((seen.top / took) * 1000), each: Math.round((notches * by) / turning) }
   }
   // a brisk turn of the wheel: about a screen of cards every tenth of a second
-  const brisk = await wheel(60, 120, 16)
-  t.ok(brisk.blank === 0 && brisk.top > 5000, what + ': turned briskly with a real wheel (60 notches of 120 px, to ' + Math.round(brisk.top) + ' px at about ' + brisk.speed + ' px a second), the list shows drawn cards in every frame (' + brisk.frames + ' frames, five probes each): no blank gaps', JSON.stringify([brisk.blank, brisk.top]))
-  note(what + ': time between two frames under the brisk wheel: ' + show(brisk.gaps))
-  // a fling far beyond that: the browser draws the cards a frame after they come into reach, so some frames may
-  // show the outline of a card before its content. It must stay the exception.
-  const fling = await wheel(40, 900, 8)
+  const brisk = await wheel(60, 120)
+  t.ok(brisk.blank === 0 && brisk.top > 5000 && brisk.there, what + ': turned briskly with a real wheel (60 notches of 120 px, to ' + Math.round(brisk.top) + ' px at about ' + brisk.speed + ' px a second), the list shows drawn cards in every frame (' + brisk.frames + ' frames, five probes each): no blank gaps', JSON.stringify([brisk.blank, brisk.top, brisk.there]))
+  note(what + ': the brisk wheel turned through ' + brisk.turning + ' frames of the page, ' + brisk.each + ' px a frame; time between two frames: ' + show(brisk.gaps))
+  // a fling far beyond that, a screen and a half a notch: the browser draws the cards a frame after they come into
+  // reach, so some frames may show the outline of a card before its content. It must stay the exception.
+  const fling = await wheel(30, 1200)
   const share = fling.blank / (fling.frames * 5)
-  t.ok(share < 0.05 && fling.top > 5000, what + ': flung with the wheel (40 notches of 900 px, about ' + fling.speed + ' px a second), ' + fling.blank + ' of ' + fling.frames * 5 + ' probes met a card that was not drawn yet: under one in twenty', JSON.stringify([fling.blank, fling.frames, fling.top]))
-  note(what + ': time between two frames under the fling: ' + show(fling.gaps))
+  t.ok(share < 0.05 && fling.top > 5000 && fling.there, what + ': flung with the wheel (30 notches of 1,200 px, about ' + fling.speed + ' px a second), ' + fling.blank + ' of ' + fling.frames * 5 + ' probes met a card that was not drawn yet: under one in twenty', JSON.stringify([fling.blank, fling.frames, fling.top, fling.there]))
+  note(what + ': the fling turned through ' + fling.turning + ' frames of the page, ' + fling.each + ' px a frame; time between two frames: ' + show(fling.gaps))
+  await inPage(page, async () => {
+    window.__box().scrollTop = 0
+    for (let i = 0; i < 4; i++) await window.__frame()
+  })
 }
 
 /** Pick a card up at `from` and carry it along `path`; → the cost of every pointer move and where the copy was. */
@@ -524,7 +578,19 @@ async function drags(page, what, deep) {
     const box = document.querySelector('[data-test="list-cards"]')
     box.scrollTop = box.scrollHeight / 2
   })
-  await page.waitForTimeout(200)
+  // (the cards there are drawn a frame or two after the leap, and their heights move the list once more: wait
+  // until the card under the point is drawn and has stayed where it is for two frames)
+  await page.waitForFunction(() => {
+    const box = document.querySelector('[data-test="list-cards"]')
+    const r = box.getBoundingClientRect()
+    const el = document.elementFromPoint(r.left + r.width / 2, r.top + 160)
+    const tile = el && el.closest('[data-test="card-tile"]')
+    const drawn = !!tile && tile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })
+    const now = drawn ? tile.getAttribute('data-id') + '@' + Math.round(tile.getBoundingClientRect().top) + '@' + Math.round(box.scrollTop) : null
+    const seen = (window.__still = window.__still && window.__still.at === now ? window.__still : { at: now, frames: 0 })
+    seen.frames++
+    return drawn && seen.frames > 2
+  }, null, { polling: 'raf', timeout: 30000 })
   const mid = await inPage(page, () => {
     const box = document.querySelector('[data-test="list-cards"]')
     const r = box.getBoundingClientRect()
@@ -566,16 +632,17 @@ async function drags(page, what, deep) {
 /** The keyboard and focusCard reach cards that were never drawn. */
 async function reach(page, what) {
   const far = await inPage(page, async () => {
-    const box = document.querySelector('[data-test="list-cards"]')
-    const tiles = box.children
-    const n = Math.floor(tiles.length * 0.8)
+    const tiles = window.__tiles()
+    // (four fifths down the list; in swimlanes not the last card of its lane, where "Add a card" is the next stop)
+    let n = Math.floor(tiles.length * 0.8)
+    while (tiles[n + 1].parentNode !== tiles[n].parentNode) n++
     const tile = tiles[n]
     const before = tile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })
     tile.focus()
     await window.__frame()
     await window.__frame()
     const r = tile.getBoundingClientRect()
-    const b = box.getBoundingClientRect()
+    const b = window.__view()
     return { n, before, focused: document.activeElement === tile, drawn: tile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true }), inView: r.top >= b.top - 1 && r.bottom <= b.bottom + 1, next: tiles[n + 1].getAttribute('data-id'), id: tile.getAttribute('data-id') }
   })
   t.eq([far.before, far.focused, far.drawn, far.inView], [false, true, true, true], what + ': card ' + (far.n + 1) + ', which was never drawn, takes the focus: it is scrolled into view and drawn')
@@ -592,22 +659,130 @@ async function reach(page, what) {
   }
   t.eq(walk, [['card-done', far.id], ['card-menu', far.id], ['card-tile', far.next]], what + ': Tab goes on from there in the order of the page: its tick, its quick-edit button, the next card')
   const hook = await inPage(page, async () => {
-    const box = document.querySelector('[data-test="list-cards"]')
-    const tile = box.children[Math.floor(box.children.length * 0.35)]
+    const tiles = window.__tiles()
+    const tile = tiles[Math.floor(tiles.length * 0.35)]
     const t0 = performance.now()
     window.__ctx.hooks.focusCard(tile.getAttribute('data-id'))
     const took = performance.now() - t0
     await window.__frame()
     await window.__frame()
     const r = tile.getBoundingClientRect()
-    const b = box.getBoundingClientRect()
+    const b = window.__view()
     return { took, focused: document.activeElement === tile, inView: r.top >= b.top - 1 && r.bottom <= b.bottom + 1, drawn: tile.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true }) }
   })
   t.eq([hook.focused, hook.inView, hook.drawn], [true, true, true], what + ': the hook focusCard brings a card from another part of the list into view, drawn and focused (' + ms(hook.took) + ')')
   await inPage(page, () => {
     document.activeElement.blur()
-    document.querySelector('[data-test="list-cards"]').scrollTop = 0
+    window.__box().scrollTop = 0
   })
+}
+
+/** In swimlanes: what is drawn against what the store holds and where the lanes part says each card belongs. */
+const laneCensus = (page) =>
+  inPage(page, () => {
+    const s = window.planfile.store
+    const live = (r) => s.value(r, 'archived') !== true
+    const rows = window.__ctx.lists.lanes()
+    const lists = s.children(window.__ctx.board().id, 'list').filter(live)
+    const sizes = {}
+    let [cards, right] = [0, 0]
+    for (const list of lists) {
+      const want = {}
+      for (const card of s.children(list.id, 'card').filter(live)) {
+        const lane = rows.of(card)
+        ;(want[lane] = want[lane] || []).push(card.id)
+        sizes[lane] = (sizes[lane] || 0) + 1
+        cards++
+      }
+      const col = document.querySelector('[data-test="list-column"][data-id="' + list.id + '"]')
+      for (const cell of col.querySelectorAll('[data-test="lane-cell"]')) {
+        const ids = Array.from(cell.querySelectorAll('[data-test="card-tile"]'), (el) => el.getAttribute('data-id'))
+        const mine = want[cell.getAttribute('data-lane')] || []
+        if (ids.length === mine.length && ids.every((id, i) => id === mine[i])) right += ids.length
+      }
+    }
+    const tiles = Array.from(document.querySelectorAll('[data-test="card-tile"]'))
+    return {
+      key: rows.key,
+      lanes: Array.from(document.querySelectorAll('[data-test="lane"]'), (el) => el.getAttribute('data-lane')),
+      ids: rows.ids,
+      counts: Array.from(document.querySelectorAll('[data-test="lane-count"]'), (el) => el.textContent),
+      sizes: rows.ids.map((id) => String(sizes[id] || 0)),
+      columns: document.querySelectorAll('[data-test="list-column"]').length,
+      cells: document.querySelectorAll('[data-test="lane-cell"]').length,
+      cards,
+      tiles: tiles.length,
+      right,
+      drawn: tiles.filter((el) => el.querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })).length,
+      elements: document.getElementsByTagName('*').length,
+      asked: { ...window.__n },
+    }
+  })
+
+/**
+ * In swimlanes, deep down the board: a card near the foot of one lane is carried over the header of the next lane
+ * and let go among the cards there. → what a pointer move cost on the way, and where the card went.
+ */
+async function laneDrop(page, what, above, lane) {
+  // The header of that lane to the middle of what is in view. (Its place moves as the cards above it are drawn and
+  // take their heights: it is brought there until it stays, and the last card of the lane above it is drawn.)
+  await inPage(page, () => (window.__still = 0))
+  await page.waitForFunction(([up, id]) => {
+    const view = window.__view()
+    const tiles = document.querySelector('[data-test="list-column"] [data-test="lane-cell"][data-lane="' + up + '"]').querySelectorAll('[data-test="card-tile"]')
+    const bar = document.querySelector('[data-test="lane"][data-lane="' + id + '"]').getBoundingClientRect()
+    const off = Math.round(bar.top - (view.top + view.bottom) / 2)
+    if (off !== 0 || !tiles[tiles.length - 1].querySelector('[data-test="card-title"]').checkVisibility({ contentVisibilityAuto: true })) {
+      window.__still = 0
+      if (off !== 0) window.__box().scrollTop += off
+      return false
+    }
+    return ++window.__still > 2
+  }, [above, lane], { polling: 'raf', timeout: 30000 })
+  const mid = await inPage(page, ([up, id]) => {
+    const rows = window.__ctx.lists.lanes()
+    const s = window.planfile.store
+    const tiles = document.querySelector('[data-test="list-column"] [data-test="lane-cell"][data-lane="' + up + '"]').querySelectorAll('[data-test="card-tile"]')
+    const el = tiles[tiles.length - 1]
+    const b = el.getBoundingClientRect()
+    const card = s.get(el.getAttribute('data-id'))
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, bar: Math.round(document.querySelector('[data-test="lane"][data-lane="' + id + '"]').getBoundingClientRect().top), id: card.id, lane: rows.of(card), index: Array.prototype.indexOf.call(window.__tiles(), el), place: s.children(s.value(card, 'list'), 'card').map((c) => c.id).indexOf(card.id), labels: s.value(card, 'labels').join() }
+  }, [above, lane])
+  // down over the header of the lane and some 150 px into its cards
+  const down = []
+  const far = mid.bar - mid.y + 150
+  for (let i = 1; i <= 50; i++) down.push([mid.x + (i % 7), mid.y + 5 + Math.round((far * i) / 50)])
+  const there = await carry(page, mid, down)
+  const gap = await inPage(page, () => {
+    const el = document.querySelector('.pf-card[data-dragging]')
+    if (!el) return null
+    let next = el.nextElementSibling
+    while (next && (!next.matches('[data-test="card-tile"]') || next.hasAttribute('data-away'))) next = next.nextElementSibling
+    return { lane: el.closest('[data-test="lane-cell"]').getAttribute('data-lane'), next: next ? next.getAttribute('data-id') : null }
+  })
+  await page.mouse.up()
+  await page.waitForFunction(() => !document.querySelector('[data-test="drag-ghost"]') && !document.querySelector('.pf-card[data-dragging]'))
+  const where = (id) =>
+    inPage(page, (cardId) => {
+      const s = window.planfile.store
+      const rows = window.__ctx.lists.lanes()
+      const card = s.get(cardId)
+      const lane = rows.of(card)
+      const order = s.children(s.value(card, 'list'), 'card').filter((c) => s.value(c, 'archived') !== true)
+      const after = order.slice(order.findIndex((c) => c.id === cardId) + 1).find((c) => rows.of(c) === lane)
+      const tile = document.querySelector('[data-test="card-tile"][data-id="' + cardId + '"]')
+      const next = tile.nextElementSibling
+      return { lane, next: after ? after.id : null, cell: tile.closest('[data-test="lane-cell"]').getAttribute('data-lane'), tileNext: next && next.matches('[data-test="card-tile"]') ? next.getAttribute('data-id') : null, place: order.findIndex((c) => c.id === cardId), labels: s.value(card, 'labels').join() }
+    }, id)
+  const landed = await where(mid.id)
+  await inPage(page, () => window.planfile.store.undo())
+  await page.waitForFunction(([id, lane]) => {
+    const tile = document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')
+    return !!tile && tile.closest('[data-test="lane-cell"]').getAttribute('data-lane') === lane
+  }, [mid.id, mid.lane])
+  const undone = await where(mid.id)
+  await inPage(page, () => (window.__box().scrollTop = 0))
+  return { mid, gap, landed, undone, costs: there.costs, pickup: there.pickup, flying: there.flying, moves: down.length, drift: there.drift }
 }
 
 /**
@@ -715,6 +890,64 @@ try {
     })
     t.ok(other.same && other.left === 0, what + ': another board of the workspace is drawn in place of the first, from its first list: its ' + other.tiles + ' cards and no others', JSON.stringify(other))
     budget(other.took, LIMIT.open, what + ': and is on screen in under 3 s (' + ms(other.took) + ' from the switch to the frame after the paint)')
+    t.eq(page.errors, [], what + ': no console error')
+  }
+
+  // =================================================================================================================
+  // 5,000 cards in ten swimlanes.
+  // =================================================================================================================
+  {
+    const what = '5,000 cards in ten lanes'
+    const FILE = 'm8-scale-lanes.html'
+    b.server.put('/' + FILE, fileWith(html, longList(5000, 9)))
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } })
+    // The grouping is interface state, remembered with the browser: it is chosen once, on a page that is then
+    // closed, and every load after that opens the board in its lanes.
+    const first = await openApp(ctx, '/' + FILE, { view: 'board', init: (BARE ? 'window.__bare = true;' : '') + '(' + probes.toString() + ')()' })
+    await first.waitForFunction(() => window.__shown !== null, null, { timeout: 30000 })
+    const grouped = await inPage(first, async () => {
+      const t0 = performance.now()
+      window.__ctx.state.set({ lanes: { [window.__ctx.board().id]: 'label' } })
+      await window.__frame() // the canvas paints in this frame
+      void document.body.offsetHeight
+      await window.__frame()
+      return { took: performance.now() - t0, lanes: document.querySelectorAll('[data-test="lane"]').length, tiles: document.querySelectorAll('[data-test="lane-cell"] [data-test="card-tile"]').length }
+    })
+    t.eq([grouped.lanes, grouped.tiles], [10, 5024], what + ': grouped by label, the board of 5,024 cards is drawn in ten lanes (nine labels and "No label"), every tile in a cell of its list')
+    budget(grouped.took, LIMIT.open, what + ': and is on screen in under 3 s (' + ms(grouped.took) + ' from the choice to the frame after the paint)')
+    t.eq(first.errors, [], what + ': the page on which the grouping was chosen made no console error')
+    await first.close()
+
+    const { page, opened } = await coldLoads(ctx, '/' + FILE, what)
+    budget(median(opened), LIMIT.open, what + ': the board is on screen in its lanes in under 3 s (median of three cold loads: ' + ms(median(opened)) + '; slowest ' + ms(Math.max(...opened)) + ')')
+    const c = await laneCensus(page)
+    t.eq([c.key, c.lanes, c.columns, c.cells, c.tiles, c.right], ['label', c.ids, 4, 40, 5024, 5024], what + ': every card of the board has its tile in the page, in the cell of its lane and there in the order of the store (' + c.tiles + ' tiles in ' + c.cells + ' cells of ' + c.columns + ' lists, ' + c.elements + ' elements)')
+    t.eq(c.counts, c.sizes, what + ': the header of every lane says how many cards it holds (' + c.counts.join(', ') + ')')
+    t.ok(c.drawn > 10 && c.drawn < 200, what + ': the browser draws only the cards near the part of the board that is in view (' + c.drawn + ' of ' + c.tiles + ')', String(c.drawn))
+    if (!BARE) {
+      // (A board that opens with interface state to remember, here its grouping, is painted twice: render.js asks
+      // for a paint when it reads what is remembered, and paints at once as well. The paint that follows asks every
+      // part again and finds nothing to do. So every signature is asked for once or twice, and nothing is drawn twice.)
+      const a = askedOf(c.asked)
+      t.eq([a.parts, a.tilePaint, a.listPaint, a.tileSig.length, a.listSig.length], [[TILE_PARTS, LIST_PARTS], [c.tiles], [c.columns], 1, 1], what + ': to open the board in its lanes each of the ' + TILE_PARTS + ' tile parts painted every tile once (' + c.tiles + '), each of the ' + LIST_PARTS + ' list parts once for every list (' + c.columns + '): no tile was drawn twice')
+      t.ok([1, 2].includes(a.tileSig[0] / c.tiles) && a.listSig[0] / c.columns === a.tileSig[0] / c.tiles, what + ': and gave its signature for every tile ' + (a.tileSig[0] === c.tiles ? 'once' : 'once to draw it and once more in the paint that the remembered grouping asks for at the start, which finds nothing to do'), JSON.stringify([a.tileSig, a.listSig]))
+    }
+    await seedAndLink(page, FILE)
+    await repaints(page, what, LIMIT.long)
+    // from a little above the sixth lane on: the way down leads over the headers of the lanes that follow
+    const from = await inPage(page, (id) => {
+      const box = window.__box()
+      return Math.round(document.querySelector('[data-test="lane"][data-lane="' + id + '"]').getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop) - 300
+    }, c.ids[5])
+    await scrolls(page, what, from)
+    await drags(page, what, false)
+    const drop = await laneDrop(page, what, c.ids[4], c.ids[5])
+    budget(median(drop.costs), LIMIT.move, what + ': deep down the board, carried from one lane into the next, a pointer move costs no more (' + show(drop.costs) + ')')
+    t.ok(drop.flying === drop.moves && drop.drift[0] <= 1 && drop.drift[1] <= 1, what + ': and on every one of those ' + drop.moves + ' moves the copy is where the pointer is, to the pixel', JSON.stringify([drop.flying, drop.drift]))
+    t.ok(drop.mid.index > 1000 && drop.mid.lane === c.ids[4] && drop.gap !== null && drop.gap.lane === c.ids[5] && drop.gap.next !== null, what + ': the card (tile ' + (drop.mid.index + 1) + ' of the list, in the fifth lane) was carried over the header of the sixth lane: its gap stood among the cards there', JSON.stringify([drop.mid, drop.gap]))
+    t.eq([drop.landed.lane, drop.landed.next, drop.landed.cell, drop.landed.tileNext], [c.ids[5], drop.gap && drop.gap.next, c.ids[5], drop.gap && drop.gap.next], 'X9: ' + what + ': let go deep down the board, a card carried over the header of the next lane is in that lane, by the store (it has the label of the lane) and on the page, in front of the card its gap stood before')
+    t.eq([drop.undone.lane, drop.undone.cell, drop.undone.place, drop.undone.labels], [drop.mid.lane, drop.mid.lane, drop.mid.place, drop.mid.labels], 'X9: ' + what + ': one Undo takes it back to its lane, its place in the list and its labels: the move and the label were one transaction')
+    await reach(page, what)
     t.eq(page.errors, [], what + ': no console error')
   }
 } finally {

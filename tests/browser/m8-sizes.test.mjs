@@ -19,6 +19,13 @@
 // it leaves no trace. Then they show, and the board is measured again: nothing leaves its tile or its list, every
 // text reaches AA, a cover runs from edge to edge, a face is a circle of 24 px, a flag a pill of 20 px.
 //
+// Swimlanes (docs/BOARD.md, "Swimlanes"): at the same three sizes the board is opened a third time and grouped by
+// label, the way a person does it (the "Group" control of the top bar; on a phone the row of the "⋯" menu). The top
+// bar still fits, the page still does not scroll (the board does, inside the canvas, both ways), every lane has its
+// header across the lists and its row of cells in line under them, the list headers stay on top while the lanes
+// scroll, the names of the lanes stay in view while the board is scrolled sideways, and every text and every focus
+// ring of the lanes is measured as on the plain board.
+//
 // With M8_SHOTS=<folder> a screenshot of every state is written there; with M8_ONLY=<text> only the sizes whose
 // name ("1280x800-dark") holds that text are run.
 import fs from 'node:fs'
@@ -458,6 +465,62 @@ function rings() {
   return { kinds, names: Array.from(seen), bad }
 }
 
+/** The board in swimlanes: where the headers of the lanes, the cells and the strips lie. → { bad, ... } */
+function lanesLook() {
+  const all = (name, scope) => Array.from((scope || document).querySelectorAll('[data-test="' + name + '"]'))
+  const r = (el) => el.getBoundingClientRect()
+  const seen = (el) => el.getClientRects().length > 0
+  const canvas = document.querySelector('[data-test="canvas"]')
+  const lanes = all('lane')
+  const cols = all('list-column')
+  const open = cols.filter((el) => !el.hasAttribute('data-collapsed'))
+  const shut = cols.filter((el) => el.hasAttribute('data-collapsed'))
+  const heads = open.map((col) => r(col.querySelector('.pf-list-head')))
+  const bad = []
+  let under = Math.max(...heads.map((box) => box.bottom))
+  let cards = 0
+  let last = 0
+  lanes.forEach((lane, i) => {
+    const id = lane.getAttribute('data-lane')
+    const name = 'lane ' + (i + 1)
+    const bar = r(lane)
+    const cells = open.map((col) => col.querySelector('[data-test="lane-cell"][data-lane="' + id + '"]'))
+    if (cells.some((cell) => !cell || !seen(cell))) return void bad.push(name + ': a list has no cell for it')
+    const boxes = cells.map(r)
+    if (boxes.some((box) => Math.abs(box.top - boxes[0].top) > 0.6 || Math.abs(box.bottom - boxes[0].bottom) > 0.6)) bad.push(name + ': its cells do not stand in line')
+    if (boxes.some((box, k) => Math.abs(box.left - r(open[k]).left) > 0.6 || Math.abs(box.width - r(open[k]).width) > 0.6)) bad.push(name + ': a cell is not as wide as its list')
+    if (bar.top < under - 0.6) bad.push(name + ': its header lies over the row above it')
+    if (bar.bottom > boxes[0].top + 0.6) bad.push(name + ': its header lies over its cells')
+    if (bar.left > r(cols[0]).left + 0.6 || bar.right < r(cols[cols.length - 1]).right - 0.6) bad.push(name + ': its header does not reach across the lists')
+    if (bar.height < 32 || bar.height > 40) bad.push(name + ': its header is ' + bar.height + ' px high')
+    for (const cell of cells) {
+      const box = r(cell)
+      for (const tile of all('card-tile', cell)) {
+        cards++
+        const tb = r(tile)
+        if (tb.left < box.left - 0.6 || tb.right > box.right + 0.6 || tb.top < box.top - 0.6 || tb.bottom > box.bottom + 0.6) bad.push(name + ': a card leaves its cell')
+      }
+    }
+    under = boxes[0].bottom
+    last = boxes[0].bottom
+  })
+  const titles = lanes.map((lane) => r(lane.querySelector('.pf-lane-title')))
+  return {
+    bad,
+    lanes: lanes.length,
+    cells: all('lane-cell').filter(seen).length,
+    cards,
+    slim: lanes.filter((lane) => lane.hasAttribute('data-empty')).length,
+    counts: all('lane-count').map((el) => el.textContent),
+    titlesIn: titles.every((box) => box.left >= -0.5 && box.right <= window.innerWidth + 0.5 && box.width > 60),
+    heads: heads.map((box) => Math.round(box.top)),
+    firstBar: lanes.length ? Math.round(r(lanes[0]).top) : null,
+    // a strip goes through all the lanes; on a phone its bar lies on top with the headers of the lists
+    strips: shut.map((el) => [r(el).top <= heads[0].top + 0.6, r(el).bottom >= last - 0.6, Math.round(r(el.querySelector('.pf-list-head')).height)]),
+    scroll: [canvas.scrollTop, canvas.scrollHeight - canvas.clientHeight, canvas.scrollLeft, canvas.scrollWidth - canvas.clientWidth],
+  }
+}
+
 // ---- the pages ----
 const pages = []
 const b = await launch()
@@ -592,6 +655,7 @@ async function look(width, height, theme) {
     t.eq(await page.evaluate(() => [document.querySelectorAll('[data-test="drag-ghost"]').length, document.querySelectorAll('[data-drop]').length]), [0, 0], at + ': Escape ends the drag and takes the mark off the strip')
   }
   if (plain) await lookParts(width, height, theme, plain)
+  if (plain) await lookLanes(width, height, theme)
 }
 
 const twoFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -665,6 +729,134 @@ async function lookParts(width, height, theme, plain) {
   await page.keyboard.press('Tab')
   const f = await page.evaluate(rings)
   t.eq(f.bad, [], at + ': with parts on the tiles and the lists every kind of control still shows its focus ring whole (' + f.kinds + ' kinds)')
+}
+
+/** The same board opened once more and grouped by label: nine labels and "No label" are ten lanes. */
+async function lookLanes(width, height, theme) {
+  const at = width + ' x ' + height + ' ' + theme + ', in lanes'
+  const tag = width + 'x' + height + '-' + theme
+  const phone = width <= PHONE
+  const url = '/m8-sizes-' + tag + '-lanes.html'
+  b.server.put(url, fx.text)
+  const page = await open(await b.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: width < 1000 }), url, HOOKS)
+  const T = (name) => page.locator(q(name))
+  await until(page, () => document.querySelectorAll('[data-test="list-column"]').length === 6 && document.querySelectorAll('[data-test="card-tile"]').length > 20)
+  await twoFrames(page)
+
+  // ---- the choice: in the top bar, on a phone in the "⋯" menu ----
+  const g0 = await page.evaluate(measure)
+  const inBar = await page.evaluate(() => {
+    const el = document.querySelector('[data-test="lanes-button"]')
+    return [!!el && el.getClientRects().length > 0, el ? el.textContent : null, el ? el.getAttribute('aria-label') || el.textContent : null]
+  })
+  if (phone) {
+    t.eq([inBar[0], g0.top.outside, g0.top.spills, g0.top.overlaps, g0.top.height, g0.top.width], [false, [], [], 0, 48, width], at + ': on a phone the "Group" control is not in the top bar, which fits as before: its ' + g0.top.parts + ' controls lie inside it, side by side')
+    await T('app-menu').click()
+    await until(page, () => document.querySelector('[data-test="app-menu-list"]').getAnimations().every((a) => a.playState === 'finished'))
+    const row = await T('menu-lanes-label').boundingBox()
+    t.ok(!!row && row.height >= 40 && row.x >= 0 && row.x + row.width <= width, at + ': the choice is a row of the "⋯" menu there, 40 px high for a finger, inside the window', JSON.stringify(row))
+    await T('menu-lanes-label').click()
+  } else {
+    t.eq([inBar, g0.top.outside, g0.top.spills, g0.top.overlaps, g0.top.height, g0.top.width], [[true, 'Group', 'Group'], [], [], 0, 48, width], at + ': the "Group" control stands in the top bar, and the bar fits with it: its ' + g0.top.parts + ' controls lie inside it, side by side, none squeezed under 24 px and none with its words running out of it')
+    await T('lanes-button').click()
+    await T('lanes-by-label').click()
+  }
+  await until(page, () => document.querySelectorAll('[data-test="lane"]').length === 10)
+  await twoFrames(page)
+  await page.mouse.move(2, height - 2)
+  await shot(page, tag + '-lanes')
+
+  // ---- the board in its lanes ----
+  const g = await page.evaluate(measure)
+  t.eq([g.page, g.screen, g.canvas, g.wide], [[true, true, true, true], [width, height], [true, true, true], []], at + ': the page does not scroll (the board does, inside the canvas), the screen fills the window, the canvas ends inside it and no card is wider than its list')
+  t.eq([g.top.outside, g.top.spills, g.top.overlaps, g.top.height, g.top.width], [[], [], 0, 48, width], at + ': the top bar fits with the grouping named on its control ("' + (await T('lanes-button').textContent()) + '"): its ' + g.top.parts + ' controls lie inside it, side by side')
+  t.eq([g.widths, g.strips], phone ? [[width - 40], [width - 40]] : [[272], [44]], at + ': the lists and the collapsed lists keep their widths')
+  const l = await page.evaluate(lanesLook)
+  t.eq(l.bad, [], at + ': every lane has its header across the lists, above its row of cells and clear of the row before; the cells of a row stand in line, each as wide as its list; no card leaves its cell (' + l.lanes + ' lanes, ' + l.cells + ' cells, ' + l.cards + ' cards)')
+  t.eq([l.lanes, l.cells, l.cards, l.counts], [10, 40, 27, ['2', '1', '0', '2', '2', '1', '0', '0', '1', '21']], at + ': ten lanes, a cell for each in every open list, every card of the open lists in one of them, and every header with the number of its cards (those of the collapsed lists among them)')
+  t.eq([l.slim, l.titlesIn], [3, true], at + ': the three lanes without a card are slim, and the name of every lane lies inside the window')
+  t.eq(l.strips.map((strip) => strip.slice(0, 2)), [[true, true], [true, true]], at + ': a collapsed list stays a strip through all the lanes' + (phone ? ' (on a phone: its column, with its bar on top)' : ''))
+  if (phone) t.ok(l.strips.every((strip) => strip[2] >= 40 && strip[2] <= 56), at + ': the bar of a collapsed list is as high as the headers of the lists', JSON.stringify(l.strips))
+  t.ok(l.scroll[1] > 100, at + ': the board is taller than the window: it scrolls up and down inside the canvas', JSON.stringify(l.scroll))
+
+  // ---- scrolled: the list headers stay, the names of the lanes stay ----
+  const moved = await page.evaluate(async (look) => {
+    const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const canvas = document.querySelector('[data-test="canvas"]')
+    const measureNow = new Function('return (' + look + ')()')
+    canvas.scrollTop = 120
+    await frames()
+    const down = measureNow()
+    canvas.scrollTop = 0
+    await frames()
+    // sideways: as far as the board goes; on a phone to the second list (the canvas comes to rest on a list there)
+    if (window.innerWidth <= 600) document.querySelectorAll('[data-test="list-column"]')[1].scrollIntoView({ inline: 'center', block: 'nearest' })
+    else canvas.scrollLeft = canvas.scrollWidth
+    await frames()
+    const side = measureNow()
+    canvas.scrollLeft = 0
+    await frames()
+    return { down, side }
+  }, lanesLook.toString())
+  t.eq([moved.down.scroll[0], moved.down.heads, moved.down.firstBar], [120, l.heads, l.firstBar - 120], at + ': scrolled down by 120 px, the headers of the lists stay where they are and the lanes move up under them')
+  if (l.scroll[3] > 0) t.ok(moved.side.scroll[2] > 0 && moved.side.titlesIn && moved.side.bad.length === 0, at + ': scrolled sideways (by ' + moved.side.scroll[2] + ' px), all the lanes move as one and the name of every lane stays in view', JSON.stringify([moved.side.scroll, moved.side.titlesIn, moved.side.bad]))
+  else t.eq(moved.side.scroll[2], 0, at + ': the board is no wider than the window: it does not scroll sideways')
+
+  if (phone) {
+    // every list, a collapsed one too, and "Add another list" is a place the canvas comes to rest on
+    const stops = await page.evaluate(async () => {
+      const canvas = document.querySelector('[data-test="canvas"]')
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const rest = async () => {
+        for (let same = 0, last = -1; same < 4; last = canvas.scrollLeft, await frame()) same = canvas.scrollLeft === last ? same + 1 : 0
+      }
+      const found = []
+      for (const el of document.querySelectorAll('[data-test="list-column"], .pf-newlist')) {
+        el.scrollIntoView({ inline: 'center', block: 'nearest' })
+        await rest()
+        found.push(Math.round(el.getBoundingClientRect().left))
+      }
+      canvas.scrollLeft = 0
+      await rest()
+      return found
+    })
+    t.eq(stops, [20, 20, 20, 20, 20, 20, 20], at + ': scrolled sideways, the canvas comes to rest on every list (a collapsed one too) and on "Add another list", each 20 px from the edge')
+  }
+
+  // ---- colours and rings ----
+  const c = await page.evaluate(contrast)
+  t.eq(c.bad, [], at + ': the names and the counts of the lanes and every other text of the board in lanes reach AA against their background (' + c.texts + ' texts, ' + c.pairs + ' colour pairs)')
+  await page.keyboard.press('Tab')
+  const f = await page.evaluate(rings)
+  t.eq(f.bad, [], at + ': every kind of control shows its focus ring whole in lanes too (' + f.kinds + ' kinds)')
+  t.eq(['lane-fold', 'list-name', 'list-name (collapsed)', 'card-tile', 'card-done', 'composer-open'].concat(phone ? [] : ['lanes-button']).filter((name) => !f.names.includes(name)), [], at + ': the button of a lane, the lists, the strips, the cards and "Add a card" in a cell were all looked at' + (phone ? '' : ', and the "Group" control'))
+  await page.evaluate(() => document.activeElement && document.activeElement.blur())
+
+  // ---- a folded lane, and "Add a card" in a lane ----
+  await page.evaluate(() => (document.querySelector('[data-test="canvas"]').scrollTop = 0))
+  await T('lane-fold').first().click()
+  await until(page, () => document.querySelectorAll('[data-test="lane"][data-folded]').length === 1)
+  await twoFrames(page)
+  const folded = await page.evaluate(lanesLook)
+  t.ok(folded.cells === 36 && folded.firstBar === l.firstBar && folded.scroll[1] < l.scroll[1], at + ': a folded lane is its header and nothing else: its cells are gone and the lanes under it move up', JSON.stringify([folded.cells, folded.firstBar, folded.scroll, l.scroll]))
+  await shot(page, tag + '-lanes-folded')
+  await T('lane-fold').first().click()
+  await until(page, () => document.querySelectorAll('[data-test="lane"][data-folded]').length === 0)
+  await page.locator(q('lane-cell')).first().locator(q('composer-open')).click()
+  await page.keyboard.type('Typed in a lane')
+  await twoFrames(page)
+  const typing = await page.evaluate(() => {
+    const form = document.querySelector('[data-test="lane-cell"] [data-test="composer"]')
+    const cell = form.closest('[data-test="lane-cell"]')
+    const [a, b] = [form.getBoundingClientRect(), cell.getBoundingClientRect()]
+    return [a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.bottom <= b.bottom + 0.5, document.documentElement.scrollWidth <= window.innerWidth, document.documentElement.scrollHeight <= window.innerHeight]
+  })
+  t.eq(typing, [true, true, true], at + ': "Add a card" opens inside the cell of its lane, and the page still does not scroll')
+  const c2 = await page.evaluate(contrast)
+  const f2 = await page.evaluate(rings)
+  t.eq([c2.bad, f2.bad], [[], []], at + ': the composer in a cell reaches AA and shows its focus ring whole')
+  await shot(page, tag + '-lanes-composer')
+  await page.keyboard.press('Escape')
 }
 
 try {
