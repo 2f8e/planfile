@@ -431,7 +431,22 @@ did (the scale numbers of `m8-scale` hold with ten tile parts mounted).
 ### Step B: the extras
 
 Each is a module of its own, mounted in `FEATURES`, that adds parts and hooks; none edits a surface it does not
-own. The table is filled in when step A has landed.
+own. Its box in `docs/PROGRESS.md` is named beside it: every assertion that proves a claim of the box begins with
+that id.
+
+| Owner | Box | Files | Adds |
+| --- | --- | --- | --- |
+| members | X2 | `members.js`, `actions-members.js`, `members.css`, `tests/*/m8-members.test.mjs` | hooks `openMembers()`, `memberPicker(cardId, anchorEl)`; state `me`; tile part (faces), dialog part and action, card-menu row, key `m`, facet `members`, text, lanes part `member` |
+| comments | X3 | `comments.js`, `actions-comments.js`, `comments.css`, `tests/*/m8-comments.test.mjs` | dialog part "Comments" (zone `main`), tile badge, text |
+| looks | X4, X5 | `covers.js`, `estimates.js`, `actions-looks.js`, `looks.css`, `tests/*/m8-looks.test.mjs` | hook `coverPicker(cardId, anchorEl)`; tile part `cover`, dialog part `top` and action, card-menu row; estimate box in the dialog, tile badge, list sum in the head; `ws.settings.estimateUnit` |
+| templates | X6 | `templates.js`, `actions-templates.js`, `templates.css`, `tests/*/m8-templates.test.mjs` | hook `templatePicker(listId, anchorEl)`; tile flag, dialog notice and action, card-menu rows, list foot button, facet `templates` |
+| dates | X7, X8 | `due.js`, `actions.js` (`setCardDone`, `moveCard` only), `actions-dates.js`, `dates.css`, `tests/*/m8-dates.test.mjs` | the due picker becomes "Dates" (start, due, repeat); tile and dialog parts that say `replaces: 'due'`; the next card of a repeating one, made in the transaction that completes it |
+| lanes | X9 | `lists.js`, `drag.js`, `actions-canvas.js`, `board.css`, `tests/*/m8-canvas.test.mjs`, `m8-scale`, `m8-sizes`, `tests/browser/m8-lanes.test.mjs` | `parts.lanes` read by the canvas, state `lanes`, the "Group" button, the lanes part `label`; dragging several selected cards as one (`moveCards`) |
+| select | X10 | `select.js`, `actions-select.js`, `select.css`, `tests/*/m8-select.test.mjs` | `ctx.selection`; keys `x`, `Shift+x`, `Ctrl+a`; the bar with Move, Labels, Members, Dates, done, Archive |
+
+A copy of a card is made with `cardPlan` and `makeCard` of `actions.js`, by every module. The coordinator adds each
+mount to `FEATURES` (after the built-in ones, in the order of the table) and each stylesheet to
+`src/css/order.txt`, and settles what two modules need of each other.
 
 ## Look and feel
 

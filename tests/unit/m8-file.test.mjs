@@ -328,13 +328,13 @@ function open(data = smallWorkspace(3)) {
 
 // ---- Ctrl+S where a key cannot save ----
 {
-  t.eq([saveKeyWords({ state: 'linked' }), saveKeyWords({ state: 'error' })], ['', ''], 'U10 saveKeyWords: nothing to say where "Save now" works (a connected file, also after a failed save)')
+  t.eq([saveKeyWords({ state: 'linked' }), saveKeyWords({ state: 'error' })], ['', ''], 'U10: saveKeyWords: nothing to say where "Save now" works (a connected file, also after a failed save)')
   t.eq(
     ['unlinked', 'needs-permission', 'conflict', 'readonly-newer', 'unsupported'].map((state) => saveKeyWords({ state })),
     ['Connect the file first, then every change is saved into it', 'Saving is paused. Choose \u201cAllow saving\u201d first.', 'Nothing can be saved into the file right now. The file menu says why.', 'Saving has stopped. Reload to carry on with the newer app.', 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.'],
-    'U10 in every other state it says what to do first: one sentence without a full stop, several with theirs',
+    'U10: in every other state it says what to do first: one sentence without a full stop, several with theirs',
   )
-  t.eq(saveKeyWords({ state: 'linked', frozen: true }), 'This workspace is read-only here, so there is nothing to save', 'U10 a read-only page has nothing to save, whatever its file')
+  t.eq(saveKeyWords({ state: 'linked', frozen: true }), 'This workspace is read-only here, so there is nothing to save', 'U10: a read-only page has nothing to save, whatever its file')
 }
 
 // ---- a name that turns the direction of writing ----

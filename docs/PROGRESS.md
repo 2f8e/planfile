@@ -148,27 +148,27 @@ Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files
 
 A box is ticked only when a browser test drives the feature with real pointer or keyboard input in the built file, and a screenshot of it has been looked at.
 
-The ticks below were checked claim by claim by an independent read of the tests (101 claims in U1 to U18 and U20 to U22: 94 driven by real input, 6 weak, 1 missing), after two runs of the whole suite at commit a774a7f with no failure (74 files, 11,944 assertions) and a third in which only the repaint budget of U19 failed. Screenshots looked at: board, card dialog, pickers, menus, filter, archive, boards, file menu and shortcuts at 2560 dark and 1280 light; board, list menu, filter, archive and boards sheet at 360 dark; the banners and file sheets at 2560 dark. A box with a weak or missing claim is open, and says which. U14: the read-only banner has no control; its proof is that the canvas refuses a real drag and click. M8 stays open until the extras of the fourth round (`docs/BOARD.md`) are in.
+The ticks below were checked claim by claim by an independent read of the tests (101 claims in U1 to U18 and U20 to U22: 94 driven by real input, 6 weak, 1 missing), after two runs of the whole suite at commit a774a7f with no failure (74 files, 11,944 assertions) and a third in which only the repaint budget of U19 failed. Screenshots looked at: board, card dialog, pickers, menus, filter, archive, boards, file menu and shortcuts at 2560 dark and 1280 light; board, list menu, filter, archive and boards sheet at 360 dark; the banners and file sheets at 2560 dark. The five boxes that audit left open (U5, U6, U7, U10, U16) were ticked when their missing tests were written, with real input; U19 and X1 with them, after three runs of the whole suite at commit ddc78c6 with no failure (76 files, 12,921 assertions). U14: the read-only banner has no control; its proof is that the canvas refuses a real drag and click. M8 stays open until the extras of the fourth round (`docs/BOARD.md`) are in.
 
 - [x] U1 board canvas: lists as columns, cards, sideways scroll, empty state — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-sizes.test.mjs`
 - [x] U2 lists: add, rename, reorder by drag, collapse, archive; list menu (sort, move all cards, copy list, done-list rule) — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-flows.test.mjs`
 - [x] U3 cards: add with the composer, several lines pasted become several cards, rename, card numbers — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-dialog.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-menus-card.test.mjs`
 - [x] U4 drag cards within and between lists: mouse, touch long-press, edge auto-scroll, Escape cancels — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`
 - [x] U5 card dialog: title, description with Markdown, labels, due date, checklist, timestamps — `tests/browser/m8-dialog.test.mjs` (the times: assertions named `U5:`), `tests/browser/m8-flows.test.mjs`, `tests/browser/m8-markdown.test.mjs`
-- [ ] U6 labels: create, rename, recolour, delete; chips on cards — open: rename and recolour are reached through a hook call, not through the card
-- [ ] U7 due dates: badge by state (overdue, soon, done) — open: the overdue badge is reached through a hook call
+- [x] U6 labels: create, rename, recolour, delete; chips on cards — `tests/browser/m8-labels.test.mjs` (rename and recolour through the card: assertions named `U6:`), `tests/browser/m8-flows.test.mjs`
+- [x] U7 due dates: badge by state (overdue, soon, done) — `tests/browser/m8-labels.test.mjs` (overdue and done through the picker: `U7:`), `tests/browser/m8-flows.test.mjs`, `tests/browser/m8-canvas.test.mjs`
 - [x] U8 done: tick on the card, done-list rule — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-flows.test.mjs`
 - [x] U9 filters: text, labels, due, hide completed — `tests/browser/m8-filter.test.mjs`
-- [ ] U10 keyboard navigation and shortcuts — open: no board test presses Ctrl+S
+- [x] U10 keyboard navigation and shortcuts — `tests/browser/m8-keys.test.mjs`, `tests/browser/m8-flows.test.mjs`, `tests/browser/m8-a11y.test.mjs`, `tests/browser/m8-file.test.mjs` (Ctrl+S: `U10:`)
 - [x] U11 archive drawer: archive, restore and delete cards and lists; archive all completed; clean-up age — `tests/browser/m8-archive.test.mjs`, `tests/browser/m8-flows.test.mjs`
 - [x] U12 boards: switcher, create, rename, reorder, archive, delete — `tests/browser/m8-boards.test.mjs`, `tests/browser/m8-core.test.mjs`
 - [x] U13 undo and redo: buttons, keys, toasts with Undo — `tests/browser/m8-flows.test.mjs`
 - [x] U14 file bar: status chip, connect, banners (needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems) — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-file.test.mjs`
 - [x] U15 file menu: save as, new workspace, open, download copy, merge another file, update app, snapshots, diagnostics — `tests/browser/m8-file.test.mjs`
-- [ ] U16 outside changes: the board repaints; an open dialog, inline input and drag survive; a deleted card closes its dialog — open: the change from the other tab is made by a store call, not by input in that tab
+- [x] U16 outside changes: the board repaints; an open dialog, inline input and drag survive; a deleted card closes its dialog — `tests/browser/m8-outside.test.mjs` (a second tab that types and drags: `U16:`)
 - [x] U17 themes: light, dark, system — `tests/browser/m8-core.test.mjs`
 - [x] U18 sizes: 2560, 1280 and 360 pixels wide — `tests/browser/m8-sizes.test.mjs`, `tests/browser/m8-core.test.mjs`
-- [ ] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive
+- [x] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive — `tests/browser/m8-scale.test.mjs` (what a one-card repaint touches is counted; the time budget is on the median)
 - [x] U20 safety: hostile text in titles, labels and Markdown never becomes markup — `tests/browser/m8-safety.test.mjs`, `tests/browser/m8-dialog.test.mjs`
 - [x] U21 import of a board from the offidia kanban plugin — `tests/browser/m8-import.test.mjs`
 - [x] U22 workspace name and page title — `tests/browser/m8-boards.test.mjs`
@@ -177,7 +177,7 @@ The ticks below were checked claim by claim by an independent read of the tests 
 
 Ticked by the same rule as the boxes above.
 
-- [ ] X1 extension points: parts for tiles, list heads and feet, the card dialog, the card and list menus, keys, filter facets and searched text
+- [x] X1 extension points: parts for tiles, list heads and feet, the card dialog, the card and list menus, keys, filter facets and searched text — `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-sizes.test.mjs`, `tests/browser/m8-scale.test.mjs`, `tests/browser/m8-dialog.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-menus-card.test.mjs`, `tests/browser/m8-keys.test.mjs`, `tests/browser/m8-filter.test.mjs`, `tests/unit/m8-model.test.mjs` (parts made up in the tests)
 - [ ] X2 members: add, rename, recolour, remove; assign to cards; avatars on tiles; filter by member
 - [ ] X3 comments on a card: add, edit, delete; count on the tile; found by the filter text
 - [ ] X4 card covers: a colour as a band or the whole tile

@@ -510,7 +510,7 @@ try {
     const d = drive(page)
     const inFile = () => inPage(page, () => window.__t.dataOf(window.__fake.text).records)
     const list = page.locator(q('list-column') + '[data-id="' + fx.ids.list + '"]')
-    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10 a page connected to its file, everything saved')
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10: a page connected to its file, everything saved')
     const cards = await inPage(page, (id) => window.planfile.store.children(id, 'card').filter((c) => !c.archived && !c.done).map((c) => c.id), fx.ids.list) // cards that are open, top to bottom
     await inPage(page, () => {
       window.__noAutosave = true
@@ -521,10 +521,10 @@ try {
     await d.card(cards[0]).locator(q('card-done')).click()
     await page.keyboard.press('ArrowDown')
     await until(page, () => window.__b.chip()[1] !== 'saved' && window.__b.focus() === 'card-tile')
-    t.eq([(await B(page, 'chip'))[0], (await B(page, 'chip'))[1] === 'saved', (await d.writes()) - w0, !!(await inFile()).find((r) => r.id === cards[0]).done, await B(page, 'focus'), await log(page)], ['linked', false, 0, false, 'card-tile', ['local:Mark card done']], 'U10 a card is marked done with a click on its tick, and the arrow key moves on to the next card: the chip says that there are unsaved changes, and the file does not hold the change yet')
+    t.eq([(await B(page, 'chip'))[0], (await B(page, 'chip'))[1] === 'saved', (await d.writes()) - w0, !!(await inFile()).find((r) => r.id === cards[0]).done, await B(page, 'focus'), await log(page)], ['linked', false, 0, false, 'card-tile', ['local:Mark card done']], 'U10: a card is marked done with a click on its tick, and the arrow key moves on to the next card: the chip says that there are unsaved changes, and the file does not hold the change yet')
     await page.keyboard.press('Control+s')
-    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10 Ctrl+S with the keyboard on a card: the chip says "Saved"')
-    t.eq([(await d.writes()) - w0, (await inFile()).find((r) => r.id === cards[0]).done, await B(page, 'focus'), await B(page, 'toasts'), await log(page), await inPage(page, () => window.__keys)], [1, true, 'card-tile', [], [], [true]], 'U10 the file was written once, at once, and holds the change; the keyboard is still on the card, nothing else changed, no toast was needed, and the browser\u2019s own "save page" did not start')
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10: Ctrl+S with the keyboard on a card: the chip says "Saved"')
+    t.eq([(await d.writes()) - w0, (await inFile()).find((r) => r.id === cards[0]).done, await B(page, 'focus'), await B(page, 'toasts'), await log(page), await inPage(page, () => window.__keys)], [1, true, 'card-tile', [], [], [true]], 'U10: the file was written once, at once, and holds the change; the keyboard is still on the card, nothing else changed, no toast was needed, and the browser\u2019s own "save page" did not start')
 
     // the keyboard in a text field: a card is typed into the composer and added, and the next title is half typed
     w0 = await d.writes()
@@ -538,11 +538,11 @@ try {
       const el = document.activeElement
       return [el.getAttribute('data-test'), el.value, el.selectionStart, el.selectionEnd]
     })
-    t.eq([(await d.writes()) - w0, (await inFile()).some((r) => r.title === 'Written with the keyboard'), await field()], [0, false, ['composer-input', 'Half a ti', 9, 9]], 'U10 a card is added with the composer and the next title is half typed: the new card is not in the file yet')
+    t.eq([(await d.writes()) - w0, (await inFile()).some((r) => r.title === 'Written with the keyboard'), await field()], [0, false, ['composer-input', 'Half a ti', 9, 9]], 'U10: a card is added with the composer and the next title is half typed: the new card is not in the file yet')
     await log(page)
     await page.keyboard.press('Control+s')
-    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10 Ctrl+S with the keyboard in a text field: the chip says "Saved"')
-    t.eq([(await d.writes()) - w0, (await inFile()).some((r) => r.title === 'Written with the keyboard'), await field(), await log(page), await inPage(page, () => window.__keys)], [1, true, ['composer-input', 'Half a ti', 9, 9], [], [true, true]], 'U10 the file was written once and holds the new card; the composer keeps what was typed, the caret and the focus, no letter was typed by the key, and the browser\u2019s own "save page" did not start')
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10: Ctrl+S with the keyboard in a text field: the chip says "Saved"')
+    t.eq([(await d.writes()) - w0, (await inFile()).some((r) => r.title === 'Written with the keyboard'), await field(), await log(page), await inPage(page, () => window.__keys)], [1, true, ['composer-input', 'Half a ti', 9, 9], [], [true, true]], 'U10: the file was written once and holds the new card; the composer keeps what was typed, the caret and the focus, no letter was typed by the key, and the browser\u2019s own "save page" did not start')
     await page.keyboard.press('Escape')
 
     // a disk that fails: the key says what "Save now" says, and saves at once when the disk works again
@@ -552,40 +552,40 @@ try {
       window.__fake.fail = 'close'
     })
     await d.card(cards[1]).locator(q('card-done')).click()
-    await see(page, 'chip', [], ['error', '', 'Could not save'], 'U10 a write that fails: the chip says "Could not save"')
+    await see(page, 'chip', [], ['error', '', 'Could not save'], 'U10: a write that fails: the chip says "Could not save"')
     await page.keyboard.press('ArrowDown')
     w0 = await d.writes()
     await page.keyboard.press('Control+s')
-    await seeText(page, 'toasts', [], 'That did not work either', 'U10 Ctrl+S while the disk still fails says what "Save now" of the file menu says: that it did not work either')
-    t.eq([(await B(page, 'toasts')).map((x) => x[0]), (await B(page, 'chip'))[0], !!(await inFile()).find((r) => r.id === cards[1]).done], [['error'], 'error', false], 'U10 as an error, once; the chip still says that the save failed, and the file is as it was')
+    await seeText(page, 'toasts', [], 'That did not work either', 'U10: Ctrl+S while the disk still fails says what "Save now" of the file menu says: that it did not work either')
+    t.eq([(await B(page, 'toasts')).map((x) => x[0]), (await B(page, 'chip'))[0], !!(await inFile()).find((r) => r.id === cards[1]).done], [['error'], 'error', false], 'U10: as an error, once; the chip still says that the save failed, and the file is as it was')
     await inPage(page, () => {
       window.__fake.fail = null
     })
     await page.keyboard.press('Control+s')
-    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10 Ctrl+S once the disk works again: saved at once, without waiting for the page to try again by itself')
-    t.eq([(await d.writes()) - w0, (await inFile()).find((r) => r.id === cards[1]).done, await B(page, 'banners')], [1, true, []], 'U10 the file was written once and holds the change, and the banner is gone')
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10: Ctrl+S once the disk works again: saved at once, without waiting for the page to try again by itself')
+    t.eq([(await d.writes()) - w0, (await inFile()).find((r) => r.id === cards[1]).done, await B(page, 'banners')], [1, true, []], 'U10: the file was written once and holds the change, and the banner is gone')
 
     // no file connected: the file menu has no "Save now" there, and the key says what to do first
     b.server.put('/f-key-none.html', fx.text)
     const lone = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-key-none.html', { init: PICKERS + WATCH })
     const dl = drive(lone)
-    await see(lone, 'chip', [], ['unlinked', '', 'Not saved to file'], 'U10 a page that is not connected to a file')
+    await see(lone, 'chip', [], ['unlinked', '', 'Not saved to file'], 'U10: a page that is not connected to a file')
     await dl.card(cards[0]).locator(q('card-done')).click()
     await lone.keyboard.press('ArrowDown')
     await lone.keyboard.press('Control+s')
-    await seeToast(lone, 'Connect the file first, then every change is saved into it', 'U10 Ctrl+S with no file connected: a note says what to do first', 'note')
+    await seeToast(lone, 'Connect the file first, then every change is saved into it', 'U10: Ctrl+S with no file connected: a note says what to do first', 'note')
     await dl.menu()
-    t.eq([(await B(lone, 'menu')).split(' ')[0], (await B(lone, 'menu')).split(' ').includes('save'), await inPage(lone, () => [window.__picks + window.__saves, window.__keys]), (await B(lone, 'chip'))[0]], ['connect', false, [0, [true]], 'unlinked'], 'U10 which is what the file menu offers there: "Connect file\u2026" heads it, and it has no "Save now"; no picker was opened by the key, and the browser\u2019s own "save page" did not start')
+    t.eq([(await B(lone, 'menu')).split(' ')[0], (await B(lone, 'menu')).split(' ').includes('save'), await inPage(lone, () => [window.__picks + window.__saves, window.__keys]), (await B(lone, 'chip'))[0]], ['connect', false, [0, [true]], 'unlinked'], 'U10: which is what the file menu offers there: "Connect file\u2026" heads it, and it has no "Save now"; no picker was opened by the key, and the browser\u2019s own "save page" did not start')
     await lone.keyboard.press('Escape')
 
     // saving is paused: the key cannot give the browser's permission, and says where to give it
     b.server.put('/f-key-perm.html', fx.text)
     const paused = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-key-perm.html', { init: fake('f-key-perm.html', fx.text, { permission: 'prompt' }) + REMEMBERED + PICKERS })
-    await see(paused, 'chip', [], ['needs-permission', '', 'Saving paused'], 'U10 a page whose file needs the browser\u2019s OK')
+    await see(paused, 'chip', [], ['needs-permission', '', 'Saving paused'], 'U10: a page whose file needs the browser\u2019s OK')
     await drive(paused).card(cards[0]).locator(q('card-done')).click()
     await paused.keyboard.press('Control+s')
-    await seeToast(paused, 'Saving is paused. Choose \u201cAllow saving\u201d first.', 'U10 Ctrl+S while saving is paused: a note says what to do first', 'note')
-    t.eq([await inPage(paused, () => window.__fake.writes), (await B(paused, 'chip'))[0]], [0, 'needs-permission'], 'U10 and nothing was written')
+    await seeToast(paused, 'Saving is paused. Choose \u201cAllow saving\u201d first.', 'U10: Ctrl+S while saving is paused: a note says what to do first', 'note')
+    t.eq([await inPage(paused, () => window.__fake.writes), (await B(paused, 'chip'))[0]], [0, 'needs-permission'], 'U10: and nothing was written')
   })
 
   // =================================================================================================================
@@ -771,8 +771,8 @@ try {
     await page.keyboard.press('Escape')
     t.eq([await B(page, 'toasts'), await log(page)], [[], []], 'looking around changed nothing')
     await page.keyboard.press('Control+s')
-    await seeToast(page, 'This workspace is read-only here, so there is nothing to save', 'U10 Ctrl+S on a read-only page: a note says why nothing is saved', 'note')
-    t.eq(await log(page), [], 'U10 and nothing changed')
+    await seeToast(page, 'This workspace is read-only here, so there is nothing to save', 'U10: Ctrl+S on a read-only page: a note says why nothing is saved', 'note')
+    t.eq(await log(page), [], 'U10: and nothing changed')
   })
 
   // =================================================================================================================

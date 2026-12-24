@@ -121,9 +121,9 @@ function installPage() {
     if (name === 'for' && tag === 'label') return /^pf-[a-z0-9-]+$/.test(value) ? undefined : note('for=' + esc(value), el)
     if (!ATTRS.has(name)) note('an attribute the board does not make: ' + esc(name) + '=' + esc(value), el)
   }
-  const auditEl = (el) => {
+  const auditEl = (el, loading) => {
     const tag = el.localName
-    const own = document.readyState === 'loading' && !el.closest('#planfile-app') && (el.parentNode === document.head || el.parentNode === document.body || el.parentNode === document.documentElement || el === document.documentElement)
+    const own = loading && !el.closest('#planfile-app') && (el.parentNode === document.head || el.parentNode === document.body || el.parentNode === document.documentElement || el === document.documentElement)
     if (own) A.own[tag] = (A.own[tag] || 0) + 1
     else if (FORBIDDEN.has(tag)) note('an element <' + esc(tag) + '>', el)
     else if (tag === 'svg' && !(el.namespaceURI === 'http://www.w3.org/2000/svg' && el.getAttribute('class') === 'pf-i' && el.children.length <= 1)) note('an svg that is not an icon', el)
@@ -134,20 +134,32 @@ function installPage() {
     if (own && tag !== 'html' && tag !== 'head' && tag !== 'body') return // the file's own meta, title, style, script and root: counted, and read by the final scan
     for (const name of el.getAttributeNames()) auditAttr(el, name)
   }
-  const auditTree = (node) => {
+  const auditTree = (node, loading) => {
     if (node.nodeType !== 1) return
-    auditEl(node)
-    for (const el of node.querySelectorAll('*')) auditEl(el)
+    auditEl(node, loading)
+    for (const el of node.querySelectorAll('*')) auditEl(el, loading)
     const seen = (name) => (node.getAttribute('data-test') === name ? [node] : Array.from(node.querySelectorAll('[data-test="' + name + '"]')))
     for (const toast of seen('toast')) A.toasts.push({ kind: toast.getAttribute('data-kind'), text: (toast.querySelector('[data-test="toast-text"]') || toast).textContent })
   }
-  new MutationObserver((records) => {
+  /** `loading`: these changes were made while the document was loading (what the parser adds then is the file's own). */
+  const heard = (records, loading) => {
     for (const r of records) {
       if (r.type === 'attributes') {
-        if (r.target.nodeType === 1 && !(document.readyState === 'loading' && !r.target.closest('#planfile-app'))) auditAttr(r.target, r.attributeName)
-      } else for (const node of r.addedNodes) auditTree(node)
+        if (r.target.nodeType === 1 && !(loading && !r.target.closest('#planfile-app'))) auditAttr(r.target, r.attributeName)
+      } else for (const node of r.addedNodes) auditTree(node, loading)
     }
-  }).observe(document, { subtree: true, childList: true, attributes: true })
+  }
+  const observer = new MutationObserver((records) => heard(records, document.readyState === 'loading'))
+  observer.observe(document, { subtree: true, childList: true, attributes: true })
+  // An observer hears of a change a moment after it was made, and on a small page that moment can come after the
+  // document has stopped loading (a loaded machine did that to /blank.html: its own <html>, <head>, <meta>, <title>
+  // and <body> were then taken for elements of the board). So nothing is left to that moment: the event that says
+  // "no longer loading" is sent before anything else can happen, and what the observer has not heard of by then
+  // was added while the document loaded. (The control scenario makes such a document on purpose.)
+  A.ready = () => {
+    if (document.readyState === 'interactive') heard(observer.takeRecords(), true)
+  }
+  document.addEventListener('readystatechange', A.ready, true)
 
   /** Lone surrogates on screen come only from text that holds them: nothing may be cut through a surrogate pair. */
   const halved = (text) => !text.isWellFormed() && !/lone high|starts low|ends high/.test(text)
@@ -155,7 +167,7 @@ function installPage() {
   A.scan = () => {
     for (const el of document.querySelectorAll('*')) {
       const tag = el.localName
-      if (el.closest('#planfile-app')) auditEl(el)
+      if (el.closest('#planfile-app')) auditEl(el, false)
       else if (!['html', 'head', 'body', 'meta', 'title', 'style', 'script'].includes(tag) && !(tag === 'div' && el.id === 'planfile-app') && !(tag === 'a' && anchorOk(el))) note('an element outside the app <' + esc(tag) + '>', el)
       for (const name of ['title', 'aria-label', 'placeholder']) if (el.hasAttribute(name) && halved(el.getAttribute(name))) note('half a character in ' + name + '=' + esc(el.getAttribute(name)), el)
     }
@@ -1422,6 +1434,23 @@ async function walk(page, name, ...args) {
   if (process.env.M8_SAFETY_DEBUG && Array.isArray(out) && name !== 'made' && name !== 'fresh' && name !== 'fields') for (const line of out) console.log('#     ' + name + ': ' + String(line).slice(0, 400))
   return out
 }
+/**
+ * A walk that compares what is painted with what the store holds, asked right after a change. The board repaints in
+ * the frame after the store changed, so the walk is asked frame by frame until it finds nothing; what it says then
+ * (or after five seconds, whatever it still finds) is the answer.
+ */
+async function shown(page, name, ...args) {
+  await page
+    .waitForFunction(([n, a]) => {
+      try {
+        return window.__w[n](window.__fx, ...a).length === 0
+      } catch {
+        return false // (a surface that is being rebuilt in this very frame)
+      }
+    }, [name, args], { timeout: 5000 })
+    .catch(() => {})
+  return walk(page, name, ...args)
+}
 const scan = (page) => page.evaluate(() => window.__a.scan())
 const T = (page, name) => page.locator(q(name))
 const gone = (page, name) => page.waitForSelector(q(name), { state: 'detached' })
@@ -1489,6 +1518,34 @@ try {
     // the refusal is heard of on this side a moment after the page asked
     for (let i = 0; i < 600 && !ctx.outside.some((url) => url.startsWith('https://planfile.invalid/')); i++) await new Promise((resolve) => setTimeout(resolve, 50))
     t.ok(ctx.outside.some((url) => url.startsWith('https://planfile.invalid/')), 'control: and its requests to planfile.invalid are refused and recorded', JSON.stringify(ctx.outside.slice(0, 5)))
+
+    // Nor may the instruments cry wolf. An observer hears of a change a moment after it was made; on a loaded machine
+    // that moment came after a small page had stopped loading, and the page's own elements were taken for elements
+    // of the board. Such a document is made on purpose here: written and closed in one go, it has stopped loading
+    // before the observer is heard. document.open() takes every listener of the document away, the audit's look at
+    // the end of loading among them: first that look is given back, as every page that loads has it; then it is
+    // left out, to show that this is the document the look is there for.
+    const late = await ctx.newPage()
+    await late.addInitScript({ content: PAGE_SETUP })
+    await late.goto('/blank.html')
+    const rewritten = (look) =>
+      inPage(late, async (look) => {
+        const from = window.__a.bad.length
+        const own = { ...window.__a.own }
+        document.open()
+        if (look) document.addEventListener('readystatechange', window.__a.ready, true)
+        document.write('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body></body></html>')
+        document.close()
+        const loading = document.readyState === 'loading'
+        await new Promise((resolve) => setTimeout(resolve, 0)) // (the observer is heard before the next task starts)
+        return { loading, alarms: window.__a.bad.slice(from), own: Object.keys(window.__a.own).filter((tag) => window.__a.own[tag] > (own[tag] || 0)) } // own: the tags counted as the file's own
+      }, look)
+    const tags = (alarms) => alarms.map((line) => (/^an element <([a-z]+)>/.exec(line) || [])[1]).filter(Boolean)
+    const before = await inPage(late, () => window.__a.bad.slice())
+    const withLook = await rewritten(true)
+    const without = await rewritten(false)
+    t.eq([before, withLook.loading, withLook.alarms, withLook.own.sort()], [[], false, [], ['body', 'head', 'html', 'meta', 'title']], 'control: a document that has stopped loading before the observer is heard of its elements (it is written and closed in one go, as a loaded machine does to a small page): its <html>, <head>, <meta>, <title> and <body> are the file\u2019s own, and no alarm is raised')
+    t.eq([without.loading, tags(without.alarms), without.own], [false, ['html', 'head', 'meta', 'title', 'body'], []], 'control: and it is that document: without the audit\u2019s look at the moment loading ends, the same five elements are taken for elements of the board', JSON.stringify(without.alarms))
     await ctx.close()
   })
 
@@ -1913,7 +1970,7 @@ try {
     t.eq(off, [], 'typed key by key, inserted as an input method does, and pasted from the clipboard, into the first-board form, the workspace and board name fields, the description of a board, a new list, a new card, the description of a card, a checklist item, the label search and the label name field: every field stores the text itself, cut to its length without halving a character, and a one-line field stores no line end')
 
     await page.waitForSelector(q('card-dialog'))
-    t.eq([await walk(page, 'shownCard', { list, card, check, label }, index('harmless links')), await walk(page, 'shownBar', board)], [[], []], 'and shows it as text: the list header, the tile, the dialog title, the checklist item, the label chip, the description as Markdown with its five honest links, the top bar and the page title')
+    t.eq([await shown(page, 'shownCard', { list, card, check, label }, index('harmless links')), await shown(page, 'shownBar', board)], [[], []], 'and shows it as text: the list header, the tile, the dialog title, the checklist item, the label chip, the description as Markdown with its five honest links, the top bar and the page title')
     await closeAll(page)
     t.eq(await scan(page), [], 'nothing but text came of it')
 
@@ -1933,7 +1990,7 @@ try {
     const again = await open(ctx, '/typed-copy.html')
     await again.waitForSelector(q('canvas'))
     t.eq([await walk(again, 'fields', ids), await inPage(again, () => window.planfile.store.problems.length), whole(copy)], [typed, 0, true], 'a copy downloaded from that page has one title and two scripts, and opened again it boots with nothing in quarantine and every typed field as it was')
-    t.eq([await walk(again, 'shownBar', board), await scan(again)], [[], []], 'its top bar and page title show the typed names as text, and nothing but text comes of it')
+    t.eq([await shown(again, 'shownBar', board), await scan(again)], [[], []], 'its top bar and page title show the typed names as text, and nothing but text comes of it')
     await leave(again)
     await leave(page)
   })

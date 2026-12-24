@@ -1480,7 +1480,7 @@ try {
     await B(here, 'mark', 'composer-input')
     const view = () => inPage(here, (todo) => ({ board: document.querySelector('[data-test="canvas"]').scrollLeft, list: document.querySelector('[data-test="list-column"][data-id="' + todo + '"] [data-test="list-cards"]').scrollTop }), b1.todo)
     const before = { field: await B(here, 'field', 'composer-input'), view: await view() }
-    t.eq([before.field, before.view.board > 0, before.view.list > 0], [{ value: 'Half typed here', caret: [15, 15], focused: true, same: true }, true, true], 'U16 the tab that is watched, set up by hand: a composer is open with a half typed title, the caret at its end and the focus; its first list is scrolled down and the board sideways', JSON.stringify(before))
+    t.eq([before.field, before.view.board > 0, before.view.list > 0], [{ value: 'Half typed here', caret: [15, 15], focused: true, same: true }, true, true], 'U16: the tab that is watched, set up by hand: a composer is open with a half typed title, the caret at its end and the focus; its first list is scrolled down and the board sideways', JSON.stringify(before))
     await log(here)
 
     // the other tab, by hand: a card is typed into the composer of "Todo", and the first card of "Doing" is dragged
@@ -1510,18 +1510,18 @@ try {
     }
     await there.mouse.up()
     await until(there, ([id, list]) => window.planfile.store.get(id).list === list, [b1.e[0], b1.later])
-    t.eq([locals(await log(there)), await B(there, 'rec', made, ['title', 'list']), await B(there, 'rec', b1.e[0], ['list']), (await B(there, 'cards', b1.later)).includes(b1.e[0])], [['local:Add card', 'local:Move card'], ['Typed in the other tab', b1.todo], [b1.later], true], 'U16 in the other tab, by hand: a title typed into the composer and Enter adds a card, and the mouse drags another card onto the next list; two transactions there')
+    t.eq([locals(await log(there)), await B(there, 'rec', made, ['title', 'list']), await B(there, 'rec', b1.e[0], ['list']), (await B(there, 'cards', b1.later)).includes(b1.e[0])], [['local:Add card', 'local:Move card'], ['Typed in the other tab', b1.todo], [b1.later], true], 'U16: in the other tab, by hand: a title typed into the composer and Enter adds a card, and the mouse drags another card onto the next list; two transactions there')
 
     // the tab that was never touched since: it shows both, and what the person had there is as it was
     const shown = await until(here, ([made, moved, todo, doing, later]) => {
       const s = window.planfile.store
       return !!s.get(made) && s.get(made).list === todo && s.get(moved).list === later && window.__b.cards(todo).includes(made) && window.__b.cards(later).includes(moved) && !window.__b.cards(doing).includes(moved)
     }, [made, b1.e[0], b1.todo, b1.doing, b1.later], 30000)
-    t.eq([shown, await B(here, 'tile', made), (await B(here, 'cards', b1.todo)).slice(-1), (await B(here, 'cards', b1.later)).includes(b1.e[0]), (await B(here, 'cards', b1.doing)).includes(b1.e[0])], [true, 'Typed in the other tab', [made], true, false], 'U16 the tab that was never touched shows both: the card typed in the other tab, on a tile at the end of its list, and the dragged card in the next list and no longer in its own')
+    t.eq([shown, await B(here, 'tile', made), (await B(here, 'cards', b1.todo)).slice(-1), (await B(here, 'cards', b1.later)).includes(b1.e[0]), (await B(here, 'cards', b1.doing)).includes(b1.e[0])], [true, 'Typed in the other tab', [made], true, false], 'U16: the tab that was never touched shows both: the card typed in the other tab, on a tile at the end of its list, and the dragged card in the next list and no longer in its own')
     const entries = await log(here)
-    t.eq([await B(here, 'field', 'composer-input'), await view(), locals(entries), entries.length > 0, await B(here, 'toasts')], [before.field, before.view, [], true, []], 'U16 and what the person had there is as it was: the composer is the same field, with the half typed title, its caret and the focus; the list and the board are scrolled as they were; the changes came from outside, this tab made none of its own, and no toast was needed', JSON.stringify(entries))
+    t.eq([await B(here, 'field', 'composer-input'), await view(), locals(entries), entries.length > 0, await B(here, 'toasts')], [before.field, before.view, [], true, []], 'U16: and what the person had there is as it was: the composer is the same field, with the half typed title, its caret and the focus; the list and the board are scrolled as they were; the changes came from outside, this tab made none of its own, and no toast was needed', JSON.stringify(entries))
     await settled({ A: here, B: there })
-    t.eq([await B(here, 'health'), await B(there, 'health'), await inPage(here, () => window.planfile.store.contentKey()) === (await inPage(there, () => window.planfile.store.contentKey()))], [{ problems: 0, orphans: 0, quarantine: 0, errors: [] }, { problems: 0, orphans: 0, quarantine: 0, errors: [] }, true], 'U16 two tabs, real input: both stores validate and hold the same')
+    t.eq([await B(here, 'health'), await B(there, 'health'), await inPage(here, () => window.planfile.store.contentKey()) === (await inPage(there, () => window.planfile.store.contentKey()))], [{ problems: 0, orphans: 0, quarantine: 0, errors: [] }, { problems: 0, orphans: 0, quarantine: 0, errors: [] }, true], 'U16: two tabs, real input: both stores validate and hold the same')
   })
 
   // =================================================================================================================

@@ -24,13 +24,19 @@ import { createLayers, menuItem, menuLabel } from './popover.js'
 import { browserStorage, createState } from './state.js'
 import { mountWorkbench } from '../workbench.js'
 import { fieldDef } from '../../core/registry.js'
+import { mountMembers } from './members.js'
+import { mountComments } from './comments.js'
+import { mountCovers } from './covers.js'
+import { mountEstimates } from './estimates.js'
+import { mountTemplates } from './templates.js'
+import { mountSelect } from './select.js'
 
 /**
  * The modules that add to the board (menus, the card dialog, the archive, more keys, …): each entry is a function
  * `(ctx)` that is called once, after the screen is built and before its first paint. See the context below for
  * what a module may use.
  */
-const FEATURES = [mountBoards, mountFilter, mountMenus, mountDialog, mountLabels, mountDue, mountArchive, mountFileMenu, mountKeys]
+const FEATURES = [mountBoards, mountFilter, mountMenus, mountDialog, mountLabels, mountDue, mountArchive, mountFileMenu, mountKeys, mountMembers, mountComments, mountCovers, mountEstimates, mountTemplates, mountSelect]
 
 // Where the row of another module goes in the "⋯" menu when its function names no group: by its data-test.
 const MENU_GROUPS = { 'menu-labels': 'workspace', 'menu-file': 'workspace', 'menu-import': 'workspace', 'menu-archive': 'board', 'menu-shortcuts': 'help' }
