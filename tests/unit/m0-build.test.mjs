@@ -585,8 +585,8 @@ try {
   t.ok(checked.ok && checked.problems.length === 0, 'B4 the check passes on the real tree', JSON.stringify(checked.problems))
   t.eq([checked.bytes, checked.build], [bytesOf(real.html), real.build], 'B4 the check reports the size and build id of the real build')
   t.eq(await checkSources(), [], 'B4 checkSources finds no violation in the real sources')
-  t.eq(MAX_BYTES, 400 * 1024, 'B4 the default size limit is 400 KB')
-  t.ok(checked.bytes <= MAX_BYTES, 'B4 the real build is within 400 KB')
+  t.eq(MAX_BYTES, 1024 * 1024, 'B4 the default size limit is 1 MB (DECISIONS 38)')
+  t.ok(checked.bytes <= MAX_BYTES, 'B4 the real build is within the limit')
   {
     const over = await checkBuild({ maxBytes: checked.bytes - 1 })
     t.ok(!over.ok && over.problems.some((p) => /^B4: the output is \d+ bytes, above the limit of \d+/.test(p)), 'B4 the check fails when the output exceeds the size limit', JSON.stringify(over.problems))

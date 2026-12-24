@@ -18,7 +18,7 @@ import vm from 'node:vm'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const ENTRY = 'src/app/main.js'
-export const MAX_BYTES = 400 * 1024
+export const MAX_BYTES = 1024 * 1024 // B4 as amended (DECISIONS 38): the engine and the board interface together
 export const NEXT_VERSION = '99.0.0'
 
 const VERSION_FILE = 'src/core/version.js'

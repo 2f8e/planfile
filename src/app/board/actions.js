@@ -1,0 +1,103 @@
+// The write side of the board (docs/BOARD.md rule 3): every user action is one store transaction with a label a
+// person can read. Pure apart from the store it is handed: no window, no document, so it runs in Node. Each
+// function throws what store.tx throws (a PlanfileError with a code); a failed transaction changes nothing.
+//
+// The functions that can find nothing to do (a rename to the same name, a drop where the card already lies) make no
+// transaction then and answer false.
+import { cardDrop, listDrop } from './model.js'
+
+/** The lists a first board can start with; the last one completes the cards dropped into it. */
+export const STARTER_LISTS = Object.freeze(['To do', 'Doing', 'Done'])
+
+const clean = (text) => (typeof text === 'string' ? text.trim() : '')
+const instant = (now) => new Date(now()).toISOString()
+
+/** Whether `fn`, which makes one transaction, changed anything. */
+function changed(store, fn) {
+  const before = store.version
+  fn()
+  return store.version !== before
+}
+
+/** "Create board": a board named `name`, with the starter lists when `starter`. → the board id. */
+export function createBoard(store, name, { starter = false } = {}) {
+  return store.tx('Create board', (t) => {
+    const board = t.create('board', { name: clean(name) || 'My board' })
+    if (starter) STARTER_LISTS.forEach((list, i) => t.create('list', { board, name: list, doneRule: i === STARTER_LISTS.length - 1 }))
+    return board
+  })
+}
+
+/** "Rename board". → false when the name is empty or the one it has. */
+export function renameBoard(store, boardId, name) {
+  const next = clean(name)
+  if (!next) return false
+  return changed(store, () => store.tx('Rename board', (t) => t.update(boardId, { name: next })))
+}
+
+/** "Add list": a list named `name` at the end of the board. → the list id, or null for an empty name. */
+export function addList(store, boardId, name) {
+  const next = clean(name)
+  if (!next) return null
+  return store.tx('Add list', (t) => t.create('list', { board: boardId, name: next }))
+}
+
+/** "Rename list". → false when the name is empty or the one it has. */
+export function renameList(store, listId, name) {
+  const next = clean(name)
+  if (!next) return false
+  return changed(store, () => store.tx('Rename list', (t) => t.update(listId, { name: next })))
+}
+
+/**
+ * "Add card" or "Add 3 cards": one card per title at the end of the list, all in one transaction. In a list that
+ * completes its cards (`doneRule`) they start done. → the card ids, in order; [] when there is no title.
+ */
+export function addCards(store, listId, titles, { now = Date.now } = {}) {
+  const names = titles.map(clean).filter(Boolean)
+  if (!names.length) return []
+  return store.tx(names.length === 1 ? 'Add card' : 'Add ' + names.length + ' cards', (t) => {
+    const list = t.get(listId)
+    const done = !!list && store.value(list, 'doneRule') === true
+    const stamp = done ? instant(now) : null
+    return names.map((title) => t.create('card', done ? { list: listId, title, done: true, doneAt: stamp } : { list: listId, title }))
+  })
+}
+
+/** "Mark card done" or "Mark card not done"; `doneAt` follows. → false when the card already is as asked. */
+export function setCardDone(store, cardId, done, { now = Date.now } = {}) {
+  const patch = done ? { done: true, doneAt: instant(now) } : { done: false, doneAt: null }
+  const card = store.get(cardId)
+  if (card && (store.value(card, 'done') === true) === !!done) return false
+  return changed(store, () => store.tx(done ? 'Mark card done' : 'Mark card not done', (t) => t.update(cardId, patch)))
+}
+
+/**
+ * "Move card": the card goes into list `listId`, in front of the visible card `beforeId` (null: to the end). The
+ * place is judged on the cards that are on the canvas (not archived, passing `filter`), so a drop that would leave
+ * the card where it is seen makes no transaction. A list that completes its cards marks the card done on the way
+ * in and not done on the way out, in the same transaction. → false when there was nothing to do.
+ */
+export function moveCard(store, cardId, listId, beforeId, { filter = null, now = Date.now } = {}) {
+  const drop = cardDrop(store, cardId, listId, beforeId, filter, now())
+  if (!drop) return false
+  return changed(store, () =>
+    store.tx('Move card', (t) => {
+      t.move(cardId, drop.before === null ? { parent: drop.parent } : { before: drop.before })
+      if (drop.from && drop.from.id === drop.to.id) return
+      const done = store.value(t.get(cardId), 'done') === true
+      if (store.value(drop.to, 'doneRule') === true) {
+        if (!done) t.update(cardId, { done: true, doneAt: instant(now) })
+      } else if (drop.from && store.value(drop.from, 'doneRule') === true && done) {
+        t.update(cardId, { done: false, doneAt: null })
+      }
+    }),
+  )
+}
+
+/** "Move list": the list goes in front of the visible list `beforeId` of its board (null: to the end). → false when it already lies there. */
+export function moveList(store, listId, beforeId) {
+  const drop = listDrop(store, listId, beforeId)
+  if (!drop) return false
+  return changed(store, () => store.tx('Move list', (t) => t.move(listId, drop.before === null ? { parent: drop.parent } : { before: drop.before })))
+}

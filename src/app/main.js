@@ -13,6 +13,7 @@ import { createDrafts } from '../platform/drafts.js'
 import { createFile } from '../platform/file.js'
 import { createHandleStore } from '../platform/handles.js'
 import { createSnapshots } from '../platform/snapshots.js'
+import { mountBoard } from './board/render.js'
 import { mountWorkbench } from './workbench.js'
 
 const nothing = () => undefined
@@ -167,10 +168,14 @@ function boot() {
   // step 6 follow at once, in their order, and `whenReady` resolves after them.
   start().then(() => {
     events.emit('ready', file.status)
+    // Two screens (docs/BOARD.md): the board is the product; the workbench is the engine's test bench, which the
+    // board also offers as "Diagnostics". The address is never used to choose: it is part of the draft key (K1)
+    // and of the remembered-handle check (P1).
     try {
-      mountWorkbench(planfile, root)
+      if (window.__planfileView === 'workbench') mountWorkbench(planfile, root)
+      else mountBoard(planfile, root)
     } catch (err) {
-      console.error('Planfile: the workbench failed to start', err)
+      console.error('Planfile: the interface failed to start', err)
     }
     const late = held
     held = null

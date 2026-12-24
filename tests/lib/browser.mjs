@@ -162,10 +162,24 @@ export async function launch() {
   return {
     browser,
     server,
-    newContext: (options = {}) => browser.newContext({ baseURL: server.origin, ...options }),
+    // Every page of the context, pages a test opens by hand included, asks for the workbench (docs/BOARD.md,
+    // "Two screens"): the engine tests were written against that screen. openApp(…, { view: 'board' }) overrides it.
+    newContext: async (options = {}) => {
+      const ctx = await browser.newContext({ baseURL: server.origin, ...options })
+      await ctx.addInitScript({ content: DEFAULT_VIEW_SOURCE })
+      return ctx
+    },
     close,
   }
 }
+
+// Which screen src/app/main.js mounts is read from window.__planfileView when boot has finished. Playwright runs
+// init scripts in the order they were added, whether to the context or to the page (probed with playwright-core
+// 1.66: context, page, context, page comes out in exactly that order, on a reload too), so the context's script
+// runs before the one openApp adds. The two are written so that the order does not matter anyway: the default
+// only fills an empty slot, the page's choice always overwrites.
+const DEFAULT_VIEW_SOURCE = "if (window.__planfileView === undefined) window.__planfileView = 'workbench'"
+const viewSource = (view) => 'window.__planfileView = ' + JSON.stringify(view)
 
 /** Text of a file in dist/. */
 export function distText(name = 'planfile.html') {
@@ -307,8 +321,10 @@ const PAGE_HELPERS_SOURCE = FAKE_HANDLE_SOURCE + ';\n(' + installPageHelpers.toS
  * page.errors collects console errors and uncaught page errors as strings. window.__t and then
  * `init` (a function or a string of JavaScript) run before any script of the page, on every load.
  * With `wait`, waits for window.planfile and for planfile.whenReady when the app has one.
+ * `view` picks the screen for this page: 'board' for the product interface, 'workbench' for the test bench.
+ * Left out, the page gets the context's default, which is the workbench (see launch().newContext).
  */
-export async function openApp(ctx, url, { init, wait = true } = {}) {
+export async function openApp(ctx, url, { init, wait = true, view } = {}) {
   const page = await ctx.newPage()
   page.errors = []
   page.on('console', (message) => {
@@ -320,6 +336,7 @@ export async function openApp(ctx, url, { init, wait = true } = {}) {
     page.errors.push('pageerror: ' + ((err && (err.stack || err.message)) || String(err)))
   })
   await page.addInitScript({ content: PAGE_HELPERS_SOURCE })
+  if (view !== undefined && view !== null) await page.addInitScript({ content: viewSource(view) })
   if (init !== undefined && init !== null) {
     await page.addInitScript(typeof init === 'string' ? { content: init } : init)
   }

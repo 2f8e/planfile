@@ -150,7 +150,7 @@ Rules:
 - **B1 Deterministic.** The same sources produce the same bytes. No timestamps in the output.
 - **B2 Build id.** `<version>+<first 12 hex of sha256(css + js)>`, where version is `APP_VERSION` in `src/core/version.js`. `SCHEMA` (an integer, starting at 1) lives in the same file.
 - **B3 Safe embedding.** The build fails if the script contains `</script` or `<!--`, or the CSS contains `</style`, in any letter case.
-- **B4 `--check`.** Builds twice in memory, compares, runs B3 and the module rules, and fails if the output exceeds 400 KB.
+- **B4 `--check`.** Builds twice in memory, compares, runs B3 and the module rules, and fails if the output exceeds 1 MB. *(Amended, DECISIONS 38: version 2 said 400 KB, a limit set when this spec covered the engine alone.)*
 - **B5 `--test-next --out <file>`.** Builds a variant for tests only: version `99.0.0`, `SCHEMA + 1`, and `tests/lib/next-migration.js` registered as the migration from the current schema. That migration adds the field `note: "migrated"` to the workspace record.
 - **B6 `--into <file>`** (added in M7). Replaces the app in an existing workspace file and keeps its data, using the code from section 12.3.
 - Line endings are `\n`. The output is UTF-8 without a byte order mark. Commit a `.gitattributes` with `*.html text eol=lf`.

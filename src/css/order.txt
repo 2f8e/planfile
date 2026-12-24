@@ -1,2 +1,12 @@
 base.css
 workbench.css
+tokens.css
+board.css
+markdown.css
+dialog.css
+labels.css
+menus.css
+archive.css
+boards.css
+filemenu.css
+keys.css

@@ -25,7 +25,9 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
    `planfile.on('change', …)`. An open dialog, an inline input, a popover or a drag in flight must survive a
    re-render, and must cope with its card, list or board having been deleted (close quietly).
 3. **One user action is one `store.tx` with a label** a person can read ("Move card", "Rename list"); typing into
-   a field uses `coalesce` so undo takes the whole edit. All writes go through `src/app/board/actions.js`.
+   a field uses `coalesce` so undo takes the whole edit. All writes go through an actions module: pure functions
+   `(store, …)` that run in Node and are tested there. `actions.js` holds the shared ones; an owner adds
+   `actions-<topic>.js` for its own.
    Undo and redo are the store's (`store.undo()`, `store.redo()`); the interface keeps no history of its own.
 4. **Read records with `store.value(rec, field)`** (default-valued fields are omitted from records). Never mutate
    a record. Compare records by identity to skip work: an unchanged record is the same object.
@@ -43,14 +45,18 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
    are content and go through the store.
 9. **Module rules of the build** (`docs/INTERNALS.md`): single-line named relative imports, declaration exports
    only, no top-level side effects except in `main.js`. Never spell a file-format marker (` id="planfile-…"`) as
-   one literal. `node tools/build.mjs --check` must stay under 400 KB (the engine alone is 232 KB).
+   one literal. `node tools/build.mjs --check` must stay under 1 MB (B4 as amended; the engine alone is 232 KB). Size still matters: every save rewrites the whole file, so do not carry dead code or duplicate helpers.
 10. **Every control has a stable `data-test`** attribute (kebab-case; records also carry `data-id`). Tests drive
     the interface with real pointer and keyboard events through Playwright, never by calling module functions.
 11. **Keyboard and focus.** Everything reachable by keyboard; visible focus ring; Escape closes the topmost layer
     and returns focus to what opened it; dialogs trap focus; `aria-label` on icon-only buttons.
-12. **Own your files.** One owner per module (below). Need something from another owner's module: ask the
-    coordinator, do not edit it. Scratch work goes in a private folder
+12. **Own your files.** One owner per module (below). Need something from another owner's module: say so in your
+    report, do not edit it. Scratch work goes in a private folder
     `/tmp/claude-1000/s/776075737255/scratchpad/ui-<your-topic>/`, never in the scratchpad root.
+13. **Modules meet through the context, not through imports.** A module offers what others may call as a hook on
+    `ctx.hooks` (table below) and calls another module's hook only when it is there: `ctx.hooks.openCard &&
+    ctx.hooks.openCard(id, el)`; a control whose hook is missing is not shown. A module imports only the shared
+    modules (`dom`, `popover`, `state`, `model`, `actions`, `markdown`, `src/core`) and its own files.
 
 ## Modules and owners
 
@@ -74,6 +80,90 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/import.js` | import of a board exported from the offidia kanban plugin |
 | `src/css/tokens.css` | design tokens: colours for light and dark, spacing, radii, shadows, type scale |
 | `src/css/board.css`, `dialog.css`, … | one CSS file per owner, listed in `src/css/order.txt`, classes prefixed `pf-` |
+
+## Second round: who owns what
+
+The first slice (frame, canvas, drag, file bar) is built. Every module below already exists as a place holder that
+is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills in its own files and touches nothing else.
+
+| Owner | Files | Sets these hooks |
+| --- | --- | --- |
+| canvas | `lists.js`, `drag.js`, `src/css/board.css` | `focusCard(cardId)` |
+| keys | `keys.js`, `src/css/keys.css` | `openShortcuts()` |
+| dialog | `dialog.js`, `actions-card.js`, `src/css/dialog.css` | `openCard(cardId, fromEl)` |
+| labels | `labels.js`, `due.js`, `actions-labels.js`, `src/css/labels.css` | `labelPicker(cardId, anchorEl)`, `duePicker(cardId, anchorEl)`, `editLabels(anchorEl)` |
+| menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
+| archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
+| boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
+| file | `filebar.js`, `filemenu.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()` |
+
+Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
+`actions.js`, `markdown.js`, `import.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.
+`icon(name)` in `dom.js` also takes path data (a string starting with `M`) for an icon the table lacks. A colour
+the tokens lack is defined in the owner's own CSS file, for both themes, in the pattern of `tokens.css`.
+
+What the hooks do (all take effect at once and report failures as toasts; none returns anything):
+
+- `openCard(cardId, fromEl)`: open the card dialog; the focus returns to `fromEl` when it closes.
+- `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`: open that menu as a popover on the anchor.
+- `labelPicker(cardId, anchorEl)`: popover to tick labels on the card, and to create and edit labels.
+- `duePicker(cardId, anchorEl)`: popover to set, change or remove the due date of the card.
+- `editLabels(anchorEl)`: popover to rename, recolour, create and delete the labels of the workspace.
+- `movePicker(cardId, anchorEl)`: popover to move the card to another board, list or position.
+- `focusFilter()`: put the focus in the filter's text field (the `/` key).
+- `openArchive()`: open the archive drawer. `archiveCards(cardIds)` (an array, one card or many) and
+  `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
+- `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
+- `openImport()`: start the import of a board from an offidia file.
+- `openShortcuts()`: show the list of keyboard shortcuts. `focusCard(cardId)`: move the keyboard focus to that card on the canvas.
+
+Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
+`ctx.menu` (functions `(close) => element` that head the "⋯" menu), `ctx.onPaint(fn)`, `ctx.act(label, fn)`,
+`ctx.layers` (`open` for popovers, `sheet` for dialogs and drawers, `toast`, `onEscape`, `modalOpen`).
+
+### Working in parallel
+
+Several owners build at the same time, and a build bundles every module: a half-written file of one owner breaks
+the build of all the others. So nobody builds in the repo.
+
+1. Copy the repo to your private folder: `/bin/cp -rf /home/necro/code/planfile <private>/repo`, then delete
+   `<private>/repo/.git`. Edit, build (`node tools/build.mjs`) and test there.
+2. Run your own tests and `m8-core` (it must keep passing unchanged) with `node tools/test.mjs <name> …` in the
+   copy. Do not run the whole suite: the coordinator does, after putting everyone's work together.
+3. When you are done, copy your own files, and only those, back into `/home/necro/code/planfile` with
+   `/bin/cp -f`, and list them in your report.
+
+### What every second-round owner does
+
+Read, in this order: this document; `docs/API.md` (the engine surface); "Rules for everyone" in
+`docs/INTERNALS.md` (never pipe output through `head` or `tail`: it hangs on this machine; `cat` is aliased, use
+the Read tool; absolute paths; no state-changing git commands; the build's module rules); then the first slice as
+built: `src/app/board/render.js` (the context), `dom.js`, `popover.js`, `model.js`, `actions.js`, `state.js`,
+`lists.js`, `src/css/tokens.css` and `src/css/board.css` (reuse its classes: `pf-btn`, `pf-primary`, `pf-quiet`,
+`pf-icon-btn`, `pf-input`, `pf-menu-item`, `pf-chip`, `pf-badge`, …), and `tests/browser/m8-core.test.mjs` (its
+first 300 lines hold the helpers a board test needs: copy the patterns into your own test file). The earlier
+plugin, `/home/necro/code/offidia/plugins/kanban/main.js`, is a read-only reference for behaviour worth keeping.
+
+Deliver:
+
+- Your modules, built to the twelve rules above and rule 13, looking like they belong to the first slice: same
+  type scale, spacing, radii, shadows and tokens, in light and dark.
+- A Node test `tests/unit/m8-<topic>.test.mjs` for your actions module against a real store (see
+  `tests/unit/m8-actions.test.mjs`): every action is one labelled transaction, a no-op makes none, one undo
+  restores, nothing throws on a record that has gone.
+- A browser test `tests/browser/m8-<topic>.test.mjs` that opens the built file with `{ view: 'board' }`, linked to
+  the stand-in file, and drives every feature of yours with real pointer and keyboard input. It also covers: the
+  same feature by keyboard alone; an outside change while your surface is open (`store.tx` from the page stands
+  in for another tab) and its record being deleted; a read-only workspace (nothing that writes is offered);
+  hostile text (`<img src=x onerror=…>`, quotes, very long words) shown as text; no console errors, no browser
+  dialogs, no `innerHTML` in your sources; the file saved once per action.
+- Screenshots of every surface of yours in your private folder, at 2560×1285 dark, 1280×800 light and 360×740
+  dark. Look at each one with the Read tool and fix what looks wrong before you report.
+- Proof that your tests can fail: break your module in a second scratch copy and show the red lines.
+
+Report: files with line counts; the hooks you set and the hooks you call; your `data-test` names; what you could
+not build and why; every change you need in a frozen or foreign file (exact text); the screenshot paths with
+what each shows; test counts from three runs in a row.
 
 ## Look and feel
 
