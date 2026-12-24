@@ -173,6 +173,35 @@ Report: files with line counts; the hooks you set and the hooks you call; your `
 not build and why; every change you need in a frozen or foreign file (exact text); the screenshot paths with
 what each shows; test counts from three runs in a row.
 
+## Third round: the modules together
+
+The second round built each module against stand-ins for the others. This round proves them together, in the built
+file with every module in it, and fixes what that turns up. Same way of working as before ("Working in
+parallel"): a private copy, your own tests there, and only your own files copied back.
+
+| Owner | Writes | May also change (to fix what its tests find) |
+| --- | --- | --- |
+| flows | `tests/browser/m8-flows.test.mjs` | `keys.js`, `menus.js`, `filter.js`, `labels.js`, `due.js`, `dialog.js`, `actions-card.js`, `actions-labels.js`, `actions-list.js`, `keys.css`, `menus.css`, `labels.css`, `dialog.css` |
+| outside | `tests/browser/m8-outside.test.mjs` | `lists.js`, `drag.js`, `archive.js`, `boards.js`, `actions-archive.js`, `actions-board.js`, `actions-canvas.js`, `board.css`, `archive.css`, `boards.css` |
+| safety | `tests/browser/m8-safety.test.mjs`, `tests/unit/m8-safety.test.mjs` | `markdown.js`, `markdown.css`, `import.js`, `fileimport.js`, `filesheets.js`, `filemenu.js`, `filebar.js`, `filewords.js`, `actions-file.js`, `filemenu.css` |
+| a11y | `tests/browser/m8-a11y.test.mjs` | nothing: fixes are handed over as patches |
+| look | nothing in the repo: a report with screenshots | nothing: fixes are handed over as patches |
+| build | `tools/build.mjs`, `tests/unit/m0-build.test.mjs` | nothing else |
+
+The coordinator keeps `render.js`, `dom.js`, `popover.js`, `state.js`, `model.js`, `actions.js`,
+`src/css/tokens.css`, `src/css/order.txt`, `tests/lib/*`, `tests/browser/m8-core.test.mjs` and the documents.
+
+A fix in a file that is not yours is handed over as a patch: `diff -u` of the file in the repo against the file
+in your copy, saved as `<private>/patches/<file name>.patch`, with one line in your report saying what it fixes
+and which of your assertions fails without it. Keep such patches small: another owner may be changing the same
+file.
+
+A test of this round uses no stand-ins: real pointer and keyboard input on the built file, what happened read from
+`window.planfile.store` and from the page. Speeds and durations are measured by the clock of the page
+(`performance.now()` inside `page.evaluate`), never by the clock of the test, and nothing is asserted about a fixed
+sleep: the whole suite runs these files side by side on a busy machine, and a test that passes alone and fails
+there is a broken test.
+
 ## Look and feel
 
 - Trello's layout, not its artwork: a slim top bar; a board canvas that scrolls sideways; lists as columns
