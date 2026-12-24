@@ -1,5 +1,6 @@
 // Milestone 0: the build tool (tools/build.mjs). Rules B1 to B6, every module rule of spec 5.1, F1 and F7 on the built
-// file, and the command line. Source trees that break a rule are made in a temp folder and built with `root`.
+// file, the removal of comments (DECISIONS 40, rule B7 of spec 5.2) and the command line. Source trees that break a
+// rule are made in a temp folder and built with `root`.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,8 @@ import { emptyData, extractDataText, extractParts, parseDataText, renderFile, se
 import { replaceApp } from '../../src/core/upgrade.js'
 import { APP_VERSION, SCHEMA } from '../../src/core/version.js'
 import {
-  BuildError, ENTRY, MAX_BYTES, analyzeModule, buildHtml, bundleSources, checkBuild, checkSources, intoFile, main, moduleVar, tokenize,
+  BuildError, ENTRY, MAX_BYTES, analyzeModule, buildHtml, bundleSources, checkBuild, checkSources, firstTokenDifference, intoFile, main, moduleVar,
+  stripCssComments, stripJsComments, tokenize,
 } from '../../tools/build.mjs'
 import { suite } from '../lib/assert.mjs'
 
@@ -167,6 +169,450 @@ const run = (args, opts = {}) => spawnSync(process.execPath, [BUILD, ...args], {
 const oneLine = (s) => s.endsWith('\n') && s.indexOf('\n') === s.length - 1
 
 try {
+  // -------------------------------------------------------------------------------------------------------------------
+  // DECISIONS 40, part one: the tokenizer and the two functions that leave the comments out, each on its own.
+  // They come first: when one of them is wrong the build refuses its own output (it compares the tokens before and
+  // after), every test below that builds anything stops there, and these are the lines that say what is wrong.
+
+  const CLOSE = '</' + 'script'
+  const COMMENT = '<!' + '--'
+
+  /** The tokens of a text, each with the line break before it (or none): what leaving the comments out must not change. */
+  const codeOf = (src) => tokenize(src).toks.map((k, i) => (i > 0 && k.nl ? '\n' : '') + k.t + ' ' + k.v).join('\u0000')
+  /** The 1-based line each token starts on. */
+  const tokenLines = (text, toks) => {
+    let line = 1
+    let pos = 0
+    return toks.map((k) => {
+      for (let x = text.indexOf('\n', pos); x >= 0 && x < k.s; x = text.indexOf('\n', x + 1)) line++
+      pos = k.s
+      return line
+    })
+  }
+  /** Is the line map exact? Every token must sit on the output line that the map sends back to the token's source line. */
+  const linesExact = (src, lean) => {
+    const from = tokenLines(src, tokenize(src).toks)
+    const to = tokenLines(lean.text, tokenize(lean.text).toks)
+    return lean.lines.length === lean.text.split('\n').length && from.length === to.length && from.every((line, k) => lean.lines[to[k] - 1] === line)
+  }
+  /** What a script evaluates to, as text; a script that does not parse, or throws, gives the name of the error. */
+  const evaluate = (src) => {
+    try {
+      return String(JSON.stringify(vm.runInNewContext(src)))
+    } catch (err) {
+      return 'throws ' + (err && err.name)
+    }
+  }
+  /**
+   * One assertion: `lines` without its comments is exactly `want`; it holds the same tokens with the same line breaks
+   * between them, and no comment; the line map is exact; and, unless `run` is false, both texts are programs that
+   * V8 runs to the same value.
+   */
+  const strips = (name, lines, want, { run = true } = {}) => {
+    const src = Array.isArray(lines) ? lines.join('\n') : lines
+    const wanted = Array.isArray(want) ? want.join('\n') : want
+    const got = stripJsComments(src)
+    const wrong = []
+    if (got.text !== wanted) wrong.push('the text is ' + JSON.stringify(got.text))
+    if (got.errors.length || got.unsure !== -1) wrong.push('errors ' + JSON.stringify(got.errors) + ', unsure ' + got.unsure)
+    if (codeOf(got.text) !== codeOf(src) || firstTokenDifference(tokenize(src).toks, tokenize(got.text).toks) !== -1) wrong.push('the tokens changed')
+    if (tokenize(got.text).comments.length) wrong.push('a comment is left')
+    if (!linesExact(src, got)) wrong.push('the line map is wrong: ' + JSON.stringify(got.lines))
+    if (run) {
+      const before = evaluate(src)
+      const after = evaluate(got.text)
+      if (before !== after || before.startsWith('throws')) wrong.push('the value ' + before + ' became ' + after)
+    }
+    return t.ok(wrong.length === 0, name, wrong.join('; '))
+  }
+
+  strips('DECISIONS 40 // and /* */ inside single- and double-quoted strings are text', [
+    "const a = 'x // not' // gone",
+    'const b = "y /* not */" /* gone */',
+    String.raw`const c = 'it\'s // "q" /* s */' // gone`,
+    String.raw`const d = "\\" // gone: the string ended after the escaped backslash`,
+    "const e = 'one \\",
+    "two // not' // gone",
+    ';[a, b, c, d, e]',
+    '',
+  ], [
+    "const a = 'x // not'",
+    'const b = "y /* not */"',
+    String.raw`const c = 'it\'s // "q" /* s */'`,
+    String.raw`const d = "\\"`,
+    "const e = 'one \\",
+    "two // not'",
+    ';[a, b, c, d, e]',
+    '',
+  ])
+  strips('DECISIONS 40 in a template literal the text is text and each ${ } is code, to any depth: strings, templates, regular expressions and comments inside', [
+    'const n = 2 // gone',
+    'const s = `a // not ${ n /* gone */ + `b /* not */ ${ n // gone',
+    '} c` } d /* not */',
+    '// not either ${ /* gone */ n } \\` \\${ // not',
+    '` // gone',
+    "const u = `${ '} // not' /* gone */ }${ \"/*\" + /[`}]\\/\\//.source /* gone */ }` // gone",
+    ';[s, u]',
+    '',
+  ], [
+    'const n = 2',
+    'const s = `a // not ${ n + `b /* not */ ${ n',
+    '} c` } d /* not */',
+    '// not either ${ n } \\` \\${ // not',
+    '`',
+    "const u = `${ '} // not' }${ \"/*\" + /[`}]\\/\\//.source }`",
+    ';[s, u]',
+    '',
+  ])
+  strips('DECISIONS 40 regular expressions that hold //, /*, a quote, or ] and / inside a class are not cut', [
+    'const r1 = /[/*]/ // gone',
+    String.raw`const r2 = /\/\// // gone`,
+    'const r3 = /"/ /* gone */',
+    String.raw`const r4 = /[\]/"]\/'/ // gone`,
+    "const r5 = /'/g, r6 = /`/ // gone",
+    String.raw`const r7 = /\/*/ // gone: an escaped slash, then a star`,
+    String.raw`const r8 = /[^/]*\/\*.*?\*\// /* gone */`,
+    String.raw`;[r1, r2, r3, r4, r5, r6, r7, r8].map((r) => r.source).concat('a/*b'.replace(r1, '-'), 'x//y'.split(r2).length, r8.test('a/* c */'))`,
+    '',
+  ], [
+    'const r1 = /[/*]/',
+    String.raw`const r2 = /\/\//`,
+    'const r3 = /"/',
+    String.raw`const r4 = /[\]/"]\/'/`,
+    "const r5 = /'/g, r6 = /`/",
+    String.raw`const r7 = /\/*/`,
+    String.raw`const r8 = /[^/]*\/\*.*?\*\//`,
+    String.raw`;[r1, r2, r3, r4, r5, r6, r7, r8].map((r) => r.source).concat('a/*b'.replace(r1, '-'), 'x//y'.split(r2).length, r8.test('a/* c */'))`,
+    '',
+  ])
+  strips('DECISIONS 40 a / after ), ], a name, a number or a postfix ++ divides; after if (…), return, typeof, in or ? it starts a regular expression', [
+    'const a = 8, b = 2, g = 1, arr = [8], o = { p: 8 }',
+    'let q = 3',
+    'const d1 = (a + b) / b // gone / 1',
+    'const d2 = arr[0] / b // gone / 1',
+    'const d3 = a / b / g // gone',
+    'const d4 = o.p / b /* gone */ / g',
+    'const d5 = q++ / b // gone / 1',
+    'const d6 = q-- / b /* gone / 1 */',
+    'const d7 = a /// gone: three slashes are a comment',
+    '  / b',
+    'const d8 = 4 / 2 / 1 // gone',
+    'const d9 = a /* c */ / b',
+    'const d10 = a/* c *// b // gone: without a space where that comment was, the rest of the line would be one',
+    String.raw`function f(s) { if (s) /=+/.test(s); return /\/\/ x/.test(s) } // gone`,
+    String.raw`const t1 = typeof /\/*/ // gone`,
+    String.raw`const t2 = 'source' in /\/\// // gone`,
+    String.raw`const t3 = [f('// x'), f('')] // gone`,
+    String.raw`const t4 = a > b ? /"\/\/"/.test('"//"') : a / b / g // gone`,
+    ';[d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, t1, t2, t3, t4]',
+    '',
+  ], [
+    'const a = 8, b = 2, g = 1, arr = [8], o = { p: 8 }',
+    'let q = 3',
+    'const d1 = (a + b) / b',
+    'const d2 = arr[0] / b',
+    'const d3 = a / b / g',
+    'const d4 = o.p / b / g',
+    'const d5 = q++ / b',
+    'const d6 = q-- / b',
+    'const d7 = a',
+    '  / b',
+    'const d8 = 4 / 2 / 1',
+    'const d9 = a / b',
+    'const d10 = a / b',
+    String.raw`function f(s) { if (s) /=+/.test(s); return /\/\/ x/.test(s) }`,
+    String.raw`const t1 = typeof /\/*/`,
+    String.raw`const t2 = 'source' in /\/\//`,
+    String.raw`const t3 = [f('// x'), f('')]`,
+    String.raw`const t4 = a > b ? /"\/\/"/.test('"//"') : a / b / g`,
+    ';[d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, t1, t2, t3, t4]',
+    '',
+  ])
+  strips('DECISIONS 40 a comment that holds a line break leaves a line break, so automatic semicolon insertion sees what it saw', [
+    'function f() {',
+    '  return /* a comment that',
+    '     holds a line break */ 1',
+    '}',
+    'let x = 1, y = 1',
+    'x /* a line',
+    'break */ ++y',
+    'const z = x /* on one line: no break */ + y',
+    ';[f(), x, y, z]',
+    '',
+  ], [
+    'function f() {',
+    '  return',
+    '1',
+    '}',
+    'let x = 1, y = 1',
+    'x',
+    '++y',
+    'const z = x + y',
+    ';[f(), x, y, z]',
+    '',
+  ])
+  strips('DECISIONS 40 a comment whose only line break is U+2028 leaves a line break too', 'var x = 1, y = 1\nx /* \u2028 */ ++y\n;[x, y]', 'var x = 1, y = 1\nx\n++y\n;[x, y]')
+  // The bundle is a classic script, and there a --> that is the first thing on its line is a comment to the end of
+  // the line (in a module it is -- and >). What decides is the line break before it, in a comment or not: it stays.
+  strips('DECISIONS 40 a --> stays the first thing on its line, or stays behind code on its line, as it was', [
+    'var a = 5, b = 1',
+    'var r1 = a /* on one line */ --> b',
+    'var r2 = a /* a line',
+    '  break */ --> b',
+    ';[a, r1, r2]',
+    '',
+  ], [
+    'var a = 5, b = 1',
+    'var r1 = a --> b',
+    'var r2 = a',
+    '--> b',
+    ';[a, r1, r2]',
+    '',
+  ])
+  strips('DECISIONS 40 two tokens with only a comment between them stay two tokens: a space takes its place', [
+    'var a = 1, b = 2',
+    'var g1 = a+/**/+b',
+    'var g2 = 1/**/.toFixed()',
+    'var g3 = a --/**/> b',
+    'var g4 = typeof/**/a',
+    'var g5 = a/**/in/**/{}',
+    'var g6 = a /**/+ b, g7 = a +/* x */ b, g8 = [a/* x */, b]',
+    ';[g1, g2, g3, g4, g5, g6, g7, g8]',
+    '',
+  ], [
+    'var a = 1, b = 2',
+    'var g1 = a+ +b',
+    'var g2 = 1 .toFixed()',
+    'var g3 = a -- > b',
+    'var g4 = typeof a',
+    'var g5 = a in {}',
+    'var g6 = a + b, g7 = a + b, g8 = [a , b]',
+    ';[g1, g2, g3, g4, g5, g6, g7, g8]',
+    '',
+  ])
+  strips('DECISIONS 40 a/**/b does not become ab', 'a/**/b', 'a b', { run: false })
+  strips('DECISIONS 40 CRLF line endings stay CRLF', 'var a = 1 // gone\r\n// gone\r\nvar b = a /* gone */ + 1\r\n/* gone\r\n   too */\r\n;[a, b]\r\n', 'var a = 1\r\nvar b = a + 1\r\n;[a, b]\r\n')
+  strips('DECISIONS 40 a lone CR ends a line comment, as it ends a line', 'var a = 1 // gone\r// gone\rvar b = 2 // gone\r;[a, b]', 'var a = 1\rvar b = 2\r;[a, b]')
+  strips('DECISIONS 40 U+2028 and U+2029 end a line comment too', 'var a = 1 // gone\u2028var b = 2 /* gone */\u2029;[a, b]', 'var a = 1\u2028var b = 2\u2029;[a, b]')
+  strips('DECISIONS 40 non-ASCII and astral characters in strings, names, templates and comments', [
+    "const s = '😀 // é' // 😀 gone é",
+    'const 𝒳 = 1 /* 😀 */ + 2 // 𝒳 gone',
+    'const é = `ñ /* 😀 */ ${ s /* 😀 */ }` /* 𝒳 */',
+    ';[s, 𝒳, é]',
+    '',
+  ], [
+    "const s = '😀 // é'",
+    'const 𝒳 = 1 + 2',
+    'const é = `ñ /* 😀 */ ${ s }`',
+    ';[s, 𝒳, é]',
+    '',
+  ])
+  {
+    // The same program written 300 ways: between every two tokens goes a random mix of spaces, comments and line
+    // breaks (a line break only where the program has one, so that every variant means the same). Each variant, and
+    // each variant without its comments, must run to the value of the program as written.
+    const base = [
+      "var a = 5, b = 3, s = 'x//y', r = /[/*]\\/\\//g, o = { k: 8 }, arr = [9, 4]",
+      'var t = `t${ a + `u${ b / 1 }` } /*n*/ //m`',
+      'var c = a / b / 2, d = arr[0] / arr[1] / o.k',
+      'var e = a++ / b-- + ++a - --b',
+      'function f(x) { if (x) /=+/.test(x); return x / 2 }',
+      "var g = typeof /\\/*/ + ('source' in r) + s.split(r).length + f(8)",
+      'var h = a > b ? /"/.test(s) : a / b',
+      'var i = a',
+      '++b',
+      ';[a, b, c, d, e, g, h, i, t]',
+    ].join('\n')
+    const toks = tokenize(base).toks
+    let seed = 20261224
+    const pick = (list) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return list[seed % list.length]
+    }
+    const GLUED = ['', '', '/**/', ' ', ' /* x */ ', '/* "x\' */']
+    const SPACED = [' ', ' ', '/**/', '/* x */', ' /* x */ ', '\t/* x *//* y */ ', '  ']
+    const BROKEN = ['\n', '\n', ' // x\n', '\n// x\n', ' /* x\n y */ ', '\n\n  /* x */\n', '/* x\ny */', '\n  // x\n  // y\n  ', ' /* x */ // y\n /* z */ ']
+    const want = evaluate(base)
+    const wrong = []
+    for (let n = 0; n < 300 && wrong.length === 0; n++) {
+      let text = pick(['', '// top\n', '/* top */ ', '\n'])
+      toks.forEach((k, i) => {
+        if (i > 0) {
+          const gap = pick(k.nl ? BROKEN : base.slice(toks[i - 1].e, k.s) === '' ? GLUED : SPACED)
+          // a comment straight behind a division sign would make the two a line comment: that would be this generator's doing
+          text += (toks[i - 1].t === 'p' && toks[i - 1].v.endsWith('/') && gap.startsWith('/') ? ' ' : '') + gap
+        }
+        text += k.v
+      })
+      text += pick(['', '\n', ' // end', '\n/* end */\n', ' /* end */'])
+      const lean = stripJsComments(text)
+      const ok = evaluate(text) === want && evaluate(lean.text) === want && codeOf(lean.text) === codeOf(text) && tokenize(lean.text).comments.length === 0 && lean.unsure === -1 && linesExact(text, lean)
+      if (!ok) wrong.push(JSON.stringify(text) + ' became ' + JSON.stringify(lean.text) + ' with the value ' + evaluate(lean.text))
+    }
+    t.ok(want.startsWith('[7,2,') && wrong.length === 0, 'DECISIONS 40 a program written 300 ways, with comments, spaces and line breaks between its tokens at random, runs to the same value without its comments', wrong.join('\n'))
+  }
+  {
+    // which lines go, which stay, and where each line of the result came from
+    const src = [
+      '// a header', // 1
+      '', // 2
+      '/**', // 3
+      ' * documentation', // 4
+      ' */', // 5
+      'function f() {', // 6
+      '  // inside', // 7
+      '  return 1 // trailing', // 8
+      '}', // 9
+      '  /* leading */ g()', // 10
+      'h() /* two', // 11
+      '   lines */ ; k()', // 12
+      '  /* two', // 13
+      '     lines */ m() /* one */ // and one', // 14
+      '', // 15
+    ].join('\n')
+    const got = stripJsComments(src)
+    t.eq(
+      [got.text.split('\n'), got.lines],
+      [['', 'function f() {', '  return 1', '}', '  g()', 'h()', '; k()', '  m()', ''], [2, 6, 8, 9, 10, 11, 12, 14, 15]],
+      'DECISIONS 40 a line that held only a comment goes; a trailing comment goes with the spaces before it; every other line stays as written, and each is mapped to its source line',
+    )
+    t.ok(codeOf(got.text) === codeOf(src) && linesExact(src, got), 'DECISIONS 40 the same holds token by token: same tokens, same line breaks, each on the line the map names')
+  }
+  {
+    // <!-- and --> are comments in a classic script only. In a module, which is what the sources are, they are operators.
+    const got = stripJsComments('const y = a' + COMMENT + 'b // gone\nconst z = a-->b /* gone */\n')
+    t.eq(
+      [got.text, tokenize(got.text).toks.filter((k) => k.t === 'p').map((k) => k.v)],
+      ['const y = a' + COMMENT + 'b\nconst z = a-->b\n', ['=', '<', '!', '--', '=', '--', '>']],
+      'DECISIONS 40 <!-- and --> are not comments in a module: they stay, and the comments behind them go',
+    )
+    const made = stripJsComments('x = a <!/**/--b\ny = a--/**/>b\nz = 1 </**//script>/.test(s)\n')
+    t.eq(made.text, 'x = a <! --b\ny = a-- >b\nz = 1 < /script>/.test(s)\n', 'DECISIONS 40 where a comment was all that kept <! from --, -- from >, or < from /script, a space keeps them apart')
+    t.ok(!made.text.includes(COMMENT) && !made.text.includes('-->') && !made.text.toLowerCase().includes(CLOSE), 'B3 leaving a comment out forms no <!--, no --> and no closing script tag that was not there')
+  }
+  {
+    const got = stripJsComments('#!/usr/bin/env node // part of the line\n// gone\nrun() // gone\n')
+    t.eq(
+      [got.text, got.lines, tokenize(got.text).toks.map((k) => k.v)],
+      ['#!/usr/bin/env node // part of the line\nrun()\n', [1, 3, 4], ['run', '(', ')']],
+      'DECISIONS 40 a hashbang line stays whole and is not read as code',
+    )
+  }
+  {
+    // what cannot be read is an error, and nothing is cut from it
+    for (const [what, src, at] of [
+      ['comment', 'a = 1 // c\nb = 2 /* never closed\nc = 3 // d\n', 17],
+      ['string', "a = 1 // c\nb = 'never closed // not a comment\nc = 3 // d\n", 15],
+      ['template literal', 'a = 1 // c\nb = `never closed ${ a } // not a comment\nc = 3 // d\n', 34],
+    ]) {
+      const got = stripJsComments(src)
+      t.eq([got.text, got.errors], [src, [{ pos: at, msg: 'unterminated ' + what }]], 'DECISIONS 40 an unterminated ' + what + ' is an error with its place, and the text comes back whole: nothing is cut on a guess')
+    }
+  }
+  {
+    // What the tokenizer cannot decide. Whether a / divides or starts a regular expression follows from the token
+    // before it, and after a few of them it takes a parser to know. Being wrong there could make the inside of a
+    // string look like a comment, so from the first such / to the end of the module every comment is kept.
+    const unsure = (src) => tokenize(src).unsure.length
+    t.eq(
+      ['x = {} / 2', 'if (a) {} /re/.test(b)', 'x = ++/re/.lastIndex', '(i)++ / 2', 'x = a\n++/re/.lastIndex', 'for (const m of /a/g) {}', 'while (a) { break\n/re/.test(s) }', 'class A extends /re/ {}'].map(unsure),
+      [1, 1, 1, 1, 1, 1, 1, 1],
+      'tokenizer: a / after }, after ++ that is not plainly postfix, and after of, break or extends is reported as a guess',
+    )
+    t.eq(
+      unsure('i++ / 2; a[i]++ / 2; o.p-- / 2; (a + b) / 2; a / b; 1 / 2; "s" / 2; x = /re/; f(/re/, /re/); a ? /x/ : /y/; if (a) /re/.test(b); for await (const x of y) /re/.test(x); return /re/'),
+      0,
+      'tokenizer: everywhere else the grammar decides, and nothing is reported',
+    )
+    // The words of the language, with V8 as the judge. Each program of the first list parses only when the / after
+    // the word starts a regular expression (read as a division, the ) inside it closes nothing); each of the second
+    // only when it divides. A keyword taken for a plain name would be a division the tokenizer is sure of, and wrong.
+    const parses = (src) => {
+      try {
+        return !!new vm.Script(src)
+      } catch {
+        return false
+      }
+    }
+    const reads = (src) => {
+      const lex = tokenize(src)
+      return lex.unsure.length ? 'guess' : lex.errors.length ? 'error' : lex.toks.some((k) => k.t === 're') ? 'regex' : 'divides'
+    }
+    const afterKeyword = [
+      'async function f() { await /[)]/ }', 'function* f() { yield /[)]/ }', 'switch (1) { case /[)]/: }', "do /[)]/.test(''); while (0)", "if (0) ; else /[)]/.test('')",
+      'void /[)]/', 'delete /[)]/.x', 'function f() { throw /[)]/ }', "new /[)]/.constructor('a')", '({}) instanceof /[)]/.constructor', "'a' in /[)]/", 'typeof /[)]/',
+      'function f() { return /[)]/ }', '(class extends /[)]/.constructor {})', "for (const x of /[)]/[Symbol.split]('a')) ;",
+    ]
+    t.eq(
+      afterKeyword.map((src) => (parses(src) ? reads(src) : 'no program')),
+      afterKeyword.map((src) => (/\b(extends|of) \//.test(src) ? 'guess' : 'regex')),
+      'tokenizer: after every keyword that an expression may follow, a / starts a regular expression, or is reported as a guess (extends, of)',
+    )
+    const afterOperand = ['this', 'null', 'true', 'false', 'undefined', 'arguments', 'async', 'get', 'set', 'as', 'from', 'target', 'o.return', 'o.typeof', 'o?.in', 'o.#p'].map((w) =>
+      w === 'o.#p' ? 'class A { #p = 8; m(o) { return o.#p / 2 / 1 } }' : 'var async, get, set, as, from, target, o = {}; x = ' + w + ' / 2 / 1')
+    t.eq(afterOperand.map((src) => (parses(src) ? reads(src) : 'no program')), afterOperand.map(() => 'divides'), 'tokenizer: after a value, a name that is no keyword, or a property called like one, a / divides')
+    t.eq(tokenize('for await (const x of y) /re/.test(x)').toks.filter((k) => k.t === 're').map((k) => k.v), ['/re/'], 'tokenizer: a statement after for await (…) may start with a regular expression')
+    t.eq(tokenize('a\u3000/ b / c\u2003/ d').toks.filter((k) => k.t === 're').length, 0, 'tokenizer: every Unicode space separator is white space (a / after a name and U+3000 still divides)')
+    t.eq(tokenize('a // b\n/* c\n */ d /**/').comments, [{ s: 2, e: 6, nl: false }, { s: 7, e: 15, nl: true }, { s: 18, e: 22, nl: false }], 'tokenizer: comments are listed with their place and whether they hold a line break')
+
+    const src = "let n = 0 // gone\nfor (const m of /a/g[Symbol.matchAll]('aa')) n++ // kept\nn // kept too\n"
+    const got = stripJsComments(src)
+    t.eq(
+      [got.text, got.unsure, evaluate(got.text)],
+      ["let n = 0\nfor (const m of /a/g[Symbol.matchAll]('aa')) n++ // kept\nn // kept too\n", src.indexOf('/a/'), evaluate(src)],
+      'DECISIONS 40 the comments before a / the tokenizer had to guess at go; from there to the end they all stay',
+    )
+  }
+  {
+    const toks = (src) => tokenize(src).toks
+    t.eq(
+      [firstTokenDifference(toks('a /* c */ b // d'), toks('a b')), firstTokenDifference(toks('a b'), toks('ab')), firstTokenDifference(toks('a\nb'), toks('a b')), firstTokenDifference(toks('a b'), toks('a\nb')),
+        firstTokenDifference(toks('// c\na b'), toks('a b')), firstTokenDifference(toks('a b c'), toks('a b')), firstTokenDifference(toks("a 'b'"), toks('a "b"'))],
+      [-1, 0, 1, 1, -1, 2, 1],
+      'DECISIONS 40 the check the build runs on its own work sees a merged token, a lost or added line break, a lost token and a changed one',
+    )
+  }
+
+  // CSS
+  /**
+   * The CSS that counts, read by a scanner of this test's own (one regular expression, not the build's loop):
+   * strings, unquoted url(…) and escapes whole, comments dropped, white space folded. A comment that touches text
+   * on both sides stays visible as a mark, because there it separates two tokens.
+   */
+  const CSS_PIECE = /"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\*[^]*?\*\/|(?<![-\w])url\(\s*(?:[^"'()\s\\]|\\[^])*\s*\)|\\[^]|[^]/gi
+  const cssCode = (text) =>
+    (text.match(CSS_PIECE) || []).map((p) => (p.startsWith('/*') ? '\u0000' : p)).join('')
+      .replace(/\u0000+/g, '\u0000').replace(/^\u0000|\u0000$/g, ' ').replace(/\s+\u0000\s*|\u0000\s+/g, ' ').replace(/\s+/g, ' ').trim()
+  const cssStrips = (name, src, want) => {
+    const got = stripCssComments(src)
+    return t.ok(got.text === want && got.errors.length === 0 && cssCode(got.text) === cssCode(src), name, JSON.stringify(got.text) + ' ' + JSON.stringify(got.errors))
+  }
+  cssStrips('DECISIONS 40 CSS: a line that held only a comment goes, a trailing comment goes with the spaces before it',
+    '/* top */\na { color: red; /* why */ }\n\n  /* a section\n     of two lines */\nb {\n  /* inside */\n  color: blue; /* trailing */\n}\n',
+    'a { color: red; }\n\nb {\n  color: blue;\n}\n')
+  cssStrips('DECISIONS 40 CSS: /* */ inside a string is text', 'a::before { content: "/* not */"; } /* gone */\nb::after { content: \'it\\\'s /* not */\' } /* gone */\n', 'a::before { content: "/* not */"; }\nb::after { content: \'it\\\'s /* not */\' }\n')
+  cssStrips('DECISIONS 40 CSS: /* */ inside url(…) is part of the address, quoted or not',
+    "a { background: url(data:x/*y*/z) /* gone */; mask: URL( b/*c*/d ); src: url( 'e/*f*/g' ) /* gone */ }\n",
+    "a { background: url(data:x/*y*/z) ; mask: URL( b/*c*/d ); src: url( 'e/*f*/g' ) }\n")
+  cssStrips('DECISIONS 40 CSS: a function whose name only ends in url is not url(…)', 'a { b: myurl(/* gone */ c) }\n', 'a { b: myurl( c) }\n')
+  cssStrips('DECISIONS 40 CSS: an escaped slash or star starts no comment', '.a\\/\\*b { c: d } /* gone */\n.e\\/* f { g: h } /* gone */\n', '.a\\/\\*b { c: d }\n.e\\/* f { g: h }\n')
+  cssStrips('DECISIONS 40 CSS: between two tokens with spaces around, the spaces are the separator',
+    'a { margin: 0 /* x */ auto; margin:0/* x */ auto; margin: 0 /* x */auto; margin: 0 /* x\n y */auto }\n',
+    'a { margin: 0 auto; margin:0 auto; margin: 0 auto; margin: 0 auto }\n')
+  cssStrips('DECISIONS 40 CSS: a comment that touches text on both sides becomes the empty comment, which neither joins two tokens (ab) nor adds a space that means something (.a .b)',
+    'a/**/b, .a/* x */.b, c/* x\n y */d { margin: 0/* x */auto }\n',
+    'a/**/b, .a/**/.b, c/**/d { margin: 0/**/auto }\n')
+  cssStrips('DECISIONS 40 CSS: CRLF line endings stay CRLF', '/* top */\r\na { color: red } /* gone */\r\n/* two\r\n   lines */\r\nb { }\r\n', 'a { color: red }\r\nb { }\r\n')
+  cssStrips('DECISIONS 40 CSS: non-ASCII and astral characters', '/* 😀 é */\n.é::before { content: "😀 /* not */" } /* 𝒳 */\n', '.é::before { content: "😀 /* not */" }\n')
+  for (const [what, src, at] of [
+    ['comment', 'a { color: red }\nb { /* never closed\nc { }\n', 21],
+    ['string', 'a { color: red }\nb { content: "never closed /* not a comment */\nc { } /* d */\n', 30],
+    ['url(', 'a { color: red }\nb { background: url(never/*closed*/ }\n', 33],
+  ]) {
+    const got = stripCssComments(src)
+    t.eq([got.text, got.errors], [src, [{ pos: at, msg: 'unterminated ' + what }]], 'DECISIONS 40 CSS: an unterminated ' + what + ' is an error with its place, and the text comes back whole')
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
   // The real build: B1, B2, F1, F7, layout
 
@@ -407,7 +853,17 @@ try {
     t.eq(page.window.result, want, 'the bundle computes what the modules compute in Node: templates, regex literals, classes, BigInt, hoisted and aliased imports')
     t.eq(page.window.asyncResult, wantAsync, 'export async function and async arrow exports work in the bundle')
     t.eq([want.value, want.early, want.SEEN, want.count, wantAsync], [1346269, 'number', [1346269], [0, 1, 2, 3], { later: 10, arrow: 12, twice: 8 }], 'the differential fixture computed real values')
-    t.ok(b.js.includes("import { no } from './no.js'") && b.js.includes('${6 / 2}') && b.js.includes('export function ghost() {}'), 'text inside template literals and comments is left alone')
+    const kept = bundleSources({ root, keepComments: true })
+    t.ok(kept.js.includes("import { no } from './no.js'") && kept.js.includes('${6 / 2}') && kept.js.includes('export function ghost() {}'), 'with keepComments, text inside template literals and comments is left alone')
+    t.ok(
+      b.js.includes("import { no } from './no.js'") && b.js.includes('${6 / 2}') && b.js.includes('1 // not a comment"') && b.js.includes('/* not a comment */') && b.js.includes('/* nor this */') &&
+        !b.js.includes('ghost') && !b.js.includes('alsoGhost') && !b.js.includes('// chain ') && !b.js.includes('Tricky syntax'),
+      'DECISIONS 40 by default the comments are gone, and what looks like one inside a string or a template literal is left alone',
+    )
+    const keptPage = runScript(kept.js)
+    await settle()
+    t.eq([keptPage.error, keptPage.window.result, keptPage.window.asyncResult], [null, want, wantAsync], 'DECISIONS 40 the bundle of 33 modules computes the same with its comments as without them')
+    t.ok(kept.js.length > b.js.length && firstTokenDifference(tokenize(kept.js).toks, tokenize(b.js).toks) === -1, 'DECISIONS 40 the two bundles hold the same tokens; only the comments differ')
   }
   {
     const root = tree({
@@ -548,8 +1004,6 @@ try {
   // -------------------------------------------------------------------------------------------------------------------
   // B3: safe embedding
 
-  const CLOSE = '</' + 'script'
-  const COMMENT = '<!' + '--'
   await buildRejects('B3 the build fails when a string in a module holds the closing script tag', { root: withBad("export const x = '" + CLOSE + ">'\n") }, /^src\/app\/bad\.js:1: B3/)
   await buildRejects('B3 the build fails on the closing script tag in upper case', { root: withBad("export const x = 1\nexport const y = '" + CLOSE.toUpperCase() + ">'\n") }, /^src\/app\/bad\.js:2: B3/)
   await buildRejects('B3 the build fails on the closing script tag in mixed case', { root: withBad("export const x = '</" + "ScRiPt >'\n") }, /^src\/app\/bad\.js:1: B3/)
@@ -702,6 +1156,167 @@ try {
   await buildRejects('B5 the variant needs tests/lib/next-migration.js', { root: tree({ 'src/core/migrate.js': 'export const migrations = {}\n' }), testNext: true }, /^tests\/lib\/next-migration\.js:1: the module does not exist/)
 
   // -------------------------------------------------------------------------------------------------------------------
+  // DECISIONS 40, part two: the build without comments and the build with them
+
+  const keep = await buildHtml({ keepComments: true })
+
+  {
+    await violates('DECISIONS 40 an unterminated comment fails the build with the file and the line', withBad('export const x = 1\n\n/* never closed\nexport const y = 2\n'), /^src\/app\/bad\.js:3: cannot be parsed: unterminated comment/)
+    await violates('DECISIONS 40 an unterminated template literal fails the build with the file and the line', withBad('export const x = 1\nexport const y = `never closed ${ x }\n'), /^src\/app\/bad\.js:2: cannot be parsed: unterminated template literal/)
+    // a syntax error is reported against the line of the source, although the comment-only lines above it are gone
+    const root = withBad('// a comment-only line\n/* two more\n   lines */\nexport const x = 1 // trailing\n\n// another\nconst = 5\n')
+    for (const keepComments of [false, true]) {
+      t.ok(
+        (buildProblems(root, { keepComments }) || []).some((p) => /^src\/app\/bad\.js:7: the bundled script does not parse/.test(p)),
+        'DECISIONS 40 a syntax error below removed comment lines still names the line of the SOURCE' + (keepComments ? ' (and with keepComments)' : ''),
+        JSON.stringify(buildProblems(root, { keepComments })),
+      )
+    }
+  }
+  {
+    // a / the tokenizer has to guess at, in a module that is built
+    const root = tree({
+      'src/app/main.js': [
+        '// gone: before the doubt', // 1
+        "let s = 'a//b' // gone too", // 2
+        String.raw`{ s += '!' } /\/\//.test(s) && (s += '?') // kept: is the / after } a division?`, // 3
+        '// kept as well', // 4
+        'window.s = s // kept', // 5
+        '',
+      ].join('\n'),
+    }, { core: true })
+    const lean = bundleSources({ root })
+    const kept = bundleSources({ root, keepComments: true })
+    t.ok(lean.unsure.length === 1 && /^src\/app\/main\.js:3: the comments are kept from this line to the end of the module/.test(lean.unsure[0]), 'DECISIONS 40 the build says from which line a module kept its comments', JSON.stringify(lean.unsure))
+    t.ok(!lean.js.includes('gone') && lean.js.includes('// kept: is the /') && lean.js.includes('\n// kept as well\n') && lean.js.includes('window.s = s // kept'), 'DECISIONS 40 that module is bundled with its later comments in place')
+    t.eq([runScript(lean.js).window.s, runScript(kept.js).window.s, kept.unsure], ['a//b!?', 'a//b!?', []], 'DECISIONS 40 and it runs to the same result either way')
+    const res = run(['--check', '--root', root])
+    t.ok(res.status === 0 && oneLine(res.stdout) && /^note: src\/app\/main\.js:3: the comments are kept/.test(res.stderr) && oneLine(res.stderr), 'CLI such a module is a note on stderr, not a failure', JSON.stringify(res))
+  }
+  {
+    await violates('DECISIONS 40 CSS: an unterminated comment, which would swallow every rule after it, fails the build with the file and the line', withCss('a { color: red }\n\n/* never closed\nb { }\n'), /^src\/css\/a\.css:3: cannot be read: unterminated comment/)
+    await violates('DECISIONS 40 CSS: an unterminated string fails the build with the file and the line', withCss('a { color: red }\nb::before { content: "never closed }\n'), /^src\/css\/a\.css:2: cannot be read: unterminated string/)
+    {
+      // the data block id straight behind a comment: not the marker as written (the marker starts with a space), the
+      // marker itself once the comment is gone
+      const root = withCss('a { color: red }\n\nx /* c */id="planfile-data" { }\n')
+      await violates('B3 (F2) CSS that spells a forbidden text once its comments are gone fails the build, with the line', root, /^src\/css\/a\.css:3: B3 \(F2, F5\): the text " id=\\"planfile-data\\""/)
+      t.ok((buildProblems(root, { keepComments: true }) || []).some((p) => /^src\/css\/a\.css:3: B3 \(F2, F5\)/.test(p)), 'B3 (F2) and with keepComments too: a tree builds both ways or neither')
+    }
+  }
+  {
+    // -----------------------------------------------------------------------------------------------------------------
+    // The real build, both ways
+    const keepParts = extractParts(keep.html)
+    const commentsOf = (js) => tokenize(js).comments.map((c) => js.slice(c.s, c.e))
+    t.eq(commentsOf(real.js), real.modules.map((rel) => '// ' + rel), 'DECISIONS 40 the only comments in the built script are the lines the bundler writes: one // <path> per module, in order')
+    t.ok(
+      real.modules.every((rel) => real.js.includes('\n// ' + rel + '\nconst ' + moduleVar(rel) + ' = (() => {\n')),
+      'DECISIONS 40 each module in the built script still starts with its // <path> line, straight above its wrapper: a line of the file can be traced to a module',
+    )
+    t.eq(commentsOf(next.js).filter((c) => !/^\/\/ (src|tests)\/[\w./-]+\.js$/.test(c)), ['// --test-next (rule B5): the test migration from the real schema'], 'DECISIONS 40 the --test-next variant is built without comments too; the line that marks the test migration is the bundler\'s own')
+    t.ok(!real.css.includes('/*') && !real.css.includes('*/'), 'DECISIONS 40 the built CSS holds no comment')
+    t.ok(codeOf(keep.js) === codeOf(real.js) && firstTokenDifference(tokenize(keep.js).toks, tokenize(real.js).toks) === -1, 'DECISIONS 40 the script built with keepComments holds exactly the tokens of the default build, with the same line breaks between them')
+    t.ok(cssCode(keep.css) === cssCode(real.css), 'DECISIONS 40 the CSS built with keepComments is the default CSS plus comments and white space')
+    t.ok(bytesOf(real.js) < 0.9 * bytesOf(keep.js) && bytesOf(real.css) < bytesOf(keep.css) && bytesOf(real.html) < bytesOf(keep.html), 'DECISIONS 40 the default build is the smaller one: the comments were more than a tenth of the script')
+    t.eq([real.unsure, keep.unsure], [[], []], 'DECISIONS 40 no module of the real sources had to keep its comments: the tokenizer was certain about every / in them')
+    t.eq([keepParts.build, keep.build === real.build], [APP_VERSION + '+' + sha12(keepParts.css + keepParts.js), false], 'B2 the build with keepComments has its own build id, by the same rule')
+    t.ok(renderFile({ ...keepParts, dataText: extractDataText(keep.html) }) === keep.html && keep.css === keepParts.css && keep.js === keepParts.js, 'F7 the build with keepComments round-trips through renderFile too')
+    t.ok((await buildHtml({ keepComments: true })).html === keep.html, 'B1 the build with keepComments is deterministic')
+    {
+      const res = await checkBuild({ keepComments: true })
+      t.eq([res.ok, res.problems, res.bytes, res.build], [true, [], bytesOf(keep.html), keep.build], 'B4 the check passes on the build with keepComments and reports its size and build id')
+    }
+    {
+      const base = readFileSync(join(REPO, 'src', 'css', 'base.css'), 'utf8')
+      const main = "import { APP_VERSION } from '../core/version.js'\nwindow.planfile = { version: APP_VERSION }\n"
+      const a = tree({ 'src/app/main.js': main }, { core: true })
+      const b = tree({ 'src/app/main.js': '// a new comment\n' + main.replace('\n', ' // and another\n') + '/* and a third */\n', 'src/css/base.css': '/* a new comment */\n' + base + '/* and another */\n' }, { core: true })
+      const [la, lb, ka, kb] = [await buildHtml({ root: a }), await buildHtml({ root: b }), await buildHtml({ root: a, keepComments: true }), await buildHtml({ root: b, keepComments: true })]
+      t.ok(la.html === lb.html && la.build === lb.build, 'B2 a change in comments alone changes neither the built file nor its build id')
+      t.ok(ka.build !== kb.build && ka.js !== kb.js && ka.css !== kb.css && ka.build !== la.build, 'B2 with keepComments the comments are part of the output, and so of the build id')
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Every source module, one by one. The tokens are compared by the build's own tokenizer; V8 is the judge of the
+    // tokenizer itself, which it cannot hand its tokens to but can be asked whether a text parses:
+    //  - "slash": every / read as a division becomes *, every regular expression becomes /[)]/. Read correctly, the
+    //    text parses as before. The first / read wrongly makes it fail: a * where an expression must start, or the
+    //    division `/ [ )`.
+    //  - "comment": a quote and then `\ ` (never valid in code) is put at the start of every comment, once per kind
+    //    of quote. Inside a real comment that is nothing; had the comment been the inside of a string or a template
+    //    literal, the quote would end it and the backslash would be code.
+    const listJs = (dir) =>
+      readdirSync(join(REPO, ...dir.split('/')), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? listJs(dir + '/' + e.name) : e.name.endsWith('.js') ? [dir + '/' + e.name] : []))
+    const files = [...listJs('src'), 'tests/lib/next-migration.js'].sort()
+    /** Why V8 refuses a module's text (imports and the word `export` cut out, `edits` applied), or null when it parses. */
+    const refused = (rel, text, edits = []) => {
+      const mod = analyzeModule(rel, text)
+      const cuts = [...mod.imports.map((m) => ({ s: m.s, e: m.e, text: ';' })), ...mod.exports.map((x) => ({ s: x.s, e: x.e, text: '' }))]
+      const all = [...cuts, ...edits.filter((d) => !cuts.some((c) => d.s >= c.s && d.s < c.e))].sort((x, y) => x.s - y.s)
+      let out = ''
+      let pos = 0
+      for (const edit of all) {
+        out += text.slice(pos, edit.s) + edit.text
+        pos = edit.e
+      }
+      try {
+        new vm.Script('(function () {"use strict";\n' + out + text.slice(pos) + '\n})', { filename: rel })
+        return null
+      } catch (err) {
+        return String(err && err.message)
+      }
+    }
+    const slashProbe = (lex) =>
+      lex.toks.flatMap((k) => (k.t === 're' ? [{ s: k.s, e: k.e, text: '/[)]/' }] : k.t === 'p' && (k.v === '/' || k.v === '/=') ? [{ s: k.s, e: k.s + 1, text: '*' }] : []))
+    const commentProbe = (lex, quote) => lex.comments.map((c) => ({ s: c.s + 2, e: c.s + 2, text: quote + '\\ ' }))
+    {
+      // the probes can fail: each is given one wrong reading
+      const division = 'export const f = (a, b, c) => a / b / c // d\n'
+      const regex = 'export const f = (s) => /a/.test(s) // d\n'
+      const string = 'export const f = () => "a // b"\n'
+      t.eq(
+        [refused('x.js', division), refused('x.js', regex), refused('x.js', string), refused('x.js', division, slashProbe(tokenize(division))), refused('x.js', regex, slashProbe(tokenize(regex))), refused('x.js', division, commentProbe(tokenize(division), '"'))],
+        [null, null, null, null, null, null],
+        'the probes leave a text that was read correctly parsing',
+      )
+      t.ok(
+        refused('x.js', division, [{ s: division.indexOf('/ b /'), e: division.indexOf('/ b /') + 5, text: '/[)]/' }]) !== null &&
+          refused('x.js', regex, [{ s: regex.indexOf('/a/'), e: regex.indexOf('/a/') + 1, text: '*' }]) !== null &&
+          refused('x.js', string, [{ s: string.indexOf('//') + 2, e: string.indexOf('//') + 2, text: '"\\ ' }]) !== null,
+        'the probes stop a wrong reading from parsing: a division taken for a regular expression, a regular expression taken for a division, the inside of a string taken for a comment',
+      )
+    }
+    const failed = { parse: [], tokens: [], left: [], unsure: [], slash: [], comment: [], lines: [] }
+    let removed = 0
+    let comments = 0
+    for (const rel of files) {
+      const text = readFileSync(join(REPO, ...rel.split('/')), 'utf8').replace(/\r\n?/g, '\n')
+      const lex = tokenize(text)
+      const lean = stripJsComments(text)
+      const leanLex = tokenize(lean.text)
+      removed += bytesOf(text) - bytesOf(lean.text)
+      comments += lex.comments.length
+      const why = refused(rel, text) || refused(rel, lean.text)
+      if (why) failed.parse.push(rel + ': ' + why)
+      if (codeOf(text) !== codeOf(lean.text) || firstTokenDifference(lex.toks, leanLex.toks) !== -1) failed.tokens.push(rel)
+      if (leanLex.comments.length || lean.errors.length) failed.left.push(rel)
+      if (lex.unsure.length || lean.unsure !== -1) failed.unsure.push(rel + ':' + text.slice(0, lex.unsure[0]).split('\n').length)
+      if (refused(rel, text, slashProbe(lex))) failed.slash.push(rel + ': ' + refused(rel, text, slashProbe(lex)))
+      for (const quote of ['"', "'", '`']) if (refused(rel, text, commentProbe(lex, quote))) failed.comment.push(rel + ' with ' + quote)
+      if (!linesExact(text, lean)) failed.lines.push(rel)
+    }
+    t.ok(files.length >= 50 && comments > 1000 && removed > 100000, 'DECISIONS 40 the checks below ran over every .js file under src and the test migration: ' + files.length + ' modules')
+    t.eq(failed.parse, [], 'DECISIONS 40 every source module parses in V8 with its comments and without them')
+    t.eq(failed.tokens, [], 'DECISIONS 40 every source module holds the same tokens, with the same line breaks between them, with its comments and without them')
+    t.eq(failed.left, [], 'DECISIONS 40 no comment is left in any source module')
+    t.eq(failed.unsure, [], 'DECISIONS 40 no source module holds a / the tokenizer had to guess at (if one appears here: put the regular expression, or what stands before the /, in parentheses)')
+    t.eq(failed.slash, [], 'DECISIONS 40 V8 agrees with the tokenizer about every / of every source module: division or regular expression')
+    t.eq(failed.comment, [], 'DECISIONS 40 V8 agrees that every comment of every source module is a comment, not the inside of a string or a template literal')
+    t.eq(failed.lines, [], 'DECISIONS 40 the line map of every source module is exact: each token sits on the line that maps back to its source line')
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
   // B6: --into replaces the app in a workspace file and keeps its data (spec 12.3), and the command line
 
   {
@@ -813,6 +1428,25 @@ try {
     t.ok(readFileSync(file).equals(Buffer.from(real.html, 'utf8')), 'CLI --out writes exactly the bytes buildHtml returns, whatever the working directory (B1)')
     t.ok(oneLine(res.stdout) && res.stdout.includes('app.html') && res.stdout.includes(bytesOf(real.html) + ' bytes') && res.stdout.includes(real.build), 'CLI success prints one line: output path, bytes, build id', JSON.stringify(res.stdout))
     t.eq(readdirSync(dir), ['app.html'], 'CLI the output folder is created and no temp file is left behind')
+  }
+  {
+    // --keep-comments goes with every form of the command
+    const dir = join(TMP, 'keep')
+    const file = join(dir, 'app.html')
+    const res = run(['--keep-comments', '--out', file])
+    t.ok(res.status === 0 && res.stderr === '' && readFileSync(file, 'utf8') === keep.html && oneLine(res.stdout) && res.stdout.includes(bytesOf(keep.html) + ' bytes') && res.stdout.includes(keep.build), 'CLI --keep-comments writes the build that holds the comments of the sources', JSON.stringify([res.status, res.stdout, res.stderr]))
+    const check = run(['--check', '--keep-comments'])
+    t.ok(check.status === 0 && oneLine(check.stdout) && check.stdout.includes(String(bytesOf(keep.html))) && check.stdout.includes(keep.build), 'CLI --check --keep-comments checks that build and prints its size and build id', JSON.stringify(check.stdout))
+    const target = join(dir, 'w.html')
+    writeFileSync(target, real.html)
+    const into = run(['--keep-comments', '--into', target])
+    t.ok(into.status === 0 && into.stdout.includes(real.build + ' → ' + keep.build) && readFileSync(target, 'utf8') === keep.html, 'CLI --keep-comments --into puts that build into a workspace file', JSON.stringify(into))
+    const back = run(['--into', target])
+    t.ok(back.status === 0 && back.stdout.includes(keep.build + ' → ' + real.build) && readFileSync(target, 'utf8') === real.html, 'CLI --into puts the default build back: neither is older than the other', JSON.stringify(back))
+    const nextFile = join(dir, 'next.html')
+    const variant = run(['--keep-comments', '--test-next', '--out', nextFile])
+    const variantParts = variant.status === 0 ? extractParts(readFileSync(nextFile, 'utf8')) : { js: '', build: '' }
+    t.ok(variantParts.build.startsWith('99.0.0+') && variantParts.build !== next.build && variantParts.js.length > next.js.length && codeOf(variantParts.js) === codeOf(next.js), 'CLI --keep-comments --test-next builds the variant with its comments: the same tokens as the variant without them', variant.stderr)
   }
   {
     const root = tree({}, { core: true })

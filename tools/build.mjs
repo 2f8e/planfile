@@ -1,4 +1,4 @@
-// Planfile build tool (spec 5.2, rules B1 to B6): a dependency-free ES-module bundler that emits one HTML file.
+// Planfile build tool (spec 5.2, rules B1 to B7): a dependency-free ES-module bundler that emits one HTML file.
 //
 //   node tools/build.mjs                    write dist/planfile.html
 //   node tools/build.mjs --out <file>       write somewhere else
@@ -7,6 +7,10 @@
 //   node tools/build.mjs --into <file>      B6: replace the app in a workspace file and keep its data (spec 12.3);
 //                                           with --test-next the variant goes in; --force installs an older build
 //   node tools/build.mjs --root <dir>       build another source tree (used by the unit tests)
+//   node tools/build.mjs --keep-comments    leave the comments of the sources in the output (goes with every form above)
+//
+// The built file holds the code without its comments (rule B7, DECISIONS 40): see "Leaving the comments out" below
+// for what is removed, what is kept, and how a line of the built file is traced back to its source.
 //
 // Importing this file has no side effects; the command line runs only when it is the process entry point.
 
@@ -29,7 +33,7 @@ const ENV_FILE = 'src/core/env.js'
 const CSS_DIR = 'src/css'
 const CSS_ORDER = 'src/css/order.txt'
 const TITLE = 'Planfile'
-const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--into <file> [--force]] [--root <dir>]'
+const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--into <file> [--force]] [--root <dir>] [--keep-comments]'
 
 /** Every failure the build reports on purpose. `problems` is the list of one-line messages. */
 export class BuildError extends Error {
@@ -121,6 +125,17 @@ function lineOf(starts, pos) {
 // s/e are offsets, nl is true when a line break precedes the token, d is the bracket depth (an opening bracket and
 // its closing bracket carry the depth outside them). Brackets carry `close` / `open` (token indexes) and braces a
 // `kind`: 'expr' for an object literal, 'block' for everything else.
+//
+// Beside the tokens it returns `comments`, one { s, e, nl } per comment in source order (nl: it holds a line break),
+// and `unsure`, the offsets of the `/` it could only guess at. Whether a `/` divides or starts a regular expression
+// follows from the token before it, and after these the tokenizer does not know enough to be certain:
+//   - `}`: a block ends a statement (a regular expression may follow), an object literal or a function expression
+//     is an operand (a division follows), and telling them apart takes a parser;
+//   - `++` and `--` that are not plainly postfix; the words `of`, `extends`, `break`, `continue` and `debugger`.
+// Everything else is decided by the grammar. A wrong guess would throw off everything after it in the module (the
+// inside of a string could then be taken for a comment), so nothing that depends on certainty may rely on the text
+// from the first such offset on: see stripJsComments. A hashbang line is skipped and is neither a token nor a comment.
+// `<!--` and `-->` are punctuators here, as they are in a module; rule B3 keeps the first out of the sources.
 
 const ID_RE = /[$_\p{ID_Start}][$_\u200c\u200d\p{ID_Continue}]*/uy
 const NUM_RE = /0[xXoObB][0-9a-fA-F_]+n?|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?/y
@@ -136,15 +151,34 @@ const OBJECT_AFTER = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new
 const BLOCK_AFTER = new Set([')', ']', '}', '{', ';', '=>'])
 /** `kw (…)` is a statement head, not a call: what follows the `)` is a statement. */
 const PAREN_STATEMENTS = new Set(['if', 'while', 'for', 'with'])
-const WHITESPACE = new Set([' ', '\t', '\r', '\v', '\f', '\u00a0', '\ufeff'])
+/**
+ * Words after which a `/` is a guess: `of` is a keyword only in a for head, `extends` takes an expression but is
+ * read as a name here, and the others end their statement, so that what follows on the next line starts a new one.
+ */
+const UNSURE_AFTER = new Set(['of', 'extends', 'break', 'continue', 'debugger'])
+/** White space that is not a line break: tab, VT, FF, the byte order mark and every space separator of Unicode. */
+const WHITESPACE = new Set([' ', '\t', '\v', '\f', '\u00a0', '\ufeff', '\u1680', '\u202f', '\u205f', '\u3000'])
+for (let c = 0x2000; c <= 0x200a; c++) WHITESPACE.add(String.fromCharCode(c))
+const isLineBreak = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029'
+const LINE_BREAK = /[\n\r\u2028\u2029]/
+const NEXT_LINE_BREAK = /[\n\r\u2028\u2029]/g
 
 export function tokenize(src) {
   const toks = []
   const errors = []
+  const comments = []
+  const unsure = []
   const stack = []
   const n = src.length
   let i = 0
   let nl = false
+  let sure = true // set by regexAllowed: false when its answer is a guess
+  /** Offset of the first line break at or after `from`, or the end of the text. */
+  const lineEnd = (from) => {
+    NEXT_LINE_BREAK.lastIndex = from
+    const m = NEXT_LINE_BREAK.exec(src)
+    return m ? m.index : n
+  }
 
   const add = (t, s, e, extra) => {
     const tok = { t, v: src.slice(s, e), s, e, nl, d: stack.length }
@@ -157,20 +191,38 @@ export function tokenize(src) {
     const p = toks[k - 1]
     return !!p && p.t === 'p' && (p.v === '.' || p.v === '?.')
   }
+  /** Does a `/` here start a regular expression? Sets `sure` to false when the answer is only the likelier one. */
   const regexAllowed = () => {
     const k = toks.length - 1
     const p = toks[k]
+    sure = true
     if (!p) return true
     if (p.t === 'tpl') return !p.end
-    if (p.t === 'id') return REGEX_AFTER.has(p.v) && !dotBefore(k)
+    if (p.t === 'id') {
+      if (dotBefore(k)) return false // a property name, whatever the word
+      if (UNSURE_AFTER.has(p.v)) sure = false
+      return REGEX_AFTER.has(p.v)
+    }
     if (p.t !== 'p') return false
     if (p.v === ')') {
       if (p.open === undefined) return false
       const before = toks[p.open - 1]
-      return !!before && before.t === 'id' && PAREN_STATEMENTS.has(before.v) && !dotBefore(p.open - 1)
+      if (!before || before.t !== 'id' || dotBefore(p.open - 1)) return false
+      // `if (…)`, `for (…)` and `for await (…)` are statement heads: a statement follows, not an operator
+      return PAREN_STATEMENTS.has(before.v) || (before.v === 'await' && isId(toks[p.open - 2], 'for') && !dotBefore(p.open - 2))
     }
-    if (p.v === '}') return p.kind !== 'expr'
-    return p.v !== ']' && p.v !== '++' && p.v !== '--'
+    if (p.v === '}') {
+      sure = false
+      return p.kind !== 'expr'
+    }
+    if (p.v === '++' || p.v === '--') {
+      // postfix for certain only right behind a name or a `]` on the same line; `++/x/.lastIndex` is JavaScript too
+      const q = toks[k - 1]
+      const operand = !!q && (q.t === 'priv' || isP(q, ']') || (q.t === 'id' && (dotBefore(k - 1) || !REGEX_AFTER.has(q.v))))
+      if (p.nl || !operand) sure = false
+      return false
+    }
+    return p.v !== ']'
   }
   const braceKind = () => {
     const k = toks.length - 1
@@ -186,9 +238,10 @@ export function tokenize(src) {
     let j = from + 1
     let inClass = false
     for (;;) {
-      if (j >= n || src[j] === '\n') return -1
+      if (j >= n || isLineBreak(src[j])) return -1
       const ch = src[j]
       if (ch === '\\') {
+        if (j + 1 < n && isLineBreak(src[j + 1])) return -1
         j += 2
         continue
       }
@@ -228,13 +281,10 @@ export function tokenize(src) {
     i = n
   }
 
-  if (src.startsWith('#!')) {
-    const j = src.indexOf('\n')
-    i = j < 0 ? n : j
-  }
+  if (src.startsWith('#!')) i = lineEnd(0)
   while (i < n) {
     const c = src[i]
-    if (c === '\n' || c === '\u2028' || c === '\u2029') {
+    if (isLineBreak(c)) {
       nl = true
       i++
       continue
@@ -246,8 +296,9 @@ export function tokenize(src) {
     if (c === '/') {
       const c2 = src[i + 1]
       if (c2 === '/') {
-        const j = src.indexOf('\n', i)
-        i = j < 0 ? n : j
+        const j = lineEnd(i)
+        comments.push({ s: i, e: j, nl: false })
+        i = j
         continue
       }
       if (c2 === '*') {
@@ -256,12 +307,16 @@ export function tokenize(src) {
           errors.push({ pos: i, msg: 'unterminated comment' })
           i = n
         } else {
-          if (src.slice(i, j).includes('\n')) nl = true
+          const broken = LINE_BREAK.test(src.slice(i, j))
+          if (broken) nl = true
+          comments.push({ s: i, e: j + 2, nl: broken })
           i = j + 2
         }
         continue
       }
-      if (regexAllowed()) {
+      const regex = regexAllowed()
+      if (!sure) unsure.push(i)
+      if (regex) {
         const e = regexEnd(i)
         if (e > 0) {
           add('re', i, e)
@@ -274,12 +329,13 @@ export function tokenize(src) {
     if (c === '"' || c === "'") {
       let j = i + 1
       for (;;) {
-        if (j >= n || src[j] === '\n') {
+        // U+2028 and U+2029 may stand in a string; \n and \r may not
+        if (j >= n || src[j] === '\n' || src[j] === '\r') {
           errors.push({ pos: i, msg: 'unterminated string' })
           break
         }
         if (src[j] === '\\') {
-          j += 2
+          j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
           continue
         }
         if (src[j] === c) {
@@ -369,7 +425,7 @@ export function tokenize(src) {
     const top = stack[stack.length - 1]
     errors.push({ pos: toks[top.k].s, msg: 'unclosed ' + top.ch })
   }
-  return { toks, errors }
+  return { toks, errors, comments, unsure }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -405,10 +461,11 @@ function endsStatement(prev, tok) {
 /**
  * Tokenize one module and check it. Returns
  * { rel, src, imports: [{ s, e, line, spec, names: [{ imported, local }] }], exports: [{ name, kind, s, e, line }],
- *   exportNames: Set, exportsOk, problems: [{ file, line, msg }] }.
+ *   exportNames: Set, exportsOk, problems: [{ file, line, msg }], lex } where `lex` is what tokenize returned.
  */
 export function analyzeModule(rel, src) {
-  const { toks, errors } = tokenize(src)
+  const lex = tokenize(src)
+  const { toks, errors } = lex
   const starts = lineStarts(src)
   const problems = []
   const fail = (pos, msg) => problems.push({ file: rel, line: lineOf(starts, pos), msg })
@@ -662,7 +719,184 @@ export function analyzeModule(rel, src) {
     fail(m.index, 'B3: the text ' + JSON.stringify(m[0]) + ' must not appear in a module, not even in a comment or a string (write it in two pieces)')
   }
 
-  return { rel, src, imports, exports, exportNames, exportsOk, problems }
+  return { rel, src, imports, exports, exportNames, exportsOk, problems, lex }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Leaving the comments out (rule B7, DECISIONS 40). The sources are commented heavily on purpose; the built file does
+// not need the comments, and they are about a fifth of the script. Nothing else changes: no name is shortened, no
+// line is re-indented, every line of code stays as written, in the same order.
+//
+// What happens to a comment depends on what shares its line (comments with only spaces between them count as one):
+//   - nothing else on its line(s): the line(s) go, line break included;
+//   - code before it only: the comment goes, with the spaces before it;
+//   - code after it only: the comment goes, with the spaces after it; the indentation stays;
+//   - code on both sides: the spaces already there stay as the separator, or one space is put in (`a/**/b` must not
+//     become `ab`, nor `1/**/.toFixed()` become `1.toFixed()`); a comment that holds a line break leaves a line break,
+//     because a line break is what automatic semicolon insertion looks at (`return`, such a comment, `x`: nothing
+//     is returned).
+// So wherever a comment stood between two pieces of code there is still white space or a line break, and two lines
+// of code are never joined. Any text without white space in it that the output holds, the source held too: leaving
+// a comment out cannot form the closing script tag or the HTML comment opener of rule B3.
+//
+// Tracing a line of the built file back: the nearest line above it that reads `// <path>.js` names the module (those
+// lines are written by the bundler, after the comments are gone). The lines under it are the module's own lines, in
+// order and unchanged, less the comment-only lines, so the text of the line is found in that file as it stands. The
+// build itself keeps the exact source line of every output line (`lines` below) for its own error messages.
+
+/**
+ * Apply the removals. `comments` are { s, e, nl } in order. `between(a, s, e, b, nl)` gives the edit for a comment
+ * with code on both sides of it on its line: the comment is src[s, e) and the spaces around it reach from a to b.
+ * Returns { text, lines }: `lines[i]` is the 1-based source line that line i (0-based) of the text came from.
+ * The spaces next to a comment are never part of a string or a template: a comment starts and ends in code, and
+ * nothing but a delimiter, which is not a space, switches between code and text.
+ */
+function cutComments(src, comments, between) {
+  const n = src.length
+  const cuts = []
+  for (let g = 0; g < comments.length; ) {
+    const s = comments[g].s
+    let e = comments[g].e
+    let nl = comments[g].nl
+    // the comments that follow on the same line with nothing but spaces in between go with it
+    for (g++; g < comments.length; g++) {
+      let x = e
+      while (x < n && WHITESPACE.has(src[x])) x++
+      if (x !== comments[g].s) break
+      e = comments[g].e
+      nl = nl || comments[g].nl
+    }
+    let a = s
+    while (a > 0 && WHITESPACE.has(src[a - 1])) a--
+    let b = e
+    while (b < n && WHITESPACE.has(src[b])) b++
+    const first = a === 0 || isLineBreak(src[a - 1]) // nothing before it on its line
+    const last = b === n || isLineBreak(src[b]) // nothing after it on its line
+    if (first && last) cuts.push({ s: a, e: b === n ? n : b + (src[b] === '\r' && src[b + 1] === '\n' ? 2 : 1), text: '' })
+    else if (first && nl) cuts.push({ s: a, e: b, text: src.slice(a, s) }) // the code after it keeps the indentation, on its own source line
+    else if (first) cuts.push({ s, e: b, text: '' })
+    else if (last) cuts.push({ s: a, e: b, text: '' })
+    else cuts.push(between(a, s, e, b, nl))
+  }
+
+  const starts = lineStarts(src)
+  const lines = []
+  let text = ''
+  let fresh = true // the output is at the start of a line that has no source line yet
+  const copy = (from, to) => {
+    if (from >= to) return
+    let line = lineOf(starts, from)
+    if (fresh) lines.push(line)
+    for (let x = src.indexOf('\n', from); x >= 0 && x < to - 1; x = src.indexOf('\n', x + 1)) lines.push(++line)
+    fresh = src[to - 1] === '\n'
+    text += src.slice(from, to)
+  }
+  let pos = 0
+  for (const cut of cuts) {
+    copy(pos, cut.s)
+    if (cut.text) {
+      // inserted text belongs to the line of the code that follows it
+      if (fresh) lines.push(lineOf(starts, cut.e))
+      text += cut.text
+      fresh = cut.text.endsWith('\n')
+    }
+    pos = cut.e
+  }
+  copy(pos, n)
+  if (fresh) lines.push(lineOf(starts, n))
+  return { text, lines }
+}
+
+/**
+ * JavaScript without its comments. Returns { text, lines, errors, unsure }: `lines` as cutComments gives it; `errors`
+ * are the tokenizer's ({ pos, msg }), and with any of them the text comes back unchanged; `unsure` is -1, or the
+ * offset of the first `/` the tokenizer could only guess at: the comments from there on are kept, because being
+ * wrong about that `/` would mean taking the inside of a string or of a regular expression for a comment.
+ * `lex` is the result of tokenize(src) when the caller has it already.
+ */
+export function stripJsComments(src, lex = tokenize(src)) {
+  const { errors, comments, unsure } = lex
+  const limit = unsure.length ? unsure[0] : -1
+  if (errors.length) return { text: src, lines: lineStarts(src).map((_, k) => k + 1), errors, unsure: limit }
+  const known = limit < 0 ? comments : comments.filter((c) => c.e <= limit)
+  const cut = cutComments(src, known, (a, s, e, b, nl) => {
+    if (nl) return { s: a, e: b, text: '\n' }
+    if (a < s) return { s, e: b, text: '' }
+    return { s, e, text: e < b ? '' : ' ' }
+  })
+  return { text: cut.text, lines: cut.lines, errors, unsure: limit }
+}
+
+/** Index of the first token at which two token lists differ in kind, text or the line break before it; -1 when none. */
+export function firstTokenDifference(before, after) {
+  const count = Math.max(before.length, after.length)
+  for (let k = 0; k < count; k++) {
+    const x = before[k]
+    const y = after[k]
+    // the line break before the very first token says nothing: there is no statement before it to end
+    if (!x || !y || x.t !== y.t || x.v !== y.v || (k > 0 && x.nl !== y.nl)) return k
+  }
+  return -1
+}
+
+/** Can `c` be part of a CSS identifier? (`myurl(` is not `url(`.) */
+const isCssNameChar = (c) => c !== undefined && (/[-\w]/.test(c) || c > '\u007f')
+
+// CSS without its comments. A comment runs from `/*` to the next `*/`, except inside a string, inside an unquoted
+// `url(…)` and behind a backslash, where the same characters are just text. Lines are treated as in JavaScript, with
+// one difference: a comment that touches text on both sides (`a/**/b`) shrinks to the empty comment instead of
+// becoming a space, because in CSS a space can mean something (`.a/**/.b` is one element, `.a .b` is two) and the
+// empty comment is the one separator that changes nothing.
+// Returns { text, lines, errors: [{ pos, msg }] }, `lines` as cutComments gives it. An unterminated comment, string
+// or url( is an error (the comment would swallow the rest of its file and every file after it), and the text then
+// comes back unchanged.
+export function stripCssComments(src) {
+  const n = src.length
+  const comments = []
+  const errors = []
+  let i = 0
+  while (i < n) {
+    const c = src[i]
+    if (c === '\\') {
+      i += 2
+    } else if (c === '"' || c === "'") {
+      let j = i + 1
+      for (;;) {
+        if (j >= n || src[j] === '\n' || src[j] === '\r' || src[j] === '\f') {
+          errors.push({ pos: i, msg: 'unterminated string' })
+          break
+        }
+        if (src[j] === '\\') j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
+        else if (src[j++] === c) break
+      }
+      i = Math.min(j, n)
+    } else if (c === '/' && src[i + 1] === '*') {
+      const j = src.indexOf('*/', i + 2)
+      if (j < 0) {
+        errors.push({ pos: i, msg: 'unterminated comment' })
+        break
+      }
+      comments.push({ s: i, e: j + 2, nl: LINE_BREAK.test(src.slice(i, j)) })
+      i = j + 2
+    } else if ((c === 'u' || c === 'U') && /^url\($/i.test(src.slice(i, i + 4)) && !isCssNameChar(src[i - 1])) {
+      let j = i + 4
+      while (j < n && /\s/.test(src[j])) j++
+      if (src[j] !== '"' && src[j] !== "'") {
+        // unquoted: everything up to the closing parenthesis is the address, `/*` included
+        while (j < n && src[j] !== ')') j += src[j] === '\\' ? 2 : 1
+        if (j >= n) errors.push({ pos: i, msg: 'unterminated url(' })
+      }
+      i = Math.min(j, n)
+    } else {
+      i++
+    }
+  }
+  if (errors.length) return { text: src, lines: lineStarts(src).map((_, k) => k + 1), errors }
+  const cut = cutComments(src, comments, (a, s, e, b) => {
+    if (a < s) return { s, e: b, text: '' }
+    return { s, e, text: e < b ? '' : '/**/' }
+  })
+  return { text: cut.text, lines: cut.lines, errors }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -794,8 +1028,12 @@ const cssProblem = (found) =>
     ? 'B3: the text ' + JSON.stringify(found) + ' must not appear in the CSS'
     : 'B3 (F2, F5): the text ' + JSON.stringify(found) + ' must not appear in the CSS, which sits before the data block'
 
-/** The CSS files named in src/css/order.txt, concatenated in that order. */
-function readCss(root) {
+/**
+ * The CSS files named in src/css/order.txt, concatenated in that order, without their comments unless
+ * `keepComments`. The forbidden text is looked for in each file as written and as it stands without its comments
+ * (a marker with a comment in its middle is as bad as the marker), so that a tree builds both ways or neither.
+ */
+function readCss(root, keepComments = false) {
   const problems = []
   const parts = []
   const order = readSource(root, CSS_ORDER)
@@ -816,7 +1054,12 @@ function readCss(root) {
     if (text === null) return problems.push({ ...here, msg: rel + ' does not exist' })
     const starts = lineStarts(text)
     for (const m of text.matchAll(CSS_FORBIDDEN)) problems.push({ file: rel, line: lineOf(starts, m.index), msg: cssProblem(m[0]) })
-    parts.push(text === '' || text.endsWith('\n') ? text : text + '\n')
+    const lean = stripCssComments(text)
+    for (const e of lean.errors) problems.push({ file: rel, line: lineOf(starts, e.pos), msg: 'cannot be read: ' + e.msg })
+    const leanStarts = lineStarts(lean.text)
+    for (const m of lean.text.matchAll(CSS_FORBIDDEN)) problems.push({ file: rel, line: lean.lines[lineOf(leanStarts, m.index) - 1], msg: cssProblem(m[0]) })
+    const kept = keepComments ? text : lean.text
+    parts.push(kept === '' || kept.endsWith('\n') ? kept : kept + '\n')
   })
   return { css: '\n' + parts.join(''), problems }
 }
@@ -851,11 +1094,42 @@ function transformModule(mod) {
 }
 
 /**
- * Steps 1 to 3 of spec 5.2, without the HTML: check the sources, order and wrap the modules, concatenate the CSS.
- * Returns { css, js, version, schema, realSchema, modules } and throws BuildError on any rule violation.
- * With `testNext` (rule B5) `version` and `schema` are the variant's and `realSchema` is the one in the sources.
+ * A checked module without its comments: { mod, lines, unsure }. `mod` is the analysis of the lean text, with the
+ * import targets of the original; `lines` maps its lines to source lines; `unsure` is null or a one-line note saying
+ * from where the comments were kept. The build checks its own work here: the lean text must hold exactly the tokens
+ * of the source, each with the same line break (or none) before it. Anything else is a fault in this file, and the
+ * build stops rather than ship code it changed.
  */
-export function bundleSources({ root = ROOT, testNext = false } = {}) {
+function leanModule(mod) {
+  const cut = stripJsComments(mod.src, mod.lex)
+  const lean = analyzeModule(mod.rel, cut.text)
+  const starts = lineStarts(mod.src)
+  const at = firstTokenDifference(mod.lex.toks, lean.lex.toks)
+  if (at >= 0 || lean.problems.length || lean.imports.length !== mod.imports.length) {
+    const tok = mod.lex.toks[at]
+    throw new BuildError(
+      mod.rel + ':' + (tok ? lineOf(starts, tok.s) : 1) +
+        ': leaving the comments out changed the code (a fault in tools/build.mjs: build with --keep-comments and report it)',
+    )
+  }
+  lean.imports.forEach((imp, k) => {
+    imp.target = mod.imports[k].target
+  })
+  const unsure = cut.unsure < 0
+    ? null
+    : mod.rel + ':' + lineOf(starts, cut.unsure) + ': the comments are kept from this line to the end of the module: the build cannot tell ' +
+      'whether this / divides or starts a regular expression (put the regular expression, or what stands before the /, in parentheses)'
+  return { mod: lean, lines: cut.lines, unsure }
+}
+
+/**
+ * Steps 1 to 3 of spec 5.2, without the HTML: check the sources, order and wrap the modules, concatenate the CSS.
+ * Returns { css, js, version, schema, realSchema, modules, unsure } and throws BuildError on any rule violation.
+ * With `testNext` (rule B5) `version` and `schema` are the variant's and `realSchema` is the one in the sources.
+ * The comments of the sources are left out unless `keepComments`; `unsure` lists, as `file:line: why`, the places
+ * from which a module's comments had to stay (see tokenize).
+ */
+export function bundleSources({ root = ROOT, testNext = false, keepComments = false } = {}) {
   const real = readVersion(root)
   if (real.problems.length) throw new BuildError(formatProblems(real.problems))
   const version = testNext ? NEXT_VERSION : real.version
@@ -868,7 +1142,7 @@ export function bundleSources({ root = ROOT, testNext = false } = {}) {
       src.replace(VERSION_LINE, "export const APP_VERSION = '" + version + "'").replace(SCHEMA_LINE, 'export const SCHEMA = ' + schema)
   }
   const { mods, order, problems } = collectModules(root, roots, rewrite)
-  const style = readCss(root)
+  const style = readCss(root, keepComments)
   problems.push(...style.problems)
   if (order.length && order[order.length - 1] !== ENTRY && isFile(root, ENTRY)) {
     problems.push({ file: ENTRY, line: 1, msg: 'the entry module must not be imported by another module' })
@@ -882,15 +1156,21 @@ export function bundleSources({ root = ROOT, testNext = false } = {}) {
   if (problems.length) throw new BuildError(formatProblems(problems))
 
   const lines = ['', '(function () {', "'use strict';"]
-  const where = [] // { rel, first, count }: which bundle lines hold which module's text
+  // { rel, first, count, lines }: which bundle lines hold which module's text, and (when the comments are left out)
+  // the source line of each of them
+  const where = []
+  const unsure = []
   for (const rel of order) {
-    const mod = mods.get(rel)
+    const lean = keepComments ? null : leanModule(mods.get(rel))
+    const mod = lean ? lean.mod : mods.get(rel)
+    if (lean && lean.unsure) unsure.push(lean.unsure)
     if (register && rel === ENTRY) lines.push('// --test-next (rule B5): the test migration from the real schema', register)
+    // the two lines the bundler writes itself: they are what names the module in the built file
     lines.push('// ' + rel, 'const ' + moduleVar(rel) + ' = (() => {')
     const text = transformModule(mod)
     if (text.head) lines.push(text.head)
     const body = text.body.split('\n')
-    where.push({ rel, first: lines.length + 1, count: body.length })
+    where.push({ rel, first: lines.length + 1, count: body.length, lines: lean ? lean.lines : null })
     for (const line of body) lines.push(line)
     lines.push('return {' + (mod.exports.length ? ' ' + mod.exports.map((e) => e.name).join(', ') + ' ' : '') + '};', '})();')
   }
@@ -912,10 +1192,10 @@ export function bundleSources({ root = ROOT, testNext = false } = {}) {
     const m = /planfile-bundle:(\d+)/.exec(String(err && err.stack))
     const line = m ? Number(m[1]) : 0
     const seg = where.find((w) => line >= w.first && line < w.first + w.count)
-    const at = seg ? seg.rel + ':' + (line - seg.first + 1) : 'bundle line ' + line
+    const at = seg ? seg.rel + ':' + (seg.lines ? seg.lines[line - seg.first] : line - seg.first + 1) : 'bundle line ' + line
     throw new BuildError(at + ': the bundled script does not parse: ' + (err && err.message))
   }
-  return { css, js, version, schema, realSchema: real.schema, modules: order }
+  return { css, js, version, schema, realSchema: real.schema, modules: order, unsure }
 }
 
 /**
@@ -936,11 +1216,12 @@ export function buildId(version, css, js) {
 }
 
 /**
- * Build the file text in memory. Returns { html, build, schema, css, js, version, dataText, title, modules }.
- * `testNext` builds the B5 variant. `root` is the source tree (the repository by default).
+ * Build the file text in memory. Returns { html, build, schema, css, js, version, dataText, title, modules, unsure }.
+ * `testNext` builds the B5 variant. `root` is the source tree (the repository by default). `keepComments` leaves
+ * the comments of the sources in; `unsure` is as bundleSources gives it.
  */
-export async function buildHtml({ testNext = false, root = ROOT } = {}) {
-  const { css, js, version, schema, modules } = bundleSources({ root, testNext })
+export async function buildHtml({ testNext = false, root = ROOT, keepComments = false } = {}) {
+  const { css, js, version, schema, modules, unsure } = bundleSources({ root, testNext, keepComments })
   if (!isFile(root, FORMAT_FILE)) throw new BuildError(FORMAT_FILE + ' does not exist (the build needs its renderFile)')
   // The template lives in src/core/format.js, the same code the app uses to render a file (rule F7).
   const format = await import(pathToFileURL(absPath(root, FORMAT_FILE)).href)
@@ -966,19 +1247,19 @@ export async function buildHtml({ testNext = false, root = ROOT } = {}) {
     }
   }
   if (problems.length) throw new BuildError(problems.map((p) => FORMAT_FILE + ': ' + p))
-  return { html, build, schema, css, js, version, dataText, title: TITLE, modules }
+  return { html, build, schema, css, js, version, dataText, title: TITLE, modules, unsure }
 }
 
 /**
  * B4. Builds twice in memory and compares, runs B3 and the module rules over every source file, and checks the size.
- * Returns { ok, problems, bytes, build, modules }. Writes nothing.
+ * Returns { ok, problems, bytes, build, modules, unsure }. Writes nothing.
  */
-export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX_BYTES } = {}) {
+export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX_BYTES, keepComments = false } = {}) {
   const problems = await checkSources({ root })
   let first = null
   try {
-    first = await buildHtml({ root, testNext })
-    const second = await buildHtml({ root, testNext })
+    first = await buildHtml({ root, testNext, keepComments })
+    const second = await buildHtml({ root, testNext, keepComments })
     if (first.html !== second.html) {
       let i = 0
       while (first.html[i] === second.html[i]) i++
@@ -996,6 +1277,7 @@ export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX
     bytes: first ? Buffer.byteLength(first.html, 'utf8') : 0,
     build: first ? first.build : null,
     modules: first ? first.modules.length : 0,
+    unsure: first ? first.unsure : [],
   }
 }
 
@@ -1016,8 +1298,8 @@ const UPGRADE_FILE = 'src/core/upgrade.js'
  * The write is atomic: a temp file beside the target, then a rename. The temp file is created with the target's mode
  * (less what the umask takes away), so a private file stays private.
  */
-export async function intoFile(path, { root = ROOT, testNext = false, force = false } = {}) {
-  const built = await buildHtml({ root, testNext })
+export async function intoFile(path, { root = ROOT, testNext = false, force = false, keepComments = false } = {}) {
+  const built = await buildHtml({ root, testNext, keepComments })
   const format = await import(pathToFileURL(absPath(ROOT, FORMAT_FILE)).href)
   const { replaceApp } = await import(pathToFileURL(absPath(ROOT, UPGRADE_FILE)).href)
   const refuse = (why) => new BuildError('--into ' + shown(path) + ': ' + String(why).replace(/\s+/g, ' '))
@@ -1073,7 +1355,7 @@ function writeAtomic(file, text) {
 }
 
 function parseArgs(argv) {
-  const opts = { out: null, check: false, testNext: false, into: null, force: false, root: null, help: false }
+  const opts = { out: null, check: false, testNext: false, into: null, force: false, root: null, keepComments: false, help: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const value = () => {
@@ -1087,6 +1369,7 @@ function parseArgs(argv) {
     else if (arg === '--check') opts.check = true
     else if (arg === '--test-next') opts.testNext = true
     else if (arg === '--force') opts.force = true
+    else if (arg === '--keep-comments') opts.keepComments = true
     else if (arg === '--help' || arg === '-h') opts.help = true
     else throw new BuildError('unknown argument ' + arg)
   }
@@ -1120,17 +1403,19 @@ export async function main(argv = process.argv.slice(2), io = {}) {
   try {
     const root = opts.root === null ? ROOT : resolve(opts.root)
     if (opts.into !== null) {
-      const res = await intoFile(resolve(opts.into), { root, testNext: opts.testNext, force: opts.force })
+      const res = await intoFile(resolve(opts.into), { root, testNext: opts.testNext, force: opts.force, keepComments: opts.keepComments })
       out(shown(res.file) + '  ' + (res.wrote ? 'app replaced: build ' + res.from + ' → ' + res.to : 'already has the app build ' + res.to + ': nothing written'))
       return 0
     }
     if (opts.check) {
-      const res = await checkBuild({ root, testNext: opts.testNext })
+      const res = await checkBuild({ root, testNext: opts.testNext, keepComments: opts.keepComments })
       if (!res.ok) throw new BuildError(res.problems)
+      for (const note of res.unsure) err('note: ' + note)
       out('check ok: ' + res.bytes + ' bytes (limit ' + MAX_BYTES + '), build ' + res.build + ', ' + res.modules + ' modules, two builds identical')
       return 0
     }
-    const res = await buildHtml({ root, testNext: opts.testNext })
+    const res = await buildHtml({ root, testNext: opts.testNext, keepComments: opts.keepComments })
+    for (const note of res.unsure) err('note: ' + note)
     const file = opts.out !== null ? resolve(opts.out) : join(root, 'dist', opts.testNext ? 'planfile-next.html' : 'planfile.html')
     writeAtomic(file, res.html)
     out(shown(file) + '  ' + Buffer.byteLength(res.html, 'utf8') + ' bytes  build ' + res.build)

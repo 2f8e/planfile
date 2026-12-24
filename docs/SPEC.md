@@ -145,6 +145,8 @@ Source files are ES modules so Node can import `src/core` directly in tests. To 
 3. Wrap the whole in one strict-mode function and place it in the template's script element; concatenate the CSS into the style element.
 4. Insert the seed data (an empty workspace with `docId` null, stamps from client `0bld` at time zero) and the build id.
 
+The script and the CSS go in without the comments of the sources (rule B7). The build does not minify.
+
 Rules:
 
 - **B1 Deterministic.** The same sources produce the same bytes. No timestamps in the output.
@@ -153,6 +155,15 @@ Rules:
 - **B4 `--check`.** Builds twice in memory, compares, runs B3 and the module rules, and fails if the output exceeds 1 MB. *(Amended, DECISIONS 38: version 2 said 400 KB, a limit set when this spec covered the engine alone.)*
 - **B5 `--test-next --out <file>`.** Builds a variant for tests only: version `99.0.0`, `SCHEMA + 1`, and `tests/lib/next-migration.js` registered as the migration from the current schema. That migration adds the field `note: "migrated"` to the workspace record.
 - **B6 `--into <file>`** (added in M7). Replaces the app in an existing workspace file and keeps its data, using the code from section 12.3.
+- **B7 No comments in the output** (added, DECISIONS 40). The built script and the built CSS hold the code of the sources without their comments and are otherwise unchanged: no name is shortened, no line is re-indented, two lines are never joined.
+  - A line that held only a comment is dropped. A comment at the end of a line goes with the spaces before it; a comment at the start of a line goes with the spaces after it, and the indentation stays.
+  - Where a comment stood between two pieces of code, the white space next to it stays; where there was none, one space is put in (`a/**/b` gives `a b`), and in CSS the empty comment `/**/`. A comment that held a line break leaves a line break.
+  - A comment is removed only where the build is certain that it is one: text inside a string, a template literal, a regular expression or a CSS `url(…)` is never a comment. Where the build cannot tell whether a `/` divides or starts a regular expression, it keeps every comment from there to the end of the module and prints a line starting with `note:` on stderr; the build still succeeds.
+  - The script without comments MUST consist of the same tokens as the sources, with a line break between two tokens where the sources had one; the build checks this for every module and fails otherwise.
+  - An unterminated comment, string or template literal, and in CSS an unterminated comment, string or `url(`, fails the build with the file and the line.
+  - A message of the build that names a line names the line of the source file.
+  - The line `// <path>` that the build writes above each module stays; it names the source file of the lines under it.
+  - `--keep-comments` builds with the comments in, for comparison. It goes with `--out`, `--check`, `--test-next` and `--into`, and B1 to B6 hold for both builds. The two differ in their size and their build id (B2), not in what they do.
 - Line endings are `\n`. The output is UTF-8 without a byte order mark. Commit a `.gitattributes` with `*.html text eol=lf`.
 
 ## 6. File format
