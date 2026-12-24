@@ -10,11 +10,12 @@ Planfile · state linked · file planfile.html · saved 10:42:07 AM · build 0.1
 
 Below, "message line" means the line under the buttons that says what the last action did, and **bold** words are buttons by their visible label. Names are typed into a field that appears in the page and confirmed with Enter.
 
-Three rules for the whole run:
+Four rules for the whole run:
 
 - The files must be on a Windows drive. A file under `\\wsl.localhost\…` cannot be linked.
 - The app looks at its file only while its tab is visible. After changing the file from outside, switch to the tab and allow two seconds.
-- When a step says "reconnect if asked": if the state is `needs-permission`, click **Reconnect** and allow. Whenever the browser asks whether the page may save changes to a file, allow it.
+- When a step says "reconnect if asked": if the state is `needs-permission`, click **Reconnect** and allow. Whenever the browser asks whether the page may save changes to a file, allow it, except in step 2.
+- F5 reloads the file in the address bar. After **Save as** or **Open** that is not the file the tab is linked to.
 
 ## 1. Build and copy
 
@@ -32,7 +33,8 @@ Expect: each build prints its file, size and build id. `planfile-next.html` is a
 ## 2. Link with the picker
 
 1. Open `C:\Users\necrogami\planfile-test\planfile.html` in the browser (`file:///C:/Users/necrogami/planfile-test/planfile.html`). Expect: `state unlinked · file (no file) · no changes`.
-2. Click **Link file**, choose that same `planfile.html`, and let the browser save changes to it when it asks. If it offers a choice, allow for this visit only, so that step 4 can show **Reconnect**. Expect: `state linked · file planfile.html · no changes`, message line `Link file: linked`. Linking writes nothing: the file's modified time in Explorer is unchanged.
+2. Click **Link file**, choose that same `planfile.html`, and when the browser asks whether the page may save changes to it, refuse (Cancel). Expect: `state needs-permission · file planfile.html · no changes`, message line `Link file: needs-permission`, and **Reconnect** is enabled.
+3. Click **Reconnect** and allow this time. If the browser offers a choice, allow for this visit only, so that step 4 can show **Reconnect**. Expect: `state linked · file planfile.html · no changes`, message line `Reconnect: linked`. Linking writes nothing: the file's modified time in Explorer is unchanged. (If the browser does not ask a second time, click **Link file** again, allow, and note it in the table.)
 
 ## 3. Edit, see "saved", reload
 
@@ -110,11 +112,11 @@ Expect from `validate`: `ok: <n> records, nothing in quarantine, no orphans`, ex
 
 ## 11. Update app
 
-This step comes last and uses a copy, because the newer app changes the data to schema 2, which the tool in this repository does not read.
+This step comes last and uses a copy, because the newer app changes the data to schema 2, which the tool in this repository does not read. It needs a tab of its own, because the updated app only runs after a reload of the updated file.
 
-1. Click **Open** and choose `copy.html`. Expect: `file copy.html`.
+1. Open `copy.html` in a new tab. Expect: `state linked · file copy.html` without a file picker, at once or after **Reconnect**: the browser has remembered this file since step 9 saved into it, although that tab moved on to other files.
 2. Click **Update app** and choose `planfile-next.html`. Expect: the notice `Reload required (app-updated).` and the message line `Update app: linked`.
-3. Press F5 (reconnect if asked). Expect: `build 99.0.0+… · schema 2`, the same boards and cards, and `saved` once the state is `linked`.
+3. Press F5 (reconnect if asked). Expect: `build 99.0.0+… · schema 2`, the same boards and cards (those of step 9.1), and `saved` once the state is `linked`.
 4. Click **Update app** and choose `planfile.html`. Expect: `Update app failed. E_NEWER_SCHEMA: the source app understands schema 1 but the data is schema 2`.
 5. Run `node tools/planfile.mjs validate /mnt/c/Users/necrogami/planfile-test/copy.html`. Expect: it fails with `E_NEWER_SCHEMA` and exit code 1.
 
@@ -132,7 +134,7 @@ Browser and version: ____________  Windows version: ____________  Build id: ____
 | Step | Check | Pass or fail | Notes |
 | --- | --- | --- | --- |
 | 1 | Both builds made and copied | | |
-| 2 | Linked through the picker; nothing written | | |
+| 2 | Refused permission gives `needs-permission`; **Reconnect** links; nothing written | | |
 | 3 | Edits saved; data there after a reload | | |
 | 4 | Reopened; reconnected with one click | | |
 | 5 | Hand edit picked up: changed title, deleted line, added line | | |
@@ -141,5 +143,5 @@ Browser and version: ____________  Windows version: ____________  Build id: ____
 | 8 | Kill while linked: nothing lost. Kill with unsaved work: draft offered and restored | | |
 | 9 | Save as, separate copy, New workspace, Open, Merge another file, Download copy | | |
 | 10 | `validate` and `info` report a sound file | | |
-| 11 | App updated; data migrated after reload; going back refused | | |
+| 11 | Copy linked without a picker; app updated; data migrated after reload; going back refused | | |
 | 12 | Firefox: draft kept and restored; Download copy works | | |

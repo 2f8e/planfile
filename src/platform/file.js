@@ -117,11 +117,11 @@ function startDownload(name, text) {
 async function pickOpen() {
   if (typeof window.showOpenFilePicker !== 'function') throw new PlanfileError('E_STATE', 'this browser has no file picker')
   const picked = (await window.showOpenFilePicker({ types: PICK_TYPES, multiple: false }))[0]
-  // ask for write access while the click still counts; a refusal shows up as needs-permission on the first save
+  // ask for write access while the click still counts; after a refusal link() and open() say needs-permission (P2)
   try {
     if (typeof picked.requestPermission === 'function') await picked.requestPermission({ mode: 'readwrite' })
   } catch (err) {
-    // the same: the first save finds out
+    // the same: link() and open() find out
   }
   return picked
 }

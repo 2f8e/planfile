@@ -26,7 +26,7 @@ import { migrateData } from '../src/core/migrate.js'
 import { fillMissing, normaliseData } from '../src/core/normalise.js'
 import { isFieldName, isTypeName, refFields } from '../src/core/registry.js'
 import { createStore } from '../src/core/store.js'
-import { compareVersions, replaceApp } from '../src/core/upgrade.js'
+import { compareVersions, replaceApp, spellsMarkerTwice } from '../src/core/upgrade.js'
 import { SCHEMA } from '../src/core/version.js'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -296,6 +296,8 @@ export function cmdNew({ out, name, from = null, force = false }, io) {
   }
   const parts = extractParts(shell)
   if (!parts || extractDataText(shell) === null) throw fail('E_NOT_PLANFILE', source + ' is not a Planfile file')
+  // DECISIONS 36: a hand-made source whose styles spell the data marker would get the data spliced in at the wrong place
+  if (spellsMarkerTwice(shell)) throw fail('E_NOT_PLANFILE', source + ' spells the data block marker more than once: it is not a file Planfile wrote')
   if (parts.schema < ctx.schema) {
     throw fail('E_NEWER_SCHEMA', source + ': its app understands schema ' + parts.schema + ', this tool writes schema ' + ctx.schema)
   }

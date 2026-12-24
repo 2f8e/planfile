@@ -546,7 +546,7 @@ planfile: cannot read nowhere.html: no such file or directory (ENOENT)
 | Code | Meaning |
 | --- | --- |
 | `E_USAGE` | The command line is wrong (exit code 2). |
-| `E_NOT_PLANFILE` | The file has no data block, or the block is not valid Planfile JSON, or the file is not UTF-8. |
+| `E_NOT_PLANFILE` | The file has no data block, or the block is not valid Planfile JSON, or the file is not UTF-8. For `update-app` and `new`, also a `--from` file that spells the data block's marker more than once: no file Planfile wrote does. |
 | `E_NEWER_SCHEMA` | The data's schema is newer than this tool: use a newer tool. For `update-app`: the data is newer than the app being installed. For a writing command on older data: the tool migrated the data, but the app in the file is too old to read the result; run `update-app` first. |
 | `E_VALIDATION` | A value is not valid for its field, an operation is malformed, or `--ops` is not a JSON array. |
 | `E_NOT_FOUND` | No live record has that id. |

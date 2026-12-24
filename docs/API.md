@@ -65,12 +65,12 @@ if (planfile.bootError) {
 - **Render from the store.** Top-level things come from `store.list(type)`, contained things from `store.children(parentId, type)`. Read fields with `store.value(record, field)`, which fills in defaults; a record omits fields that are at their default.
 - **One `store.tx` per user action, with a label a person can read** (`'Move card'`, `'Rename list'`). Everything in the transaction is applied together, carries one stamp, and is one undo step. The label comes back in the change event, and again when the step is undone or redone.
 - **Use `coalesce` for typing.** Give every keystroke-level transaction on one field the same key, for example `'title:' + id`. Transactions with the same key, each within 1.5 seconds of the one before, are one undo step.
-- **Re-render from change events, not from your own actions.** Subscribe once with `store.subscribe` (or `planfile.on('change', …)`). A change may come from the user, from undo, from another tab, from a text editor or from a merge; treat them all the same way. `event.changes` names the records that changed. An event can have an empty `changes` list.
+- **Re-render from change events, not from your own actions.** Subscribe once with `planfile.on('change', …)`. (`store.subscribe` gets the same events but one: see [4.5](#45-change-events).) A change may come from the user, from undo, from another tab, from a text editor or from a merge; treat them all the same way. `event.changes` names the records that changed. An event can have an empty `changes` list; read `store.canUndo`, `store.canRedo`, `store.docId` and `store.problems` again on every event.
 - **Compare records by reference to skip work.** Records are frozen and are replaced, never modified: if `store.get(id)` is the object you rendered last time, nothing about that record has changed.
 - **Keep ids, not records.** Hold an id in your view state and fetch the record when you render.
 - **Order with `t.move`.** Never compute `pos` yourself.
 - **Never touch the file.** Do not call `createWritable` on a handle, do not read or write the engine's `localStorage` keys or IndexedDB databases, and do not serialise the page. Call the `file` methods and show `file.status`. Methods that open a picker or ask for permission (`pickAndLink`, `reconnect`, `open`, `saveAs`, `newWorkspace`) must be called directly from a click or key handler.
-- **Tell the user what the engine tells you.** Show `status.state` and `status.dirty`; offer `reconnect()` in `needs-permission`; offer restore and discard on `draft-found`; show journal entries on `conflict`; suggest a reload on `app-changed` and `reload-required`.
+- **Tell the user what the engine tells you.** Show `status.state` and `status.dirty`; offer `reconnect()` in `needs-permission`, which can be the answer to `link`, `pickAndLink` and `open` as well as the state a page boots in; offer restore and discard on `draft-found`; show journal entries on `conflict`; suggest a reload on `app-changed` and `reload-required`.
 - **Handle errors by `code`** ([section 8](#8-errors)). A failed transaction changes nothing, so showing `err.message` and carrying on is always safe.
 - **Leave the engine's own store members alone** ([section 4.8](#48-members-for-the-engine-itself)).
 
@@ -86,7 +86,7 @@ function drawCard(card) {
 }
 
 const drawAll = () => store.children('l_todo', 'card').filter(drawCard).length
-store.subscribe(() => {})   // in a real interface: schedule drawAll() once per frame
+window.planfile.on('change', () => {})   // in a real interface: schedule drawAll() once per frame
 drawAll()                   // → 2
 drawAll()                   // → 0
 store.tx('Mark done', (t) => t.update('c_login', { done: true }))
@@ -337,7 +337,7 @@ store.get('c_login').due        // → '2026-12-31'
 
 ### 4.5 Change events
 
-`store.subscribe(fn)` calls `fn(event)` after every change and returns a function that removes the subscription. `planfile.on('change', fn)` delivers the same event objects.
+`store.subscribe(fn)` calls `fn(event)` after every change and returns a function that removes the subscription. `planfile.on('change', fn)` delivers the same event objects, and one event more that does not come from the store (see "Events with no changes" below). An interface should listen with `planfile.on('change', fn)`.
 
 ```js
 event = { origin, label, changes: [{ id, type, kind, fields, before, after }] }
@@ -352,7 +352,7 @@ The event and its `changes` array are frozen. Events are delivered synchronously
 | `external` | a change to the linked file made outside this tab, merged in ([5.4](#54-outside-changes)) | `'external'` |
 | `merge` | linking a file that held another state of the workspace, `file.restoreDraft()`, `file.mergeFrom()` | `'merge'` |
 | `maintenance` | `store.maintain()`, `store.repairNumbers()` | `'Maintenance'`, `'Repair card numbers'` |
-| `load` | `file.open()`, `file.newWorkspace()`: another workspace replaced this one | `'load'` |
+| `load` | `file.open()`, `file.newWorkspace()`: the workspace in the tab was replaced by a file's | `'load'` |
 
 | `kind` | Meaning | `before` | `after` |
 | --- | --- | --- | --- |
@@ -364,7 +364,13 @@ The event and its `changes` array are frozen. Events are delivered synchronously
 
 `fields` lists the names of the fields whose value or stamp changed; for `create` and `purge` it lists every field the record has. `after` is the very object `store.get` now returns. Changes are listed in file order (by type, then id), with the `purge` changes after all the others.
 
-**Events with no changes.** `changes` is empty when only the header or the quarantine changed: a new `docId` (label `'docId'`, emitted by `file.saveAs({ separate: true })`), or an outside edit that only added a quarantine entry. Re-read `store.docId` and `store.problems` on such an event.
+**Events with no changes.** `changes` is empty in three cases:
+
+- a new `docId` (origin `local`, label `'docId'`, emitted by `file.saveAs({ separate: true })`);
+- an outside edit that only added a quarantine entry (origin `external`);
+- `file.open()` of a file that holds exactly what the tab already holds, when there was something to undo or redo (origin `load`). The load cleared undo and redo and changed nothing else, so the store has nothing to say; the file engine sends this event itself. It reaches the listeners of `planfile.on('change', …)` only, not those of `store.subscribe`. With nothing to undo or redo, no event is sent at all.
+
+Read `store.docId`, `store.problems`, `store.canUndo` and `store.canRedo` again on such an event.
 
 **Two events for one merge.** After every merge the engine repairs duplicate card numbers; when it has to, a `maintenance` event follows the `external` or `merge` event at once.
 
@@ -411,17 +417,19 @@ Loading never drops data. What cannot be a record goes to **quarantine**, verbat
 
 | Member | Returns |
 | --- | --- |
-| `store.problems` | A new array with one `{ where: 'quarantine', id, reason, entry }` per quarantine entry. `id` is the entry's id when it has a string one, else `null`. `reason` is a sentence for people, such as `field title: not a string`, or `duplicate id c_1: a record has it` for a second record under an id that is taken. `entry` is the entry as it was found. |
+| `store.problems` | A new array with one `{ where: 'quarantine', id, reason, entry }` per quarantine entry. `id` is the entry's id when it has a string one, else `null`. `reason` is a sentence for people, such as `field title: not a string`. An entry that would be a valid record, but whose id a record already has, is reported as `duplicate id <id>: a record has it`. `entry` is the entry as it was found. |
 | `store.orphans()` | A new array of the orphan records, in file order. |
 | `store.adoptOrphans()` | Moves every orphan **card** into a list named "Recovered" on the board its old list belonged to, or on the first board when that board is gone too (a board named "Recovered" is made when there is none). One undoable transaction, label `'Recover orphans'`. Returns the number of cards moved. Orphans of other types are left as they are. |
 
-The example ran on the workspace of section 3 after two lines had been typed into its file: `{"id":"c_bad","type":"card","list":"l_todo","title":5}` and `{"id":"c_lost","type":"card","list":"l_gone","title":"Lost card"}`.
+The example ran on the workspace of section 3 after three lines had been typed at the end of the records in its file: `{"id":"c_bad","type":"card","list":"l_todo","title":5}`, `{"id":"c_lost","type":"card","list":"l_gone","title":"Lost card"}` and `{"id":"c_docs","type":"card","list":"l_todo","title":"A second line with the id of Write docs"}`.
 
 ```js node problems
-store.problems.length                                // → 1
+store.problems.length                                // → 2
 store.problems[0].id                                 // → 'c_bad'
 store.problems[0].reason                             // → 'field title: not a string'
 store.problems[0].entry                              // → { id: 'c_bad', type: 'card', list: 'l_todo', title: 5 }
+store.problems[1].reason                             // → 'duplicate id c_docs: a record has it'
+store.get('c_docs').title                            // → 'Write docs'
 store.orphans().map((r) => r.id)                     // → ['c_lost']
 store.list('card').some((c) => c.id === 'c_lost')    // → false
 store.list('card', { orphans: true }).some((c) => c.id === 'c_lost')   // → true
@@ -435,7 +443,7 @@ home.board                                           // → 'b_site'
 
 ### 4.8 Members for the engine itself
 
-The store object has more members than an interface may use. The file engine and the command-line tool call them; calling them from an interface breaks saving, merging or undo.
+The store object has more members than an interface may use. The file engine and the command-line tool call them; calling them from an interface breaks saving, merging or undo. Like every member that changes the store, the first five throw `E_READONLY` on a read-only store.
 
 | Member | What the engine uses it for |
 | --- | --- |
@@ -470,7 +478,7 @@ Every method that opens a file picker also has a form that takes a handle. Anyth
 
 All `file` methods return promises, except `downloadCopy()`, which is synchronous; `status` and `draft` are plain properties. Methods that use a file wait for boot to finish, and everything that reads or writes the linked file runs on one queue, so calls never overlap (S1).
 
-In the examples, `handle` is a handle for the file the page was opened from, `otherHandle` for a file that holds a different workspace, `notesHandle` for an HTML file that is not a workspace, `appHandle` for a Planfile file with a newer app, and `newHandle` for a file that does not exist yet.
+In the examples, `handle` is a handle for the file the page was opened from, `otherHandle` for a file that holds a different workspace, `notesHandle` for an HTML file that is not a workspace, `appHandle` for a Planfile file with a newer app, and `newHandle` for a file that does not exist yet. `lockedHandle` is a handle the browser has not granted yet, for a file that holds what the page was loaded from: its `queryPermission` answers `'prompt'` until `requestPermission` has been called.
 
 ### 5.1 Status and states
 
@@ -481,7 +489,7 @@ In the examples, `handle` is a handle for the file the page was opened from, `ot
 | `state` | One of the seven states below. |
 | `dirty` | The content in memory differs from the file (while nothing is linked: from what the page was loaded with). Content only: the save counter and the other bookkeeping are never compared. A workspace that had to be migrated or repaired on load is dirty until it has been written. |
 | `saving` | A write is in progress. |
-| `fileName` | The name of the linked or remembered file, or `null`. |
+| `fileName` | The name of the file that is linked or is waiting for permission, or `null`. |
 | `lastSavedAt` | The time (ISO 8601) of this tab's last successful write, or `null`. |
 | `error` | `null`, or `{ code, message }` for the failure that put the engine in its current state. `code` is an engine code or a `DOMException` name such as `NotAllowedError`. |
 
@@ -490,7 +498,7 @@ A `status` event carries the same object whenever any field changes.
 | State | What it means for the user | What the engine does |
 | --- | --- | --- |
 | `unlinked` | The app is not connected to a file. Nothing is being saved to disk. | Unsaved changes go to a draft. `link` or `pickAndLink` connects. |
-| `needs-permission` | The file is known, but the browser wants a click before it may be used. | Unsaved changes go to a draft. `reconnect()`, called from a click, asks the browser. Entered at boot for a remembered file, and when a write or a look at the file fails with `NotAllowedError` or `SecurityError`. |
+| `needs-permission` | The file is known, but the browser wants a click before it may be used. | Unsaved changes go to a draft. `reconnect()`, called from a click, asks the browser. Entered at boot for a remembered file; by `link`, `pickAndLink` and `open` when the browser has not granted write access to their file; and when a write or a look at the file fails with `NotAllowedError` or `SecurityError`. |
 | `linked` | Changes are saved into the file as you work. | Saves and watches the file. |
 | `error` | The last write failed. The file still holds what it held before. | Unsaved changes go to a draft. The write is retried after 3, 6, 12, 24 and 48 seconds, then every 60 seconds; `saveNow()` retries at once. |
 | `conflict` | The file cannot be used: it has been unreadable for 10 seconds, or it now holds a different workspace. | Nothing is written; unsaved changes go to a draft. Watching continues, and a readable file of this workspace ends the conflict. `overwrite()` replaces the file. |
@@ -504,7 +512,11 @@ A `status` event carries the same object whenever any field changes.
 
 ### 5.2 Linking
 
-**`file.link(handle)`** reads the file and decides, first match wins:
+**`file.link(handle)`** first asks the browser whether the file may be written without a question (`queryPermission`; a handle without that method counts as granted, one whose answer throws as not granted) (P2).
+
+**Not granted:** nothing is read from the file and nothing is written to it. The file the tab was linked to until now is let go, the state becomes `needs-permission` with the new file's name in `status.fileName`, and the promise resolves with that status. Unsaved changes go to a draft meanwhile. `reconnect()`, called from a click, then asks the browser and links the file by the table below.
+
+**Granted:** the engine reads the file and decides, first match wins:
 
 | What is in the file | Result |
 | --- | --- |
@@ -514,15 +526,23 @@ A `status` event carries the same object whenever any field changes.
 | The same workspace (the same `docId`, not `null`) in another state | Keeps a snapshot, merges the file into memory (one change event with the origin `merge`, then number repair), links, and saves if memory now holds more than the file. |
 | Anything else: another `docId`, or no `docId` on either side | Rejects with `E_DIFFERENT_DOC`. `open()` is the way to load another workspace. |
 
-It resolves with the status once the first save, if one was needed, has been tried. A save that failed does not reject the link: the status then says `error` or `needs-permission`. Other rejections: `E_VALIDATION` when the argument is not a handle, `E_READONLY` in `readonly-newer`, and whatever `getFile()` throws (a `DOMException` such as `NotFoundError`). The app code in the file plays no part: a file whose build differs from the running app links normally, and a save never rewrites it (P3).
+It resolves with the status once the first save, if one was needed, has been tried. A save that failed does not reject the link: the status then says `error` or `needs-permission`. Other rejections: `E_VALIDATION` when the argument is not a handle, `E_READONLY` in `readonly-newer`, and whatever `getFile()` throws (a `DOMException` such as `NotFoundError`). A rejected `link` leaves the tab as it was, linked to the file it had. The app code in the file plays no part: a file whose build differs from the running app links normally, and a save never rewrites it (P3).
 
-**`file.pickAndLink()`** calls `showOpenFilePicker`, asks for write permission while the click still counts, and then calls `link`. It rejects with `E_STATE` when the browser has no picker, and with the browser's `AbortError` when the user closes the picker.
+**`file.pickAndLink()`** calls `showOpenFilePicker`, asks for write permission while the click still counts, and then calls `link`. When the user refuses that question the result is `needs-permission`, as above. It rejects with `E_STATE` when the browser has no picker, and with the browser's `AbortError` when the user closes the picker.
 
-**Remembered files (P1).** After a successful link the handle is stored in the IndexedDB database `planfile-handles`. When a page boots, the engine uses a remembered handle only if its name is the page's own file name and the file still holds exactly the data text the page was loaded with. (In Chrome all `file://` pages share one storage area; without both checks a copy of a file would write into the original.) If the browser still grants access, the page is `linked` before `ready`; if not, it is `needs-permission`.
+**Remembered files (P1).** After a successful link the handle is stored in the IndexedDB database `planfile-handles`, under the workspace's `docId` and the file's name. It stays there when the tab moves on to another file (`link`, `open`, `saveAs`, `newWorkspace`), so that a page loaded from the first file later still finds it; only `unlink()` removes it. When a page boots, the engine uses a remembered handle only if its name is the page's own file name and the file still holds exactly the data text the page was loaded with. (In Chrome all `file://` pages share one storage area; without both checks a copy of a file would write into the original.) If the browser still grants access, the page is `linked` before `ready`; if not, it is `needs-permission`.
 
-**`file.reconnect()`** asks the browser for permission on the waiting handle. It must be called from a click. It resolves with the status: `linked` when access was granted (unsaved changes are then saved), unchanged when it was refused. It rejects with `E_STATE` in any state but `needs-permission`, with whatever `requestPermission` throws, and with `E_DIFFERENT_DOC` when the remembered file turns out to hold something else than the page was loaded with. The engine is then `unlinked`; linking the file again merges it, if it still holds this workspace.
+**`file.reconnect()`** asks the browser for permission on the waiting file (`requestPermission`). It must be called from a click. It rejects with `E_STATE` in any state but `needs-permission`, and with whatever `requestPermission` throws. When the browser refuses, it resolves with the unchanged status. When the browser grants, what follows depends on how the engine came to wait:
 
-**`file.unlink()`** forgets the handle and resolves with the status: `unlinked`, or `unsupported` in a browser without pickers. Unsaved changes stay in memory and go to a draft.
+| The engine waits since | `reconnect()` then |
+| --- | --- |
+| `link` or `pickAndLink` with a file that was not granted | Links the file as `link` does: every row of the table above applies, the merge and the rejections included. When it rejects, the tab ends `unlinked` (`unsupported` without pickers), with its unsaved work in memory and in the draft. |
+| Boot, for a remembered file | Links, if the file still holds exactly the data text the page was loaded with. Otherwise it rejects with `E_DIFFERENT_DOC` and the tab is `unlinked`; `link` the file again to merge it, if it still holds this workspace. |
+| `open` with a file that was not granted, or a write or a look at the linked file that failed for lack of permission | Enters `linked` and saves what is unsaved. |
+
+It resolves with the status.
+
+**`file.unlink()`** lets go of the file, linked or waiting, removes its remembered handle, and resolves with the status: `unlinked`, or `unsupported` in a browser without pickers. Unsaved changes stay in memory and go to a draft.
 
 ```js browser
 const status = await planfile.file.link(handle)
@@ -538,19 +558,32 @@ const after = await planfile.file.unlink()
 after.state                               // → 'unlinked'
 ```
 
+A file the browser has not granted, and the click that grants it:
+
+```js browser
+const waiting = await planfile.file.link(lockedHandle)
+waiting.state                             // → 'needs-permission'
+waiting.fileName                          // → 'planfile.html'
+planfile.store.tx('Add board', (t) => t.create('board', { name: 'Made while waiting' }))
+planfile.file.status.dirty                // → true
+const status = await planfile.file.reconnect()   // in a real page: from a click
+status.state                              // → 'linked'
+status.dirty                              // → false
+```
+
 ### 5.3 Saving
 
-While `linked`, the engine saves by itself (S6): a change schedules a write 400 ms later; changes that keep coming force a write 2,000 ms after the first unsaved one; a change that arrives during a write is written 250 ms after it finishes. When the page is hidden or left, the pending save is flushed.
+While `linked`, the engine saves by itself (S6): a change schedules a write 400 ms later; changes that keep coming force a write 2,000 ms after the first unsaved one; a change that arrives during a write is written 250 ms after it finishes. A save that a timer asked for gives way when another save came to an end while it waited its turn on the queue; what that one left unsaved goes out 250 ms after it. When the page is hidden or left, the pending save is flushed.
 
 A save:
 
-1. writes nothing when the content in memory equals the file's content (S7): an idle app never touches the file;
+1. writes nothing when the content in memory equals the file's content (S7): an idle app never touches the file. Stamps are content, so a change followed by its undo is still a change and is written, once;
 2. looks at the file first, and merges any outside change before writing (S2, [5.4](#54-outside-changes));
 3. sets the header: `rev` one more than the larger of memory and disk, `savedAt`, `savedBy`, `hlc`;
 4. puts the new data text and the title into the file text it last read, leaving every other character alone;
 5. checks that the text about to be written holds exactly the intended data (S3), writes it in one atomic step (S4), and reads it back. A failed or interrupted write leaves the old file intact.
 
-**`file.saveNow()`** flushes the pending save and resolves with the status when it is done. Where saving is not possible (`unlinked`, `needs-permission`, `unsupported`) it writes the draft at once instead. It resolves with the status even when the write failed; it rejects only with `E_READONLY`. Bind it to Ctrl+S.
+**`file.saveNow()`** flushes the pending save, without giving way as a timer's save does, and resolves with the status when it is done. Where saving is not possible (`unlinked`, `needs-permission`, `unsupported`) it writes the draft at once instead. It resolves with the status even when the write failed; it rejects only with `E_READONLY`. Bind it to Ctrl+S.
 
 **When a write fails (S8)** the workspace stays dirty, an `error` event is emitted, the draft is written, and the state becomes `error` (retrying) or, for a permission failure, `needs-permission` (no retries: the user has to click).
 
@@ -606,11 +639,50 @@ There is no "which version do you want?" question. The merge decides, the same w
 
 Counters (`ws.cardSeq`) are never recorded. A save from another tab that simply brings newer values therefore leaves the journal empty.
 
+**A buried edit.** When the other side deleted a record that this tab had an unsaved edit on, the deletion wins: the record becomes a tombstone that still holds the edit. The journal records this as one entry for the field `deleted`, with `kept: true` and `discarded: false`. Restoring the record brings the edit back into view. (A deletion of a record this tab had not touched is not recorded, except by `mergeFrom`, which records every deletion the other copy brings in this form.)
+
+In the example an outside writer removes a card's line from the file while this tab has an unsaved rename of that card:
+
+```js browser linked
+const { extractDataText, parseDataText, serializeData } = planfile.core
+const heard = new Promise((resolve) => planfile.on('conflict', resolve))
+planfile.store.tx('Rename card', (t) => t.update('c_docs', { title: 'Write the docs' }))
+
+const text = await (await handle.getFile()).text()     // the outside writer: a hand edit that
+const dataText = extractDataText(text)                 // removes the line and leaves the header alone
+const data = parseDataText(dataText)
+data.records = data.records.filter((r) => r.id !== 'c_docs')
+const writable = await handle.createWritable()
+await writable.write(text.replace(dataText, serializeData(data)))
+await writable.close()
+
+const entry = await heard
+Object.keys(entry)                  // → ['at', 'id', 'field', 'kept', 'discarded', 'source']
+entry.id                            // → 'c_docs'
+entry.field                         // → 'deleted'
+entry.kept                          // → true
+entry.discarded                     // → false
+entry.source                        // → 'disk'
+planfile.journal.length             // → 1
+planfile.store.get('c_docs')        // → undefined
+planfile.store.tx('Restore card', (t) => t.restore('c_docs'))
+planfile.store.get('c_docs').title  // → 'Write the docs'
+```
+
 ### 5.6 Drafts
 
-While the workspace is dirty and cannot be saved (`unlinked`, `needs-permission`, `error`, `conflict`, `unsupported`, or `readonly-newer` after the file became newer), the engine keeps the unsaved data text as a draft in `localStorage`, at most once a second, on `saveNow()`, and when the page is hidden or left (K1). The key is `planfile:draft:<docId>`, or `planfile:draft:new:<page address>` for a workspace that had no `docId` when it was loaded. A draft above 1,000,000 characters goes to the IndexedDB database `planfile-drafts`. A successful save removes the draft (K2).
+While the workspace is dirty and cannot be saved (`unlinked`, `needs-permission`, `error`, `conflict`, `unsupported`, or `readonly-newer` after the file became newer), the engine keeps the unsaved data text as a draft in `localStorage`, at most once a second, on `saveNow()`, and when the page is hidden or left (K1). A draft above 1,000,000 characters goes to the IndexedDB database `planfile-drafts`. A successful save removes the draft (K2).
 
-When a page boots, and after `open()`, the engine looks for a draft of the workspace (K3). One that would change nothing is deleted silently. Any other is announced with `draft-found` and waits: the engine never restores a draft unasked. Until it is restored or discarded, new drafts include it and a save does not remove it.
+**Where the draft is kept.** The key follows the file, so that the page which is loaded next finds it:
+
+- `planfile:draft:<docId>` once the file holds a `docId`. "The file" is the linked file as the engine last read or wrote it, or the text the page was loaded with when nothing was ever linked.
+- `planfile:draft:new:<page address>` while the file holds none: a fresh file that has never been saved. The `docId` the workspace gets in memory with its first edit does not change the key; the first save into the file does, and a draft that is still needed then moves to the new key. (A file without a `docId` that `open()` brought into the tab is not the page's own file: its draft goes under the `docId` its first edit mints.)
+
+An interface never reads these keys. They matter for one thing: every copy of a workspace opened in the same browser profile shares the `docId` key, so a draft made in one copy is offered in the other too.
+
+When a page boots, and after `open()`, the engine looks for a draft of the workspace (K3). A page whose file holds a `docId` looks under that key; when a booting page finds nothing there, it also looks under its `new:` key and takes a draft whose data carries the same `docId` (a draft written before the file's first save). One that would change nothing is deleted silently. Any other is announced with `draft-found` and waits: the engine never restores a draft unasked. Until it is restored or discarded, new drafts include it and a save does not remove it.
+
+A draft found under the `new:` key by a file that still has no `docId` comes from the same fresh file, so its `docId` is not compared: it is merged even when an edit made before the decision has given the workspace another `docId`, and the workspace keeps the `docId` it has.
 
 | Member | Does |
 | --- | --- |
@@ -638,7 +710,7 @@ The engine keeps copies of the data text in the IndexedDB database `planfile-sna
 
 | Method | Does |
 | --- | --- |
-| `file.snapshots()` | Resolves with the snapshots of this workspace, newest first: `[{ id, docId, at, reason, size }]`. `reason` is `save`, `merge`, `migration`, `update-app` or `overwrite`; `size` is the length of the data text. An empty array when storage is unavailable. |
+| `file.snapshots()` | Resolves with the snapshots of this workspace, newest first: `[{ id, docId, at, reason, size }]`. `reason` is `save`, `merge`, `migration`, `update-app` or `overwrite`; `size` is the length of the data text. An empty array when storage is unavailable. Snapshots that this page kept before the workspace had a `docId` (the migration snapshot of a file that was never saved) have `docId: null`; they are listed too, until the page is reloaded. After that they are still stored and `restoreSnapshot(id)` still takes their id. |
 | `file.restoreSnapshot(id)` | Makes the live records equal to the snapshot's, in one undoable transaction (label `'Restore snapshot'`). Records made since are deleted, records deleted since are restored, counters are not lowered. Resolves with the number of records changed. Rejects with `E_NOT_FOUND` for an unknown id, `E_DIFFERENT_DOC` for a snapshot of another workspace, and `E_READONLY` on a read-only store. |
 
 ```js browser linked
@@ -658,14 +730,14 @@ All browser storage is best effort (K5). When `localStorage` or IndexedDB is una
 
 ### 5.8 Other files
 
-**`file.downloadCopy()`** builds a complete file from the running app and the current data, hands it to the browser as a download named after the workspace (`<name>.html`; `Planfile.html` for a workspace without a name), and returns the file's text. It is synchronous, works in every browser and in every state, and changes nothing: a dirty workspace stays dirty. It throws `E_READONLY` only when the page was loaded with newer data.
+**`file.downloadCopy()`** builds a complete file from the running app and the current data, hands it to the browser as a download named after the workspace (`<name>.html`; `Planfile.html` for a workspace without a name), and returns the file's text. It is synchronous, works in every browser and in every state, and changes nothing: a dirty workspace stays dirty. It throws `E_READONLY` when the page was loaded with newer data. Like a save, it checks the text it built before handing it out (S3), for an unchanged workspace as for a changed one, and throws `E_SERIALIZE` without downloading anything when that text would not give its data back. Only a page from a hand-made file, whose styles or script spell the data block's marker, gets that.
 
 **`file.saveAs({ separate, handle })`** writes a complete file (the running app and the current data) into another file and links to that one. The file that was linked before is left as it is. Without `handle` it calls `showSaveFilePicker`.
 
 - Without `separate`, the new file is another copy of the same workspace: the same `docId`. The two can be merged later.
 - With `separate: true` the copy gets a new `docId` and is a workspace of its own from then on. A change event with the label `'docId'` and no changes is emitted.
 
-It resolves with the status. It rejects with `E_STATE` when there is no picker and no `handle`, `E_VALIDATION` when `handle` is not a handle, `E_READONLY`, the browser's `AbortError` when the picker is closed, and with the write's own error when the file cannot be written (the `docId` is then put back).
+It resolves with the status. It rejects with `E_STATE` when there is no picker and no `handle`, `E_VALIDATION` when `handle` is not a handle, `E_READONLY`, the browser's `AbortError` when the picker is closed, and with the write's own error when the file cannot be written (the `docId` is then put back). `saveAs` and `newWorkspace` do not ask about permission and never wait in `needs-permission`: they write first, and a handle the browser has not granted makes them reject with the browser's `NotAllowedError`, the tab staying linked to the file it had. (A handle fresh from `showSaveFilePicker` is granted.)
 
 **`file.newWorkspace(name, { handle })`** makes an empty workspace with the given name and a new `docId`.
 
@@ -687,18 +759,42 @@ const after = await planfile.file.overwrite()   // rewrites the whole file from 
 after.state                                // → 'linked'
 ```
 
-**`file.open(handle)`** replaces the workspace in this tab with the file's (P4). Unsaved work is first kept as a draft of the old workspace, where a page loaded from the old file will find it. Then the file is loaded (a change event with the origin `load`; undo is cleared), the engine links to it, looks for a draft of that workspace, and saves if loading had to migrate or repair anything. Without an argument it calls `showOpenFilePicker`. It resolves with the status and rejects like the first two rows of the linking table, plus `E_VALIDATION`, `E_STATE` (no picker) and `E_READONLY`.
+**`file.open(handle)`** replaces the workspace in this tab with the file's (P4). Unsaved work is first kept as a draft of the old workspace, where a page loaded from the old file will find it. Then the file is loaded (a change event with the origin `load`; undo is cleared), the engine links to it, looks for a draft of that workspace, and saves if loading had to migrate or repair anything. Without an argument it calls `showOpenFilePicker` and asks for write permission while the click still counts. It resolves with the status and rejects like the first two rows of the linking table, plus `E_VALIDATION`, `E_STATE` (no picker) and `E_READONLY`.
+
+Two cases to know:
+
+- **The browser has not granted write access to the file.** `open` reads first, so the workspace is loaded all the same; the state is then `needs-permission` at once, not `linked`, and `reconnect()` from a click finishes the link.
+- **The file holds exactly what the tab already holds** (the tab's own file, opened again). Undo and redo are cleared like after any load, and one change event with the origin `load` and no changes says so. The file engine sends it, to `planfile.on('change', …)` only ([4.5](#45-change-events)), and only when there was something to undo or redo.
+
+```js browser linked
+const seen = []
+planfile.on('change', (e) => seen.push(e.origin + ', ' + e.changes.length + ' changes'))
+planfile.store.canUndo                    // → true
+const status = await planfile.file.open(handle)   // the file this tab is linked to, unchanged
+status.state                              // → 'linked'
+seen                                      // → ['load, 0 changes']
+planfile.store.canUndo                    // → false
+await planfile.file.open(handle)          // nothing to undo this time: no event
+seen.length                               // → 1
+```
+
+```js browser
+const status = await planfile.file.open(lockedHandle)   // readable, but not granted for writing
+status.state                              // → 'needs-permission'
+status.fileName                           // → 'planfile.html'
+(await planfile.file.reconnect()).state   // → 'linked'
+```
 
 **`file.mergeFrom(handleOrText)`** merges another copy of this workspace into it: the conflict copy a sync tool left behind, a backup, a download (N4). It takes a handle, the text of a file, or a data text. It keeps a snapshot first, merges (one change event with the origin `merge`), repairs card numbers, and resolves with `{ changes, conflicts }`. The result is then saved, or drafted, like any other change. A merge cannot be undone; the snapshot is the way back. It rejects with `E_VALIDATION` (neither a handle nor a text), `E_NOT_PLANFILE`, `E_NEWER_SCHEMA`, `E_MIGRATION`, and `E_DIFFERENT_DOC` when the other file is another workspace. A copy that has no `docId` yet is accepted.
 
 **`file.updateApp(sourceText, { force })`** replaces the app code in the linked file with the app of another Planfile file and keeps the data (`docs/SPEC.md` section 12.3). `sourceText` is the whole text of that other file.
 
-1. It checks the source: it must have both code blocks, a build id and a schema at least as new as the data's. An older build is refused unless `force` is true. The same build is accepted, and handled like any other: the file is written and `reload-required` is emitted.
+1. It checks the source: it must have both code blocks, a build id and a schema at least as new as the data's. An older build is refused unless `force` is true; "older" is judged against the app in the file, not the running page, and the schema check comes first and cannot be forced. The same build is accepted, and handled like any other: the file is written and `reload-required` is emitted. (The command-line `update-app` writes nothing in that case.)
 2. It keeps a snapshot.
 3. It writes the source's app with this workspace's data and title, through the normal save path.
 4. It emits `reload-required` with `{ reason: 'app-updated' }` and resolves with the status.
 
-The page keeps running the old app, and keeps saving into the new file, until it is reloaded. The new app migrates the data when it boots. It rejects with `E_STATE` unless the state is `linked` or `error`, or when the file cannot be written at the moment; with `E_NOT_PLANFILE`, `E_NEWER_SCHEMA` (the source app is older than the data) or `E_OLDER_BUILD` for an unsuitable source; with `E_READONLY`; and with the write's own error, in which case the state is unchanged.
+The page keeps running the old app, and keeps saving into the new file, until it is reloaded. The new app migrates the data when it boots. It rejects with `E_STATE` unless the state is `linked` or `error`, or when the file cannot be written at the moment; with `E_NOT_PLANFILE` (the source lacks a code block, a build id or a schema, or spells the data block's marker more than once, which no file Planfile wrote does), `E_NEWER_SCHEMA` (the source app is older than the data) or `E_OLDER_BUILD` for an unsuitable source; with `E_READONLY`; and with the write's own error, in which case the state is unchanged.
 
 ```js browser linked
 const text = planfile.file.downloadCopy()
@@ -820,14 +916,14 @@ diffData(a, adopted).map((c) => c.kind + ' ' + c.id + ' ' + c.fields.join(',')) 
 | Event | When | Payload |
 | --- | --- | --- |
 | `ready` | Once, when boot has finished. A listener added later never hears it: use `planfile.whenReady`. | The status, as `file.status` gives it. |
-| `change` | After every change to the store. | The change event of [section 4.5](#45-change-events). |
+| `change` | After every change to the store, and once from the file engine: when `file.open()` loaded a file that changed nothing but cleared undo or redo. | The change event of [section 4.5](#45-change-events). |
 | `status` | Whenever a field of `file.status` has changed. | The status. |
 | `error` | A write failed (every attempt, retries included); the linked file became unusable (`conflict`); watching the file failed (once per run of failures); boot could not finish looking for a draft or a remembered file. | `{ code, message, cause }`. `code` is an engine code or a `DOMException` name; `cause` is the error object. |
-| `conflict` | A merge discarded a value this tab held. Not the same thing as the `conflict` state, which is announced by `status` and `error`. | The journal entry: `{ at, id, field, kept, discarded, source }` ([5.5](#55-the-conflict-journal)). |
+| `conflict` | A merge discarded a value this tab held, or buried an unsaved edit under a deletion. Not the same thing as the `conflict` state, which is announced by `status` and `error`. | The journal entry: `{ at, id, field, kept, discarded, source }` ([5.5](#55-the-conflict-journal)). |
 | `app-changed` | The app code in the linked file was replaced from outside (another tab's `updateApp`, the command-line tool, a newer copy from a sync tool). | `{ build }`: the build id now in the file, or `null` if it cannot be read. |
 | `reload-required` | This app must not go on as it is. | `{ reason }`: `'newer-schema'` (the linked file now has a newer schema; saving has stopped) or `'app-updated'` (`updateApp` replaced the app in the file). |
 | `draft-found` | A draft of unsaved changes exists that would change the workspace: at boot, and after `open()`. | `{ at, baseMatches }`, the same as `file.draft`. |
-| `clock-skew` | The data holds a stamp more than 24 hours ahead of this device's clock. Emitted once, until the skew has gone. Checked at boot, after every merge and after `open()`. | `{ stamp, at }`: the highest stamp seen, and the time now (ISO 8601). |
+| `clock-skew` | The data holds a stamp more than 24 hours ahead of this device's clock. Emitted once, until the skew has gone. Checked at boot, after every merge, when an outside writer changed nothing in the linked file but its header, and after `open()`. | `{ stamp, at }`: the highest stamp seen, and the time now (ISO 8601). |
 | `storage-unavailable` | `localStorage` or IndexedDB failed. Emitted once per page load. | `{ message }`. |
 
 **Events raised during boot** (`draft-found`, `clock-skew`, `storage-unavailable`, a `status`) are held back and delivered right after `ready`, before `whenReady` resolves. A listener added after that reads `file.status` and `file.draft` instead.
@@ -847,10 +943,10 @@ Every error the engine raises on purpose is a `PlanfileError`: an `Error` whose 
 
 | Code | When |
 | --- | --- |
-| `E_NOT_PLANFILE` | A text is not a workspace: no data block, not JSON, `format` is not `planfile`, `schema` is not a whole number, `records` or `quarantine` is not a list. From `core.parseDataText`, `file.link`, `file.open`, `file.mergeFrom`; from `file.updateApp` when the source lacks a code block, a build id or a schema; in `planfile.bootError`; in `status.error` when the linked file is unreadable. |
+| `E_NOT_PLANFILE` | A text is not a workspace: no data block, not JSON, `format` is not `planfile`, `schema` is not a whole number, `records` or `quarantine` is not a list. From `core.parseDataText`, `file.link`, `file.open`, `file.mergeFrom`; from `file.updateApp` when the source lacks a code block, a build id or a schema, or spells the data block's marker more than once; in `planfile.bootError`; in `status.error` when the linked file is unreadable. |
 | `E_NEWER_SCHEMA` | The data's schema is newer than the app: `file.link`, `file.open`, `file.mergeFrom`; `file.updateApp` when the source app is older than the data; in `status.error` after the linked file became newer. |
 | `E_MIGRATION` | Data with an older schema and no migration to the app's schema: `file.link`, `file.open`, `file.mergeFrom`, and `planfile.bootError` for the page's own data. Also `core.mergeData` on two copies with different schemas. |
-| `E_DIFFERENT_DOC` | Two different workspaces: `file.link`, `file.mergeFrom`, `file.restoreSnapshot`, `core.mergeData`; `file.reconnect` when the remembered file no longer matches the page; in `status.error` when the linked file now holds another workspace. |
+| `E_DIFFERENT_DOC` | Two different workspaces: `file.link`, `file.mergeFrom`, `file.restoreSnapshot`, `core.mergeData`; `file.reconnect` when the remembered file no longer matches the page, or when the file that waited for its click turns out to hold another workspace; in `status.error` when the linked file now holds another workspace. |
 | `E_VALIDATION` | A value the store cannot accept: a wrong kind or a too long string, a name that is not a type, field or id, `deleted` in a patch, conflicting arguments to `t.move`, removing `ws`, a `tx` without a function. Also a `file` method given something that is not a handle, and an invalid name for `file.newWorkspace`. |
 | `E_NOT_FOUND` | No live record has the id given to `t.update` or `t.move` (or to their `before` or `after`); no record at all has the id given to `t.remove` or `t.restore`; `file.restoreSnapshot` with an unknown id. |
 | `E_REQUIRED` | `t.create` without a required field; `t.update` clearing a required field or `pos`; `t.move` with `parent: null`. |
@@ -859,11 +955,11 @@ Every error the engine raises on purpose is a `PlanfileError`: an `Error` whose 
 | `E_READONLY` | A change to a read-only store; a writing `file` method in `readonly-newer` ([5.1](#51-status-and-states)). |
 | `E_STATE` | The operation is not possible now: a transaction inside a transaction, `t` used after its transaction, a store method called inside a transaction; a picker method in a browser without pickers; `file.reconnect` outside `needs-permission`; `file.overwrite` with no linked file; `file.updateApp` without a linked, readable file or while the file cannot be written; `file.restoreDraft` with no draft; `file.restoreSnapshot` when a record has another type in the snapshot than it has now. |
 | `E_ORDER` | `core.keyBetween` given keys that are out of order or not of its scheme. The store handles this itself by rebalancing. |
-| `E_SERIALIZE` | The engine's own check of the text it was about to write failed (S3). Nothing was written and the draft is kept. Appears in `status.error` and the `error` event. It means a bug in the engine. |
+| `E_SERIALIZE` | The engine's own check of the text it was about to write failed (S3). Nothing was written and the draft is kept. Appears in `status.error` and the `error` event for a save and for `file.overwrite`; `file.saveAs` and `file.newWorkspace` reject with it and `file.downloadCopy` throws it. It means a bug in the engine, or a page from a hand-made file whose styles or script spell the data block's marker. |
 | `E_OLDER_BUILD` | `file.updateApp` with a source whose build is older than the file's, without `force`. |
 | `E_USAGE`, `E_IO` | The command-line tool only (`docs/AGENTS.md`): a wrong command line; a disk failure the operating system gave no code for. |
 
-Errors that are not `PlanfileError`s also reach the interface, from the browser. They have a `name` and no string `code`: `AbortError` when the user closes a picker (not a failure; ignore it), `NotAllowedError` and `SecurityError` for refused permission, `NotFoundError` for a file that was moved or deleted, `QuotaExceededError` for a full disk. In `status.error` and in the `error` event, `code` holds that name. To handle both kinds:
+Errors that are not `PlanfileError`s also reach the interface, from the browser. They have a `name` and no string `code`: `AbortError` when the user closes a picker (not a failure; ignore it), `NotAllowedError` and `SecurityError` for refused permission (`file.saveAs` and `file.newWorkspace` reject with it when their handle is not granted; `link` and `open` answer `needs-permission` instead), `NotFoundError` for a file that was moved or deleted, `QuotaExceededError` for a full disk. In `status.error` and in the `error` event, `code` holds that name. To handle both kinds:
 
 ```js
 try {
@@ -885,7 +981,7 @@ handleStore.put(key, handle)
 handleStore.delete(key)
 ```
 
-Each method may answer directly or with a promise. `key` is `<docId>\u001f<file name>`, with the text `null` for a workspace that has no `docId` yet; the engine stores the handle again under the new key once the `docId` exists. A handle the seam returns is used only if its `name` is the page's file name and its file holds the data text the page was loaded with, exactly as for a real remembered handle.
+Each method may answer directly or with a promise. `key` is `<docId>\u001f<file name>`, with the text `null` for a workspace that has no `docId` yet; when the `docId` under the linked handle changes (the first save of a fresh file writes the one its first edit minted; `saveAs({ separate: true })` given the very handle object the tab is linked to makes a new one), the engine stores the handle under the new key and deletes the old one. It deletes a key at no other time but in `unlink()`. A handle the seam returns is used only if its `name` is the page's file name and its file holds the data text the page was loaded with, exactly as for a real remembered handle.
 
 The seam exists because a test's fake handle cannot be stored in IndexedDB. With it, a test can hand a freshly loaded page a handle that needs permission (here `fakeHandle` is such a fake, made before the app boots, whose `queryPermission` answers `'prompt'`):
 
@@ -899,6 +995,6 @@ window.__planfileTest = {
 }
 ```
 
-The page then boots in `needs-permission` with the fake's name in `status.fileName`, and `file.reconnect()` links it.
+The page then boots in `needs-permission` with the fake's name in `status.fileName`, and `file.reconnect()` links it. No seam is needed for the same thing after boot: `link` and `open` take such a handle directly and answer `needs-permission` ([5.2](#52-linking)).
 
 Everything else a test needs is the public surface above: tests pass handles to `link`, `open`, `saveAs` and `newWorkspace` instead of clicking pickers. The helpers the browser tests install in the page (`window.__t`, the fake handle of `tests/lib/fake-handle.mjs`) belong to the test harness, not to the app; `docs/INTERNALS.md` describes them.

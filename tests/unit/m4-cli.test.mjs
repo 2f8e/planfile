@@ -211,6 +211,10 @@ write('next.html', next.html)
   t.ok(failed(noSource, 1, /cannot read missing\.html/) && !existsSync(p('n2.html')), 'C2 new from a missing file: exit 1, nothing created', flat(show(noSource)))
   const longName = cli('new', 'n3.html', '--name', 'x'.repeat(201), '--from', 'seed.html')
   t.ok(failed(longName, 1, /E_VALIDATION/) && !existsSync(p('n3.html')), 'C2 new with a name over 200 characters: exit 1, nothing created', flat(show(longName)))
+  // DECISIONS 36: a hand-made source whose styles spell the data marker would get the data spliced in at the wrong place
+  write('twice.html', built.html.replace('</style>', '/* a note that spells id="planfile' + '-data" */</style>'))
+  const twice = cli('new', 'n4.html', '--name', 'X', '--from', 'twice.html')
+  t.ok(read('twice.html') !== built.html && failed(twice, 1, /marker more than once.*E_NOT_PLANFILE/) && !existsSync(p('n4.html')), 'C2 new from a source that spells the data block marker twice: exit 1, nothing created', flat(show(twice)))
   t.eq(tempFiles(), [], 'C2 failed runs of new leave no temp file')
 }
 

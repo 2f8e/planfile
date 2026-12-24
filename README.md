@@ -27,7 +27,7 @@ The build is deterministic: the same sources give the same bytes, and the build 
 
 1. Build.
 2. Open `dist/planfile.html` in Chrome or Edge. On Windows with the repository inside WSL, copy the file to a Windows drive first: a file under `\\wsl.localhost\…` cannot be linked.
-3. Click **Link file** and choose the file you just opened. From then on every change is saved into it. Every build, and every test run, replaces `dist/planfile.html`: copy the file somewhere else before you put work into it.
+3. Click **Link file**, choose the file you just opened, and let the browser save changes to it when it asks. From then on every change is saved into it. (If you refuse, the status line says `needs-permission`, and **Reconnect** asks again.) Every build, and every test run, replaces `dist/planfile.html`: copy the file somewhere else before you put work into it.
 4. Add a board, a list and a few cards with the `+` buttons, reload the page, and the data is there.
 
 The same file can be opened in a text editor or changed with the command-line tool while the app has it open; the app picks the change up within about a second.
@@ -70,6 +70,7 @@ The other commands are `validate`, `list`, `get`, `merge`, `git-merge`, `update-
 
 ```text
 package.json           "type": "module", no dependencies; scripts: build, test
+LICENSE                the MIT licence
 src/core/              pure logic, runs in Node and in the browser: stamps, ids, ordering keys, the registry
                        of record types, the file format, loading, the store, merge, migrations
 src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles
@@ -116,6 +117,6 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 
 ## Licence
 
-MIT.
+MIT: see [LICENSE](LICENSE).
 
 The design follows [offidia](https://github.com/cr545l/offidia) (MIT), a note-taking app built the same way: one HTML file that holds the app and its data and writes itself back to disk. Planfile reimplements that idea for projects and leaves documents to offidia.

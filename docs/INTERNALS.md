@@ -67,7 +67,7 @@ export function fillMissing(data, stamp)  // → { data, changed }
 export function quarantineReason(entry)   // why an entry would be quarantined on its own, or null if it looks valid
 ```
 - `normaliseData` applies R8 and R9. `data` is normalised data. A record goes to quarantine whole when: it is not a plain object; `id` fails `isId`; `type` fails `isTypeName`; the id repeats an earlier record's; a key other than the reserved ones fails `isFieldName`; `c` is present and fails `isStamp`; `fu` is present and is not an object of field-name → stamp; a known field fails `normaliseValue`. Existing `raw.quarantine` entries are kept first, in order; newly quarantined records are appended verbatim.
-- `problems`: `[{ where: 'quarantine', id, reason, entry }]` for every quarantine entry (old ones use `quarantineReason(entry) || 'quarantined earlier'`).
+- `problems`: `[{ where: 'quarantine', id, reason, entry }]` for every quarantine entry (old ones use `quarantineReason(entry)`, else `duplicate id <id>: a record has it` when a live record has the entry's id, else `quarantined earlier`; the duplicate wording is added by `store.problems`).
 - `changed` is true when any value was repaired (`fixed`), any record was newly quarantined, or the `ws` record had to be added. If no record has id `ws`, add `{ id: 'ws', type: 'workspace', c: SEED_STAMP }`.
 - `fillMissing` applies R10: a record without `c` gets `c = stamp`; an ordered record (per `isOrdered(type)`) without `pos` gets a key after the last sibling (siblings: same type, same value of `parentField(type)`), with `fu.pos = stamp` when the record already had a `c`. Returns new canonical records; untouched records keep their identity.
 
