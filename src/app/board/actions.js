@@ -52,16 +52,22 @@ export function renameList(store, listId, name) {
 
 /**
  * "Add card" or "Add 3 cards": one card per title at the end of the list, all in one transaction. In a list that
- * completes its cards (`doneRule`) they start done. → the card ids, in order; [] when there is no title.
+ * completes its cards (`doneRule`) they start done. `each(t, id)`, when given, is called for every card inside the
+ * transaction, right after it is made (a lane puts the card where it belongs). → the card ids, in order; [] when
+ * there is no title.
  */
-export function addCards(store, listId, titles, { now = Date.now } = {}) {
+export function addCards(store, listId, titles, { now = Date.now, each = null } = {}) {
   const names = titles.map(clean).filter(Boolean)
   if (!names.length) return []
   return store.tx(names.length === 1 ? 'Add card' : 'Add ' + names.length + ' cards', (t) => {
     const list = t.get(listId)
     const done = !!list && store.value(list, 'doneRule') === true
     const stamp = done ? instant(now) : null
-    return names.map((title) => t.create('card', done ? { list: listId, title, done: true, doneAt: stamp } : { list: listId, title }))
+    return names.map((title) => {
+      const id = t.create('card', done ? { list: listId, title, done: true, doneAt: stamp } : { list: listId, title })
+      if (each) each(t, id)
+      return id
+    })
   })
 }
 

@@ -111,6 +111,15 @@ const isDone = (store, ...ids) => ids.map((id) => (store.value(store.get(id), 'd
   void [doing]
 }
 
+// ---- addCards and each ----
+{
+  const { store, fresh, todo } = open()
+  const made = addCards(store, todo, ['X', 'Y'], { each: (tx, id) => tx.update(id, { desc: 'put by a lane' }) })
+  t.eq([made.map((id) => store.get(id).desc), fresh()], [['put by a lane', 'put by a lane'], ['local:Add 2 cards']], 'addCards: each(t, id) is called for every card inside the transaction that makes it')
+  store.undo()
+  t.eq(titles(store, todo), 'ABCDE', 'and one undo takes the cards back, with what each did')
+}
+
 // ---- the single-card actions still make what they made ----
 {
   const { store, fresh, todo, done, a, b } = open()
