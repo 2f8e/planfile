@@ -14,6 +14,7 @@ Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files
 - [x] M5 boot and public surface
 - [x] M6 persistence
 - [x] M7 replacing the app, workbench, scale, documents
+- [ ] M8 board interface (`docs/BOARD.md`)
 
 ## Build (section 5)
 
@@ -142,3 +143,30 @@ Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files
 - [x] C1 atomic writes — `tests/unit/m4-cli.test.mjs`
 - [x] C2 clean failures — `tests/unit/m4-cli.test.mjs`
 - [x] C3 hand-editing documented — `tests/unit/m4-cli.test.mjs`
+
+## Board interface (docs/BOARD.md)
+
+A box is ticked only when a browser test drives the feature with real pointer or keyboard input in the built file, and a screenshot of it has been looked at.
+
+- [ ] U1 board canvas: lists as columns, cards, sideways scroll, empty state
+- [ ] U2 lists: add, rename, reorder by drag, collapse, archive; list menu (sort, move all cards, copy list, done-list rule)
+- [ ] U3 cards: add with the composer, several lines pasted become several cards, rename, card numbers
+- [ ] U4 drag cards within and between lists: mouse, touch long-press, edge auto-scroll, Escape cancels
+- [ ] U5 card dialog: title, description with Markdown, labels, due date, checklist, timestamps
+- [ ] U6 labels: create, rename, recolour, delete; chips on cards
+- [ ] U7 due dates: badge by state (overdue, soon, done)
+- [ ] U8 done: tick on the card, done-list rule
+- [ ] U9 filters: text, labels, due, hide completed
+- [ ] U10 keyboard navigation and shortcuts
+- [ ] U11 archive drawer: archive, restore and delete cards and lists; archive all completed; clean-up age
+- [ ] U12 boards: switcher, create, rename, reorder, archive, delete
+- [ ] U13 undo and redo: buttons, keys, toasts with Undo
+- [ ] U14 file bar: status chip, connect, banners (needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems)
+- [ ] U15 file menu: save as, new workspace, open, download copy, merge another file, update app, snapshots, diagnostics
+- [ ] U16 outside changes: the board repaints; an open dialog, inline input and drag survive; a deleted card closes its dialog
+- [ ] U17 themes: light, dark, system
+- [ ] U18 sizes: 2560, 1280 and 360 pixels wide
+- [ ] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive
+- [ ] U20 safety: hostile text in titles, labels and Markdown never becomes markup
+- [ ] U21 import of a board from the offidia kanban plugin
+- [ ] U22 workspace name and page title
