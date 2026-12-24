@@ -91,7 +91,7 @@ await run(async () => {
     const tile = '<card-tile ' + ids.t2 + '>'
     const edit = '<card-menu ' + ids.t2 + '>'
     await d.cardMenu(ids.t2)
-    await see(p, 'rows', [], full, 'with the other modules there, the menu offers Open card, Labels…, Due date… and Archive as well')
+    await see(p, 'rows', [], full, 'with the other modules there, the menu offers Open card, Labels…, Dates… and Archive as well')
     await step(p, '"Open card" writes nothing', () => d.T('card-menu-open').click(), [])
     t.eq([await B(p, 'calls'), await B(p, 'pop'), await B(p, 'focus')], [[['openCard', ids.t2, tile]], null, ['card-tile', ids.t2]], 'openCard(the card, its tile): the tile outlives a redraw, so the dialog can return the keyboard to it')
     await d.cardMenu(ids.t2)
@@ -99,7 +99,7 @@ await run(async () => {
     t.eq([await B(p, 'calls'), await B(p, 'pop')], [[['labelPicker', ids.t2, edit]], null], '"Labels…": labelPicker(the card, the quick-edit button), with this menu closed first so that the picker can open on the same button')
     await d.cardMenu(ids.t2)
     await d.T('card-menu-due').click()
-    t.eq(await B(p, 'calls'), [['duePicker', ids.t2, edit]], '"Due date…": duePicker(the card, the quick-edit button)')
+    t.eq(await B(p, 'calls'), [['duePicker', ids.t2, edit]], '"Dates…": duePicker(the card, the quick-edit button)')
     await B(p, 'quiet')
     await d.cardMenu(ids.t2)
     await step(p, '"Archive" hands the card to archiveCards and writes nothing itself', () => d.T('card-menu-archive').click(), [])
@@ -300,7 +300,7 @@ await run(async () => {
     // ---- the numbers of the built-in rows, written down in docs/BOARD.md: a part at every half step ----
     for (const n of [5, 15, 25, 35, 45, 55, 65, 75, 85, 95]) await part('cardMenu', one('c' + n, n))
     await d.cardMenu(ids.t2)
-    await see(p, 'shape', [], ['made-c5'].concat(among(REAL, [['card-menu-open', 'made-c15'], ['card-menu-labels', 'made-c25'], ['card-menu-due', 'made-c35'], ['card-menu-move', 'made-c45'], ['card-menu-top', 'made-c55'], ['card-menu-bottom', 'made-c65'], ['card-menu-duplicate', 'made-c75'], ['card-menu-done', 'made-c85'], ['card-menu-archive', 'made-c95']])), 'card menu: Open card is 10, Labels… 20, Due date… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, the done row 80, Archive 90 (its line stays right above it): a part of 5, 15, … 95 stands before, between and after them')
+    await see(p, 'shape', [], ['made-c5'].concat(among(REAL, [['card-menu-open', 'made-c15'], ['card-menu-labels', 'made-c25'], ['card-menu-due', 'made-c35'], ['card-menu-move', 'made-c45'], ['card-menu-top', 'made-c55'], ['card-menu-bottom', 'made-c65'], ['card-menu-duplicate', 'made-c75'], ['card-menu-done', 'made-c85'], ['card-menu-archive', 'made-c95']])), 'card menu: Open card is 10, Labels… 20, Dates… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, the done row 80, Archive 90 (its line stays right above it): a part of 5, 15, … 95 stands before, between and after them')
     t.eq(await B(p, 'focus'), ['made-c5', null], 'the keyboard is on the first row, which is a part\'s')
     await d.press('ArrowDown', 'ArrowDown')
     t.eq(await B(p, 'focus'), ['made-c15', null], 'the arrow keys walk the rows of parts and the built-in rows alike')

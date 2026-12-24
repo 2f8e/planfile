@@ -427,6 +427,11 @@ function madeUpParts() {
   window.__part = part
   window.__parts = (ctx) => {
     const s = ctx.store
+    // The product's own stand-in for the due badge (the part `dates` of src/app/board/due.js, which is mounted after
+    // this) is set aside on these pages: one part at most replaces a piece, and of two the product's is first by key.
+    const tiles = ctx.parts.tile
+    const hand = tiles.push
+    tiles.push = (...parts) => hand.apply(tiles, parts.filter((one) => !(one && one.key === 'dates' && one.replaces === 'due')))
     const title = (card) => s.value(card, 'title') || ''
     const ws = () => s.value(s.get('ws'), 'name') || ''
     const said = (card) => s.children(card.id, 'comment').length

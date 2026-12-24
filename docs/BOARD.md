@@ -107,7 +107,8 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `openCard(cardId, fromEl)`: open the card dialog; the focus returns to `fromEl` when it closes.
 - `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`: open that menu as a popover on the anchor.
 - `labelPicker(cardId, anchorEl)`: popover to tick labels on the card, and to create and edit labels.
-- `duePicker(cardId, anchorEl)`: popover to set, change or remove the due date of the card.
+- `duePicker(cardId, anchorEl)`: the popover "Dates", to set, change or remove the start date, the due date and the
+  repeat rule of the card. The card menu offers it as "Dates…", the list of shortcuts as "Dates" (`d`).
 - `editLabels(anchorEl)`: popover to rename, recolour, create and delete the labels of the workspace.
 - `movePicker(cardId, anchorEl)`: popover to move the card to another board, list or position.
 - `focusFilter()`: put the focus in the filter's text field (the `/` key).
@@ -306,7 +307,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | covers | tile `cover` (zone `cover`), dialog `cover` (band and action), cardMenu `cover` | | `coverPicker(cardId, anchorEl)` |
 | estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`), listMenu `estimate` (order 65: "Estimate unit…") | | `ws.settings.estimateUnit` |
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
-| dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates" |
+| dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates"; the row of the card menu (`card-menu-due`) reads "Dates…" and the shortcut row `due` (`d`) "Dates", under the names they had |
 | lanes | lanes `label` | | `ctx.state` key `lanes`; the "Group" button |
 | select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a`; `select-bar`: `a` (to the bar of actions and back, while cards are selected) | `ctx.selection` |
 
@@ -334,6 +335,22 @@ with `made-`.
   the one who copies, in `over`: a card made from a template is no template, not done, has no dates and no repeat
   rule; the next card of a repeating one keeps the rule, which the done one loses. A template never repeats:
   `markDone` makes no next card for a card whose `template` is true.
+
+**Dates** (`due.js`, `actions-dates.js`). `start` and `due` of a card are dates of the registry. Its repeat rule is
+the small object in `recur`: `{ unit: 'day' | 'weekday' | 'week' | 'month' | 'year', every: 1 … 999 }`, to which the
+module adds `day` (29 to 31) for `month` and `year` while a due date had to stop short of the day the series aims at
+(monthly on the 31st: February's card is due on the 28th and carries `day: 31`). Anything else in `recur` reads as
+"Never" (`ruleOf`) and is left as it is until the user chooses.
+
+- `setDates(store, cardId, { start, due, recur })` writes them in one transaction; a key that is left out is left
+  alone. It writes nothing, and answers false, for a start after the due date. The rule hangs on the due date: it
+  goes when the due date is removed, and a rule on a card without a due date does nothing.
+- `nextOf(store, card, now)` is what `markDone` asks: the fields of the next card, or null (no rule, no due date, a
+  template, an archived card). The next due date is the first of the series after the old one that lies after
+  today; the start date keeps its distance; the done card keeps its dates and loses the rule.
+- The next card is told in a toast with Undo ("Done. The next one is due Jan 3."), from the change event, whoever
+  finished the card. It is said a frame after the step: after what the action itself says ("Card moved to …"), so
+  that it is the Undo toast that stays, and not at all when another change was made here in between.
 
 **The selection** is `ctx.selection = { ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, made by
 `select.js` when it is mounted; `ids()` answers in board order (lists left to right, cards top to bottom), and holds
@@ -509,7 +526,7 @@ that id.
 | comments | X3 | `comments.js`, `actions-comments.js`, `comments.css`, `tests/*/m8-comments.test.mjs` | dialog part "Comments" (zone `main`), tile badge, text |
 | looks | X4, X5 | `covers.js`, `estimates.js`, `actions-looks.js`, `looks.css`, `tests/*/m8-looks.test.mjs` | hook `coverPicker(cardId, anchorEl)`; tile part `cover`, dialog part `top` and action, card-menu row; estimate box in the dialog, tile badge, list sum in the head; `ws.settings.estimateUnit` |
 | templates | X6 | `templates.js`, `actions-templates.js`, `templates.css`, `tests/*/m8-templates.test.mjs` | hook `templatePicker(listId, anchorEl)`; tile flag, dialog notice and action, card-menu rows, list foot button, facet `templates` |
-| dates | X7, X8 | `due.js`, `actions.js` (`setCardDone`, `moveCard` only), `actions-dates.js`, `dates.css`, `tests/*/m8-dates.test.mjs` | the due picker becomes "Dates" (start, due, repeat); tile and dialog parts that say `replaces: 'due'`; the next card of a repeating one, made in the transaction that completes it |
+| dates | X7, X8 | `due.js`, `actions.js` (`markDone` only), `actions-dates.js`, `dates.css`, `tests/*/m8-dates.test.mjs` | the due picker becomes "Dates" (start, due, repeat); tile and dialog parts that say `replaces: 'due'`; the next card of a repeating one, made in the transaction that completes it, and the toast that says so |
 | lanes | X9 | `lists.js`, `drag.js`, `actions-canvas.js`, `board.css`, `tests/*/m8-canvas.test.mjs`, `m8-scale`, `m8-sizes`, `tests/browser/m8-lanes.test.mjs` | `parts.lanes` read by the canvas, state `lanes`, the "Group" button, the lanes part `label`; dragging several selected cards as one (`moveCards`) |
 | select | X10 | `select.js`, `actions-select.js`, `select.css`, `tests/*/m8-select.test.mjs` | `ctx.selection`; keys `x`, `Shift+x`, `Ctrl+a`; the bar with Move, Labels, Members, Dates, done, Archive |
 

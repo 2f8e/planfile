@@ -1223,8 +1223,10 @@ try {
     const col = await d.center(d.list(long))
     const edge = { x: col.x, y: col.box.y + col.box.height - 70 }
     let scrolled = 0
+    // (One card at the top of this list has a start date. Its tile says so since tiles show start dates, and is the
+    // 26 px of a row of badges taller: the list has to scroll that much further for the same gap.)
     await d.drag(await d.center(d.card(moved)), edge, async () => {
-      await until(p, (id) => document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop > 300, long, 4000)
+      await until(p, (id) => document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop > 326, long, 4000)
       scrolled = (await box()).top
     })
     t.ok(scrolled > 300, 'holding a dragged card near the lower edge of a long list scrolls the list', String(scrolled))

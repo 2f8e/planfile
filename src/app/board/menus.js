@@ -348,7 +348,7 @@ export function mountMenus(ctx) {
       if (!frozen)
         rows.push(
           hooks.labelPicker && [P.labels, menuRow('Labels…', leave(false, (from) => hooks.labelPicker(cardId, from)), { test: 'card-menu-labels', icon: 'tag' })],
-          hooks.duePicker && [P.due, menuRow('Due date…', leave(false, (from) => hooks.duePicker(cardId, from)), { test: 'card-menu-due', icon: 'calendar' })],
+          hooks.duePicker && [P.due, menuRow('Dates…', leave(false, (from) => hooks.duePicker(cardId, from)), { test: 'card-menu-due', icon: 'calendar' })],
           [P.move, menuRow('Move…', leave(false, (from) => movePicker(cardId, from)), { test: 'card-menu-move', icon: 'move' })],
           [P.top, menuRow('Move to top', move(at > 0 ? all[0].id : cardId), { test: 'card-menu-top', icon: 'up', off: at <= 0 })],
           [P.bottom, menuRow('Move to bottom', move(null), { test: 'card-menu-bottom', icon: 'down', off: at < 0 || at === all.length - 1 })],

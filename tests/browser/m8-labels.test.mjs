@@ -529,7 +529,7 @@ try {
     await see(page, 'pop', [], null, 'the same hook on the same anchor again is the second press: the picker closes')
     await P(page, 'labels', ids.a)
     await P(page, 'due', ids.a)
-    await see(page, 'pop', [], { test: 'due-picker', card: ids.a, role: 'dialog', label: 'Due date', inView: true }, 'and another picker asked for on the tile of an open one takes its place')
+    await see(page, 'pop', [], { test: 'due-picker', card: ids.a, role: 'dialog', label: 'Dates', inView: true }, 'and another picker asked for on the tile of an open one takes its place')
     await shut()
   })
 
@@ -814,7 +814,7 @@ try {
   // =================================================================================================================
   await scenario('due picker by pointer', async () => {
     await P(page, 'due', ids.b)
-    await see(page, 'pop', [], { test: 'due-picker', card: ids.b, role: 'dialog', label: 'Due date', inView: true }, 'duePicker(card, tile) opens a popover: a dialog called "Due date"')
+    await see(page, 'pop', [], { test: 'due-picker', card: ids.b, role: 'dialog', label: 'Dates', inView: true }, 'duePicker(card, tile) opens a popover: a dialog called "Dates"')
     await see(page, 'under', [null, ids.b], [0, 'under'], 'under the card tile')
     t.eq(await P(page, 'focus'), 'due-today', 'the focus starts on the first quick choice')
     t.eq(await P(page, 'quick'), [['Today', '2026-12-24T16:30', 'Thu, Dec 24, 4:30 PM'], ['Tomorrow', '2026-12-25T16:30', 'Fri, Dec 25, 4:30 PM'], ['Next week', '2026-12-28T16:30', 'Mon, Dec 28, 4:30 PM'], ['In two weeks', '2027-01-07T16:30', 'Thu, Jan 7, 2027, 4:30 PM']], 'the quick choices show the date each one gives: today, tomorrow, the coming Monday, two weeks on; they keep the time of day the card has')
@@ -906,6 +906,8 @@ try {
 
     await P(page, 'due', d)
     for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
+    t.eq(await P(page, 'focus'), 'dates-start', 'Tab leaves the quick choices for the fields: the start date is the first of them')
+    for (let i = 0; i < 5 && (await P(page, 'focus')) !== 'due-date'; i++) await page.keyboard.press('Tab') // past the parts of that field and its calendar button
     t.eq(await P(page, 'focus'), 'due-date', 'Tab leaves the quick choices for the date field')
     await page.keyboard.type('01052027')
     t.eq((await P(page, 'fields')).date, '2027-01-05', 'a date is typed into it')
@@ -1040,7 +1042,7 @@ try {
 
   // =================================================================================================================
   // U6, U7: through the card, as a person gets there. No hook is called from the test here: a card is clicked, the
-  // dialog's own "Labels" and "Due date" open the pickers, and every value is typed or clicked.
+  // dialog's own "Labels" and "Dates" open the pickers, and every value is typed or clicked.
   // =================================================================================================================
   await scenario('through the card: a label renamed and recoloured, a date in the past', async () => {
     b.server.put('/m8-labels-card.html', fx.text)
@@ -1100,7 +1102,7 @@ try {
     await L('due-time').click({ position: { x: 8, y: 10 } })
     await p.keyboard.type('0900AM')
     const typed = await P(p, 'fields')
-    t.eq([typed.date, typed.time, await log(p)], ['2026-12-22', '09:00', []], 'U7: "Due date" in the dialog opens the picker; the day and the time are typed into its two fields (the 22nd, two days ago, at 9:00), and nothing is written yet')
+    t.eq([typed.date, typed.time, await log(p)], ['2026-12-22', '09:00', []], 'U7: "Dates" in the dialog opens the picker; the day and the time are typed into its two due fields (the 22nd, two days ago, at 9:00), and nothing is written yet')
     await L('due-save').click()
     await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'due') === '2026-12-22T09:00', ids.d)
     await until(p, (id) => !!window.__p.card(id).due, ids.d)
@@ -1197,7 +1199,7 @@ try {
     await p.locator(q('label-close')).tap()
     await see(p, 'pop', [], null, 'a tap on the close button closes the picker')
     await P(p, 'due', ids.b)
-    await see(p, 'pop', [], { test: 'due-picker', card: ids.b, role: 'dialog', label: 'Due date', inView: true }, 'the due picker is inside the window')
+    await see(p, 'pop', [], { test: 'due-picker', card: ids.b, role: 'dialog', label: 'Dates', inView: true }, 'the due picker is inside the window')
     const fits = await inPage(p, () => {
       const pop = document.querySelector('.pf-pop')
       const fields = ['due-date', 'due-time'].map((name) => document.querySelector('[data-test="' + name + '"]'))
@@ -1224,7 +1226,7 @@ try {
 // =====================================================================================================================
 {
   const dir = path.join(ROOT, 'src/app/board')
-  const mine = ['labels.js', 'due.js', 'actions-labels.js']
+  const mine = ['labels.js', 'due.js', 'actions-labels.js', 'actions-dates.js']
   const sources = mine.map((name) => [name, fs.readFileSync(path.join(dir, name), 'utf8')])
   const code = (src) => src.split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
   const hits = (re) => sources.filter(([, src]) => re.test(code(src))).map(([name]) => name)
@@ -1233,7 +1235,7 @@ try {
   t.eq(hits(/from\s+['"][^'"]*platform\//), [], 'rule 1: nothing is imported from src/platform')
   t.eq(hits(/\bwindow\.[A-Za-z_$]+\s*=[^=]|globalThis|__planfileTest/), [], 'nothing is put on window, and there is no test seam')
   t.eq(hits(/toISOString|getUTC|Date\.UTC|valueAsDate|Date\.parse/), [], 'no due date goes through UTC')
-  const allowed = /^\.\/(actions|actions-labels|dom|labels|model|popover|state|markdown)\.js$|^\.\.\/\.\.\/core\//
+  const allowed = /^\.\/(actions|actions-labels|actions-dates|dom|labels|model|popover|state|markdown)\.js$|^\.\.\/\.\.\/core\//
   const imports = sources.flatMap(([name, src]) => Array.from(src.matchAll(/^import .* from '([^']+)'/gm)).map((m) => [name, m[1]]))
   t.eq(imports.filter(([, from]) => !allowed.test(from)), [], 'rule 13: they import the shared modules, src/core and their own files only (' + imports.length + ' imports)')
   const names = new Set()

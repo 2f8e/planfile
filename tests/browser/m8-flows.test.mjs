@@ -542,10 +542,10 @@ try {
     await see(p, 'focus', [], tileOf(a2), 'Escape closes the picker; the focus goes to the tile (its quick-edit button was drawn again)')
     t.eq(await F(p, 'pop'), null, 'the picker is closed')
 
-    // Due date…
+    // Dates…
     await d.cardMenu(a2)
     await d.T('card-menu-due').click()
-    await see(p, 'pop', [], 'due-picker', '"Due date…" opens the real due picker in place of the menu')
+    await see(p, 'pop', [], 'due-picker', '"Dates…" opens the real due picker in place of the menu')
     t.eq([await F(p, 'attr', 'due-picker', 'data-card'), await F(p, 'focus')], [a2, ['due-today', null]], 'for that card, with the focus on "Today"')
     const tomorrow = await d.T('due-tomorrow').getAttribute('data-value')
     await step(p, 'a press on "Tomorrow" sets the date: one transaction', () => d.T('due-tomorrow').click(), ['local:Set due date'])
@@ -708,9 +708,9 @@ try {
     await see(p, 'focus', [], ['dialog-act-labels', a1], 'Escape closes the picker first: the focus is back on the action in the dialog')
     t.eq([await F(p, 'pop'), await F(p, 'sheets')], [null, ['card-dialog']], 'the picker is closed, the dialog is not')
 
-    // Due date
+    // Dates
     await d.T('dialog-act-due').click()
-    await see(p, 'pop', [], 'due-picker', 'its "Due date" action opens the real due picker on top of the dialog')
+    await see(p, 'pop', [], 'due-picker', 'its "Dates" action opens the real due picker on top of the dialog')
     const tomorrow = await d.T('due-tomorrow').getAttribute('data-value')
     await step(p, 'a press on "Tomorrow"', () => d.T('due-tomorrow').click(), ['local:Set due date'])
     await see(p, 'card', [a1], { title: 'Alpha one', done: 'false', labels: ['bug', 'feature'], due: 'soon', kept: null }, 'the tile behind the dialog shows the date')

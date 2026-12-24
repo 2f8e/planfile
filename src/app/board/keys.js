@@ -384,7 +384,7 @@ export function mountKeys(ctx) {
     { id: 'done', group: 'card', text: 'Mark it done, or not done', keys: ['Space'], can: editable, on: 'tile', run: toggleDone },
     { id: 'menu', group: 'card', text: 'Card menu', keys: ['e'], can: () => editable() && hook('cardMenu'), on: 'card', run: onCard('cardMenu') },
     { id: 'labels', group: 'card', text: 'Labels', keys: ['l'], can: () => editable() && hook('labelPicker'), on: 'card', run: onCard('labelPicker') },
-    { id: 'due', group: 'card', text: 'Due date', keys: ['d'], can: () => editable() && hook('duePicker'), on: 'card', run: onCard('duePicker') },
+    { id: 'due', group: 'card', text: 'Dates', keys: ['d'], can: () => editable() && hook('duePicker'), on: 'card', run: onCard('duePicker') },
     { id: 'archive', group: 'card', text: 'Archive the card', keys: ['c'], can: () => editable() && hook('archiveCards'), on: 'card', run: (at) => ctx.hooks.archiveCards([idOf(at.tile)]) },
     { id: 'new-card', group: 'board', text: 'Add a card to this list, or to the first one', keys: ['n'], can: editable, run: compose },
     { id: 'filter', group: 'board', text: 'Filter the cards', keys: ['/', 'f'], can: () => onBoard() && hook('focusFilter'), run: () => ctx.hooks.focusFilter() },

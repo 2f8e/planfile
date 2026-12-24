@@ -183,8 +183,8 @@ Ticked by the same rule as the boxes above.
 - [ ] X4 card covers: a colour as a band or the whole tile
 - [ ] X5 estimates: a number per card, totals per list
 - [x] X6 card templates: make from a card, create a card from one, manage — `tests/browser/m8-templates.test.mjs` (45 assertions named `X6:`), `tests/unit/m8-templates.test.mjs`
-- [ ] X7 start dates: a span with the due date on the tile and in the dialog
-- [ ] X8 recurring cards: a rule on a card makes the next one when it is done
+- [x] X7 start dates: a span with the due date on the tile and in the dialog — `tests/browser/m8-dates.test.mjs` (24 assertions named `X7:`), `tests/unit/m8-dates.test.mjs`
+- [x] X8 recurring cards: a rule on a card makes the next one when it is done — `tests/browser/m8-dates.test.mjs` (57 assertions named `X8:`: by the tick, the menus, Space, a move into a list that completes its cards, "Move all cards to…"), `tests/unit/m8-dates.test.mjs`, `tests/unit/m8-many.test.mjs`
 - [ ] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it
 - [ ] X10 multi-select: pick several cards by pointer and keyboard; move, label, assign, archive and drag them as one step
 - [ ] X11 the extras together: outside changes, hostile text, keyboard alone, the three sizes and both themes

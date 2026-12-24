@@ -4,6 +4,7 @@
 //
 // The functions that can find nothing to do (a rename to the same name, a drop where the card already lies) make no
 // transaction then and answer false.
+import { nextOf } from './actions-dates.js'
 import { cardDrop, cardsOf, listDrop } from './model.js'
 import { refFields } from '../../core/registry.js'
 
@@ -99,8 +100,26 @@ export function placeOf(store, cardId, skip = null) {
 export function markDone(t, store, cardId, done, { now = Date.now, was = null } = {}) {
   const card = t.get(cardId)
   if (card && (store.value(card, 'done') === true) === !!done) return false
-  t.update(cardId, done ? { done: true, doneAt: instant(now) } : { done: false, doneAt: null })
-  void was
+  if (!done) {
+    t.update(cardId, { done: false, doneAt: null })
+    return true
+  }
+  const at = now() // one reading of the clock: the stamp and the day the next card is counted from
+  const doneAt = instant(() => at)
+  // A repeating card (src/app/board/actions-dates.js): the next one is a copy with the next dates, every item of its
+  // checklist unticked, where this card lay before it was finished; the rule goes on with the copy. Without a list
+  // on the canvas to put it in, no card is made and this one keeps its rule.
+  const next = card ? nextOf(store, card, at) : null
+  const lay = next ? was || placeOf(store, cardId) : null
+  const home = lay ? t.get(lay.list) : null
+  if (!home || home.type !== 'list' || store.value(home, 'archived') === true) {
+    t.update(cardId, { done: true, doneAt })
+    return true
+  }
+  t.update(cardId, { done: true, doneAt, recur: null })
+  const copy = makeCard(t, cardPlan(store, card, next, () => ({ done: false })), home.id)
+  const before = lay.before ? t.get(lay.before) : null
+  if (before && before.type === 'card' && store.value(before, 'list') === home.id && store.value(before, 'archived') !== true) t.move(copy, { before: before.id })
   return true
 }
 
