@@ -601,7 +601,13 @@ try {
     await calm(w, 'new list through three outside changes')
     await outside.page(w, [['update', b1.id, { archived: true }]])
     await see(A, 'board', [], 'Board 2', '[page] "add another list" open: the board is archived outside; the next board takes the screen')
-    t.eq([await B(A, 'count', 'new-list-input'), (await B(A, 'toasts')).map((x) => x[1])], [0, ['\u201cBoard 1, by hand\u201d was archived. Showing \u201cBoard 2\u201d instead.']], 'the form for the board that left is closed, and a toast says what happened')
+    // (The canvas adds what became of the text: the name typed for a new list, and the drafts that the composers of
+    // the lists above left behind, which went from list to list as each of them left the board.)
+    t.eq(
+      [await B(A, 'count', 'new-list-input'), (await B(A, 'toasts')).map((x) => x[1]).filter((text) => text.includes('Board 1, by hand'))],
+      [0, ['\u201cBoard 1, by hand\u201d was archived. Showing \u201cBoard 2\u201d instead.', 'The board \u201cBoard 1, by hand\u201d is gone, so the list \u201cA list of mine\u201d was not added', 'The board \u201cBoard 1, by hand\u201d is gone: what you typed there is kept for the next card you add']],
+      'the form for the board that left is closed, and toasts say what happened and what became of what was typed',
+    )
     await calm(w, '[page] new list, its board archived')
 
     // ---- the board's name ----
@@ -1443,6 +1449,82 @@ try {
   })
 
   // =================================================================================================================
+  // U16: two tabs on one file, and the change is made by hand. Everywhere else in this file the other tab is told
+  // what to change; here a person works in it, with the keyboard and the mouse, and the tab that is watched is set
+  // up once and then never touched again: it is not even brought to the front.
+  // =================================================================================================================
+  scenario('two tabs, real input', async () => {
+    const w = await world()
+    const here = w.A // the tab that is watched
+    await here.setViewportSize({ width: 700, height: 420 }) // small, so that the board scrolls sideways and a list down
+    const there = await openPage(w.ctx, '/' + w.file, { view: 'board', init: '(' + installReaders.toString() + ')();' })
+    there.label = w.file + ' (the tab that is worked in)'
+    await there.waitForSelector(q('canvas'))
+    await inPage(there, async (name) => {
+      await window.__t.link(name)
+      await window.__t.saved()
+    }, w.file)
+    await until(there, () => window.__b.chip() === 'linked')
+    await log(there)
+
+    // the tab that is watched: a composer with a half typed title, a list scrolled down, the board scrolled sideways
+    await here.bringToFront()
+    await w.list(b1.doing).locator(q('composer-open')).click()
+    await here.keyboard.type('Half typed here')
+    const box = await w.list(b1.todo).locator(q('list-cards')).boundingBox()
+    await here.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await here.mouse.wheel(0, 70)
+    await until(here, (todo) => document.querySelector('[data-test="list-column"][data-id="' + todo + '"] [data-test="list-cards"]').scrollTop > 0, b1.todo)
+    await here.mouse.wheel(90, 0)
+    await until(here, () => document.querySelector('[data-test="canvas"]').scrollLeft > 0)
+    await B(here, 'mark', 'composer-input')
+    const view = () => inPage(here, (todo) => ({ board: document.querySelector('[data-test="canvas"]').scrollLeft, list: document.querySelector('[data-test="list-column"][data-id="' + todo + '"] [data-test="list-cards"]').scrollTop }), b1.todo)
+    const before = { field: await B(here, 'field', 'composer-input'), view: await view() }
+    t.eq([before.field, before.view.board > 0, before.view.list > 0], [{ value: 'Half typed here', caret: [15, 15], focused: true, same: true }, true, true], 'U16 the tab that is watched, set up by hand: a composer is open with a half typed title, the caret at its end and the focus; its first list is scrolled down and the board sideways', JSON.stringify(before))
+    await log(here)
+
+    // the other tab, by hand: a card is typed into the composer of "Todo", and the first card of "Doing" is dragged
+    // onto the next list with the mouse
+    await there.bringToFront()
+    const L = (name, id) => there.locator(q(name, id))
+    await L('list-column', b1.todo).locator(q('composer-open')).click()
+    await there.keyboard.type('Typed in the other tab')
+    await there.keyboard.press('Enter')
+    await until(there, () => window.planfile.store.list('card').some((c) => c.title === 'Typed in the other tab'))
+    await there.keyboard.press('Escape')
+    const made = await inPage(there, () => window.planfile.store.list('card').find((c) => c.title === 'Typed in the other tab').id)
+    const mid = async (locator) => {
+      const r = await locator.boundingBox()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    }
+    const from = await mid(L('card-tile', b1.e[0]))
+    await there.mouse.move(from.x, from.y)
+    await there.mouse.down()
+    await there.mouse.move(from.x + 4, from.y + 6, { steps: 2 })
+    for (let i = 0; i < 10; i++) {
+      const at = await mid(L('card-tile', b1.f[0])) // the layout shifts as the gap moves: aim again
+      await there.mouse.move(at.x, at.y, { steps: 5 })
+      await there.mouse.move(at.x + 1, at.y + 1)
+      await frames(there)
+      if ((await B(there, 'drag')).ghost === 1) break
+    }
+    await there.mouse.up()
+    await until(there, ([id, list]) => window.planfile.store.get(id).list === list, [b1.e[0], b1.later])
+    t.eq([locals(await log(there)), await B(there, 'rec', made, ['title', 'list']), await B(there, 'rec', b1.e[0], ['list']), (await B(there, 'cards', b1.later)).includes(b1.e[0])], [['local:Add card', 'local:Move card'], ['Typed in the other tab', b1.todo], [b1.later], true], 'U16 in the other tab, by hand: a title typed into the composer and Enter adds a card, and the mouse drags another card onto the next list; two transactions there')
+
+    // the tab that was never touched since: it shows both, and what the person had there is as it was
+    const shown = await until(here, ([made, moved, todo, doing, later]) => {
+      const s = window.planfile.store
+      return !!s.get(made) && s.get(made).list === todo && s.get(moved).list === later && window.__b.cards(todo).includes(made) && window.__b.cards(later).includes(moved) && !window.__b.cards(doing).includes(moved)
+    }, [made, b1.e[0], b1.todo, b1.doing, b1.later], 30000)
+    t.eq([shown, await B(here, 'tile', made), (await B(here, 'cards', b1.todo)).slice(-1), (await B(here, 'cards', b1.later)).includes(b1.e[0]), (await B(here, 'cards', b1.doing)).includes(b1.e[0])], [true, 'Typed in the other tab', [made], true, false], 'U16 the tab that was never touched shows both: the card typed in the other tab, on a tile at the end of its list, and the dragged card in the next list and no longer in its own')
+    const entries = await log(here)
+    t.eq([await B(here, 'field', 'composer-input'), await view(), locals(entries), entries.length > 0, await B(here, 'toasts')], [before.field, before.view, [], true, []], 'U16 and what the person had there is as it was: the composer is the same field, with the half typed title, its caret and the focus; the list and the board are scrolled as they were; the changes came from outside, this tab made none of its own, and no toast was needed', JSON.stringify(entries))
+    await settled({ A: here, B: there })
+    t.eq([await B(here, 'health'), await B(there, 'health'), await inPage(here, () => window.planfile.store.contentKey()) === (await inPage(there, () => window.planfile.store.contentKey()))], [{ problems: 0, orphans: 0, quarantine: 0, errors: [] }, { problems: 0, orphans: 0, quarantine: 0, errors: [] }, true], 'U16 two tabs, real input: both stores validate and hold the same')
+  })
+
+  // =================================================================================================================
   // The last board goes.
   // =================================================================================================================
   scenario('last board', async () => {
@@ -1453,7 +1535,7 @@ try {
     await typeInto(w, 'composer-input', 'For a board that goes')
     await outside.tab(w, [['remove', only.id]])
     await see(A, 'count', ['empty-state'], 1, '[tab] composer open: the only board is deleted in the other tab; the page says that no board is open')
-    t.eq([await B(A, 'count', 'composer-input'), (await B(A, 'toasts')).map((x) => x[1])], [0, ['\u201cBoard 1\u201d was deleted. No board is open now.']], 'the composer went with its board, and a toast says what happened')
+    t.eq([await B(A, 'count', 'composer-input'), (await B(A, 'toasts')).map((x) => x[1])], [0, ['\u201cBoard 1\u201d was deleted. No board is open now.', 'The board \u201cBoard 1\u201d is gone: what you typed there is kept for the next card you add']], 'the composer went with its board, and toasts say what happened and that what was typed is kept')
     await calm(w, '[tab] composer, the last board deleted')
     t.eq(await inPage(A, () => document.activeElement.tagName), 'BUTTON', 'the keyboard is on a button of the empty page, not in a text field: Ctrl+Z and the other keys go on working')
     await settled(w)

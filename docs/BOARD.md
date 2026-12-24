@@ -95,7 +95,7 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()` |
+| file | `filebar.js`, `filemenu.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()`, `saveNow()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
 `actions.js`, `markdown.js`, `import.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.
@@ -115,6 +115,8 @@ What the hooks do (all take effect at once and report failures as toasts; none r
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
 - `openImport()`: start the import of a board from an offidia file.
+- `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it): "Save now" of the file menu where the menu
+  has that row; in every other state a note says what to do first.
 - `openShortcuts()`: show the list of keyboard shortcuts. `focusCard(cardId)`: move the keyboard focus to that card on the canvas.
 
 Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
@@ -230,7 +232,7 @@ One part at most may replace a piece; a second one is ignored and a test says so
 
 | Array | Shown by | A part is |
 | --- | --- | --- |
-| `tile` | `lists.js` | `{ key, order, zone, sig(card), paint(card, view) }`. `zone`: `cover` (a band across the top of the tile, above the labels), `flag` (in the row of label chips, after them), `badge` (in the row under the title, after the built-in badges), `face` (at the right end of that row). `sig(card)` gives a short string of everything the part's look depends on besides the card record itself (for example the ids and stamps of the members it shows); the canvas draws the tile again only when the card record or a `sig` changes. `paint` gives a node or `null`. `view` is `{ now, day, frozen }`. |
+| `tile` | `lists.js` | `{ key, order, zone, sig(card), paint(card, view) }`. `zone`: `cover` (a band across the top of the tile, above the labels), `flag` (in the row of label chips), `badge` (in the row under the title, with the built-in badges), `face` (at the right end of that row). Within a zone the parts and the built-in pieces stand by `order`: see "Tile and list parts as built" below. `sig(card)` gives a short string of everything the part's look depends on besides the card record itself (for example the ids and stamps of the members it shows); the canvas draws the tile again only when the card record or a `sig` changes. `paint` gives a node or `null`. `view` is `{ now, day, frozen }`. |
 | `list` | `lists.js` | `{ key, order, zone, sig(list, shown, all), paint(list, shown, all, view) }`. `zone`: `head` (next to the card count) or `foot` (next to "Add a card"). `shown` are the cards of the list in view, `all` the cards on it whatever the filter. A collapsed list shows its `head` parts on the strip. |
 | `dialog` | `dialog.js` | Zone `top` (a band across the top of the dialog, above the title: a cover, a notice), zone `meta` (a labelled box in the row of Labels and Due date) and zone `main` (a section with a heading, below the description): `{ key, order, zone, title, icon, build(api) }`, where `build` gives `{ el, update() }` or `null`; it is called once when a card is opened, `update()` after every paint while it stays open, and `api` is `{ cardId, card(), frozen(), close() }`. Zone `action` (a button in the Actions column): `{ key, order, zone: 'action', label, icon, can(card), run(cardId, buttonEl) }`. |
 | `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu), rule, readOnly }`. `rows` gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`. It is called when the menu opens and again whenever the open menu is brought in line with the store, so a row reads as the store has the record now; give every row a `data-test` of its own, because that is how the keyboard stays on a row that is made again. `order` among the built-in rows: in the card menu Open card is 10, Labels… 20, Due date… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, Mark as done 80, Archive 90 (under a line); in the list menu Add a card is 10, Rename list 20, Copy list 30, Move all cards to… 40 (under a line), Sort by… 50, Card limit 60, the done rule 70, Move list left and right 80, Collapse list 90, the three archive rows 100 (under a line). A part with the number of a built-in row comes after it, and nothing comes between the rows of one number; the second views of the list menu ("Move all cards to…", "Sort by…") show no parts. `rule: true` draws a line above the part's rows, unless they are the first of the menu. `menu` is `{ anchor, close(refocus) }`: `menu.close(true)` closes the menu and gives the focus back to its button; it closes nothing when the menu is closed already. A row that opens a popover of its own in place of the menu ("Members…") does `const at = menu.anchor; menu.close(false); ctx.layers.open(at, build, opts)`: `menu.anchor` is the element that outlives a redraw (the tile of the card, the "⋯" of the list). The popover hangs under it, where the label picker opens from the card menu (under the left edge of the tile, not under the quick-edit button the menu hung on), it stays through a redraw of the card, and Escape there gives the focus back to the card or the list button. In a read-only workspace a part is asked only if it says `readOnly: true` (a menu left without a row does not open; a toast says why). A part that throws is left out and named once in an error toast; the rest of the menu works. |
@@ -284,6 +286,54 @@ Selecting several cards is state of its own, kept by `select.js` and offered as 
 `{ ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, with `ids()` in board order. Nothing else
 keeps a selection. A module that acts on "the card" from the keyboard or a menu acts on that card only; the bar
 that `select.js` shows is what acts on all of them.
+
+#### Tile and list parts as built (`lists.js`)
+
+- **Where it stands.** The built-in pieces count: label chips 10 (zone `flag`); due badge 20, description mark 30,
+  checklist 40 (zone `badge`). A part with `order: 25` stands between the due badge and the description mark, one
+  with no `order` counts as 100, behind them. A part that `replaces` a piece needs no `zone`; of two that
+  replace the same piece the first by `order` and `key` is shown and the other is left out, its `sig` too. The mark
+  "Not in the filter" is always last.
+- **Its box.** Each zone has a wrapper with a `data-test`; a tile zone with nothing in it has none, so a tile on
+  which no part shows anything is, element for element, the tile it was (`m8-sizes` compares the pictures).
+
+  | Zone | Wrapper | What a node may count on | Class to use |
+  | --- | --- | --- | --- |
+  | `cover` | `card-cover` | the full width of the tile (256 px in a list of 272), flush with its top, clipped to its corners; covers stack | `pf-cover`: a block 32 px high, an `img.pf-cover` 96 px (cropped to fill), `data-color` for a label colour |
+  | `flag` | `card-flags` (the row of label chips) | a row that wraps, 20 px a line, 4 px apart | `pf-flag`: a pill 20 px high, 12 px bold, cut with an ellipsis at the width of the tile; `data-tone` `danger`, `warn` or `ok` |
+  | `badge` | the row under the title | a row that wraps, 12 px text in the muted colour, 20 px a line | `pf-badge`, the box of the built-in badges (an `icon()` and a text) |
+  | `face` | `card-faces` | the right end of the badge row; more faces than fit wrap, still at the right | `pf-face`: a circle of 24 px with one or two initials, `data-color` for a label colour; give it a `title` |
+  | `head` | `list-head-parts` | one line of 20 px between the name and the count, at most half the header: room for a number and a word. On a strip it is written top to bottom like the name (`pf-badge`, `pf-flag` and plain text turn with it), on the bar of a phone across | `pf-badge` |
+  | `foot` | `list-foot-parts` | one line of 20 px at the right of "Add a card", at most half the foot; under the composer while that is open; alone in the foot of a read-only workspace | plain text, `pf-badge` |
+
+  A part shows, it is not operated: a tile is one control (it opens the card) and the header is the handle of its
+  list, so a part puts no button, link or field there. What it offers to do goes into the menu or the dialog.
+  Nothing is told by colour alone: a flag carries words, a face initials and a `title`, a cover a `role="img"` with
+  an `aria-label` when it means something.
+- **When it is asked.** A change to single cards (fields of a card other than its list, place or archived flag; its
+  checklist items and comments) asks every `sig` for those cards only, and the list parts of their lists. Any other
+  change, `ctx.schedule()`, a new day, and a change of the filter ask every `sig` once for every tile; `paint` is
+  called for a tile only when its card record or a `sig` is not what it was. So a part whose look depends on
+  anything else (a member's name, a setting, state kept outside the store) names it in `sig`, and a module whose own
+  state changed calls `ctx.schedule()`. When the arrays hold other parts than at the last paint, every tile is drawn
+  again. `shown` and `all` are the canvas's own arrays (the same one when no filter is set): read them, do not keep
+  or change them. `view` is `{ now: ms, day: today as toDateString(), frozen: read-only }`.
+- **When it fails.** A function that throws has said nothing (no signature, no node); the part is named once in an
+  error toast ("Part of the board could not be shown (key): …"), as the menus and the dialog name theirs, and where
+  its `paint` failed in place of a built-in piece, that piece is shown. What `paint` gives that is no node is
+  ignored. Left out altogether: a part without `paint`, with a zone or a `replaces` its surface does not have.
+- **What it costs.** `m8-scale` mounts ten tile parts and two list parts on 5,000 cards and prints the cost. To ask
+  them is cheap: a few µs of script a tile, within the noise of a whole paint (some 170 ms), and a change to one
+  card asks each part once, for that card. What they show is what costs: their 4,000 covers, flags and faces make
+  the page a fifth larger (70,905 elements to 84,350), and the browser's own work for a frame grows with it (38 to
+  46 ms a frame under the wheel in that list).
+
+Also new on the canvas in this round: after a drop with the pointer the focus is on the card that was dropped (on
+the name of its list when that is collapsed, on the name of a list that was dropped), without a ring; and text
+that was typed and has nowhere left to go is not dropped silently. The text of a composer whose list is gone moves
+to the composer of the list that took its place, or waits for the next composer that is opened when no list or
+the whole board is gone; a half-typed list name is quoted in the toast that says it was not saved. A board the
+user leaves by their own choice still takes its drafts with it quietly.
 
 #### The filter's parts as built (`filter.js`, `model.js`)
 

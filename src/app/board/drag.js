@@ -5,6 +5,10 @@
 // pointer, a pointer the browser takes away, or a window that loses the focus. While a drag is in flight the canvas
 // is not repainted; a change that takes the dragged record away ends the drag quietly.
 //
+// The keyboard focus: a press on a card focuses its tile, a press on a list name that name. What is picked up does
+// not keep the focus while it travels (see park); when the drag ends, dropped or not, the focus goes to the card or
+// to the name of the list that was dragged. No ring shows: the last thing the user touched was the pointer.
+//
 // Where the gap goes: into the list nearest to the pointer sideways, in front of the first card whose middle lies
 // below the pointer. Moving the gap never moves that middle back across the pointer (the cards between the old and
 // the new place shift by the height of the gap, away from the pointer), so the gap does not flutter when cards of
@@ -48,6 +52,36 @@ export function mountDrag(ctx, lists) {
   const live = (id) => {
     const rec = store.get(id)
     return rec && store.value(rec, 'archived') !== true ? rec : null
+  }
+
+  /** Whether the focus is on nothing: on the page, or on the bare canvas (where a drag leaves it meanwhile). */
+  const adrift = () => !document.activeElement || [document.body, document.documentElement, canvas].includes(document.activeElement)
+
+  /**
+   * Take the focus off what is picked up, for as long as it travels. The gap is moved inside its list with
+   * moveBefore (dom.js), which keeps the focus, and the browser keeps a focused element in view when it is moved
+   * inside a scroller: a list that scrolled up under the pointer leapt by the height of a card every time the gap
+   * went up one place, half as fast again as the pace of that place. The focus waits on the canvas, which scrolls
+   * nothing and shows no ring.
+   */
+  function park(el) {
+    if (el.contains(document.activeElement)) canvas.focus({ preventScroll: true })
+  }
+
+  /**
+   * The drag is over: the focus goes to the card that was dragged, or to the name of the list. A card that is out
+   * of sight on a collapsed list hands it to the name on the strip. A focus that is somewhere real (a field that a
+   * finger never left) stays there, and nothing is scrolled: the pointer is where the user looks.
+   */
+  function land(was) {
+    if (!adrift() || !was.el.isConnected) return
+    const name = (listEl) => listEl && listEl.querySelector(':scope > .pf-list-head .pf-list-name')
+    const to = was.kind === 'card' ? was.el : name(was.el)
+    if (to) to.focus({ preventScroll: true })
+    if (was.kind === 'card' && document.activeElement !== was.el) {
+      const strip = name(was.el.closest('.pf-list'))
+      if (strip) strip.focus({ preventScroll: true })
+    }
   }
 
   /** Whether the dragged record can still be dropped on this board. */
@@ -238,6 +272,7 @@ export function mountDrag(ctx, lists) {
     clearTimeout(press.timer)
     if (!alive(kind, id) || !el.isConnected) return release()
     ctx.layers.close(false)
+    park(el)
     const rect = el.getBoundingClientRect()
     const ghost = picture(kind, el, rect)
     drag = { kind, el, id, pointerId, ghost, x: press.x, y: press.y, grabX: press.startX - rect.left, grabY: press.startY - rect.top, home: el.parentNode, homeNext: el.nextElementSibling, cols: columns().filter((col) => col !== el), tiles: new Map(), box: null, over: null, frame: 0, time: performance.now(), restX: 0, restY: 0, offEscape: null }
@@ -284,7 +319,9 @@ export function mountDrag(ctx, lists) {
 
   function cancel() {
     const was = finish()
-    if (was && !atHome(was) && was.home.isConnected && (!was.homeNext || was.homeNext.parentNode === was.home)) place(was.home, was.el, was.homeNext)
+    if (!was) return
+    if (!atHome(was) && was.home.isConnected && (!was.homeNext || was.homeNext.parentNode === was.home)) place(was.home, was.el, was.homeNext)
+    land(was)
   }
 
   /**
@@ -326,6 +363,7 @@ export function mountDrag(ctx, lists) {
   function drop() {
     settle()
     const was = finish()
+    land(was)
     if (atHome(was)) return // let go where it was picked up: nothing happened
     if (was.kind === 'card') {
       const listEl = was.el.closest('.pf-list')

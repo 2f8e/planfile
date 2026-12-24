@@ -1,6 +1,7 @@
 // M8, the canvas (docs/BOARD.md, second round): src/app/board/actions-canvas.js against a real store in Node, and
 // the two things of the shared model the canvas leans on when a filter is in force: what a drop between two cards
-// that are in view does to the cards that are not, and what the count of a list is made of.
+// that are in view does to the cards that are not, and what the count of a list is made of. Fourth round: how the
+// canvas sorts the parts of a tile and of a list into their zones (arrangeParts of lists.js; docs/BOARD.md, "ctx.parts").
 // Rule 3: one user action is one labelled transaction; an action that changes nothing makes none.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,6 +13,7 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { setListCollapsed } from '../../src/app/board/actions-canvas.js'
 import { addCards, addList, createBoard, moveCard } from '../../src/app/board/actions.js'
+import { arrangeParts } from '../../src/app/board/lists.js'
 import { cardsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-canvas (unit)')
@@ -124,6 +126,63 @@ function open({ data = emptyData(SCHEMA), readonly = false } = {}) {
   t.ok(store.get(b4) && !store.get(b4).deleted, 'undo brings the outside deletion back (the store, not the canvas, owns history)')
   void b2
   void b3
+}
+
+// ---- the parts of a tile and of a list, zone by zone ----
+{
+  const paint = () => null
+  const TILE = ['cover', 'flag', 'badge', 'face']
+  const PIECES = { labels: { zone: 'flag', order: 10 }, due: { zone: 'badge', order: 20 }, desc: { zone: 'badge', order: 30 }, checks: { zone: 'badge', order: 40 } }
+  /** The keys of a zone in the order they are shown; a built-in piece in brackets. */
+  const keys = (plan, zone) => plan.zones[zone].map((item) => (item.part ? item.key : '[' + item.key + ']'))
+  const all = (plan) => Object.fromEntries(Object.keys(plan.zones).map((zone) => [zone, keys(plan, zone)]))
+
+  const none = arrangeParts([], TILE, PIECES)
+  t.eq([all(none), none.count, none.sigs], [{ cover: [], flag: ['[labels]'], badge: ['[due]', '[desc]', '[checks]'], face: [] }, 0, []], 'without parts a tile is its built-in pieces: the labels, then the due date, the description mark and the checklist')
+
+  const some = arrangeParts([
+    { key: 'zz', order: 50, zone: 'badge', paint },
+    { key: 'b', order: 25, zone: 'badge', paint },
+    { key: 'a', order: 25, zone: 'badge', paint },
+    { key: 'front', order: 5, zone: 'flag', paint },
+    { key: 'tie', order: 10, zone: 'flag', paint },
+    { key: 'loose', zone: 'badge', paint },
+    { key: 'art', order: 0, zone: 'cover', paint },
+    { key: 'who', order: 0, zone: 'face', sig: () => '', paint },
+  ], TILE, PIECES)
+  t.eq(all(some), { cover: ['art'], flag: ['front', '[labels]', 'tie'], badge: ['[due]', 'a', 'b', '[desc]', '[checks]', 'zz', 'loose'], face: ['who'] }, 'parts are sorted by order, then by key, among the built-in pieces (which count 10 to 40); a part at the very place of a piece goes by its key; a part that names no order comes after everything (100)')
+  t.eq([some.count, some.sigs.map((part) => part.key)], [8, ['who']], 'the plan counts the parts that are shown and lists those that have a signature')
+
+  const swap = arrangeParts([
+    { key: 'second', replaces: 'due', paint },
+    { key: 'first', replaces: 'due', sig: () => '', paint },
+    { key: 'moved', replaces: 'desc', order: 90, paint },
+    { key: 'chips', replaces: 'labels', zone: 'badge', paint },
+  ], TILE, PIECES)
+  t.eq([all(swap), swap.count, swap.sigs.map((part) => part.key)], [{ cover: [], flag: ['chips'], badge: ['first', '[checks]', 'moved'], face: [] }, 3, ['first']], 'a part that replaces a piece stands in its zone (whatever zone it names) and at its place, or at the order it gives; of two that replace the same piece the first by order and key is taken and the other is ignored, its signature too')
+  const early = arrangeParts([{ key: 'a', replaces: 'due', order: 95, paint }, { key: 'z', replaces: 'due', order: 3, paint }], TILE, PIECES)
+  t.eq(keys(early, 'badge'), ['z', '[desc]', '[checks]'], 'which of two is taken goes by order first: the one with the lower order, though its key is later')
+
+  const odd = arrangeParts([
+    null,
+    { key: 'no-paint', order: 1, zone: 'badge' },
+    { key: 'no-zone', order: 1, paint },
+    { key: 'other-zone', order: 1, zone: 'head', paint },
+    { key: 'no-piece', replaces: 'title', zone: 'badge', paint },
+    { key: 'proto', replaces: 'constructor', zone: 'badge', paint },
+    { key: 'proto-zone', zone: 'toString', paint },
+    { key: 7, order: NaN, zone: 'badge', paint },
+  ], TILE, PIECES)
+  t.eq([all(odd), odd.count], [{ cover: [], flag: ['[labels]'], badge: ['[due]', '[desc]', '[checks]', '7'], face: [] }, 1], 'what is no part is left out: nothing to paint with, a zone or a piece this surface does not have (a name that every object answers to is no zone and no piece); an order that is no number counts as none')
+
+  const list = arrangeParts([
+    { key: 'foot-b', order: 2, zone: 'foot', paint },
+    { key: 'head-a', order: 9, zone: 'head', paint },
+    { key: 'foot-a', order: 2, zone: 'foot', paint },
+    { key: 'due', replaces: 'due', paint },
+    { key: 'tile-only', zone: 'badge', paint },
+  ], ['head', 'foot'])
+  t.eq([all(list), list.count], [{ head: ['head-a'], foot: ['foot-a', 'foot-b'] }, 3], 'a list has the zones head and foot and no built-in pieces: nothing can be replaced there')
 }
 
 t.done()

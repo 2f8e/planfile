@@ -13,6 +13,12 @@
 // canvas's own entry point): setting the filter (the filter control is another module) and standing in for the
 // hooks openCard, cardMenu and listMenu, so that the controls that depend on them are drawn.
 //
+// Parts (docs/BOARD.md, "ctx.parts"): at three of the sizes (2560 x 1285 dark, 1280 x 800 light, 360 x 740 dark) the
+// board is opened a second time with parts made up here in every zone of a tile and of a list. While those parts
+// show nothing the two pages are the same picture, pixel for pixel, and the same elements: a zone with nothing in
+// it leaves no trace. Then they show, and the board is measured again: nothing leaves its tile or its list, every
+// text reaches AA, a cover runs from edge to edge, a face is a circle of 24 px, a flag a pill of 20 px.
+//
 // With M8_SHOTS=<folder> a screenshot of every state is written there; with M8_ONLY=<text> only the sizes whose
 // name ("1280x800-dark") holds that text are run.
 import fs from 'node:fs'
@@ -33,14 +39,110 @@ const ONLY = process.env.M8_ONLY || ''
 const SIZES = [[2560, 1285], [1920, 1080], [1280, 800], [768, 1024], [360, 740]]
 const THEMES = ['dark', 'light']
 const PHONE = 600 // the breakpoint of src/css/board.css
+const WITH_PARTS = ['2560x1285-dark', '1280x800-light', '360x740-dark']
 
 // ---- the built file with the board context handed to the page ----
 const ANCHOR = 'function mountLists(ctx) {'
-const TAP = ANCHOR + '\n  window.__ctx = ctx\n  for (const name of ["openCard", "cardMenu", "listMenu"]) Object.defineProperty(ctx.hooks, name, { configurable: true, enumerable: true, get: () => (window.__hooks && window.__hooks[name]) || undefined, set() {} })'
+const TAP = ANCHOR + '\n  window.__ctx = ctx\n  if (window.__parts) window.__parts(ctx)\n  for (const name of ["openCard", "cardMenu", "listMenu"]) Object.defineProperty(ctx.hooks, name, { configurable: true, enumerable: true, get: () => (window.__hooks && window.__hooks[name]) || undefined, set() {} })'
 const built = distText()
 if (built.split(ANCHOR).length !== 2) throw new Error('m8-sizes: the built file does not hold "' + ANCHOR + '" exactly once')
 const html = built.replace(ANCHOR, TAP)
 const HOOKS = 'window.__hooks = { openCard() {}, cardMenu() {}, listMenu() {} };'
+
+// Runs in the page before its scripts: parts in every zone. They show nothing until window.__show is set, and their
+// signature says which of the two it is, so that a paint asked for with ctx.schedule() draws the tiles again.
+function madeUpParts() {
+  window.__show = false
+  window.__parts = (ctx) => {
+    const s = ctx.store
+    const el = (tag, cls, test, text, attrs) => {
+      const node = document.createElement(tag)
+      if (cls) node.className = cls
+      node.setAttribute('data-test', test)
+      if (text !== undefined) node.textContent = text
+      for (const key of Object.keys(attrs || {})) node.setAttribute(key, attrs[key])
+      return node
+    }
+    const title = (card) => s.value(card, 'title') || ''
+    const num = (card) => s.value(card, 'num') || 0
+    const sig = () => String(window.__show)
+    const when = (paint) => (...args) => (window.__show ? paint(...args) : null)
+    const PICTURE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#2a6f97"/><circle cx="250" cy="40" r="22" fill="#ffd166"/><path d="M0 120 L90 50 L150 95 L210 60 L320 120 Z" fill="#1b4965"/></svg>')
+    const face = (name, color) => el('span', 'pf-face', 'part-face', name.split(' ').map((word) => word[0]).join(''), color ? { title: name, 'data-color': color } : { title: name })
+    const FACES = [['Ada Byron', 'red'], ['Cy Dent', 'blue'], ['Eve Fox', ''], ['Gus Hale', 'green'], ['Ida Jung', 'purple'], ['Kit Lowe', 'teal'], ['Mo Nash', 'yellow'], ['Oz Pine', 'orange'], ['Qi Rao', 'pink']]
+    ctx.parts.tile.push(
+      { key: 'band', order: 0, zone: 'cover', sig, paint: when((card) => (title(card).startsWith('Write') || /number (4|9)$/.test(title(card)) ? el('div', 'pf-cover', 'part-cover', undefined, { 'data-color': ['teal', 'pink', 'yellow'][num(card) % 3], role: 'img', 'aria-label': 'Cover colour' }) : null)) },
+      { key: 'picture', order: 1, zone: 'cover', sig, paint: when((card) => (/number 2$|^Measure/.test(title(card)) ? el('img', 'pf-cover', 'part-cover', undefined, { src: PICTURE, alt: 'Hills under a sun' }) : null)) },
+      { key: 'risk', order: 5, zone: 'flag', sig, paint: when((card) => (title(card).startsWith('Fix') ? el('span', 'pf-flag', 'part-flag', 'Blocked by 2', { 'data-tone': 'danger' }) : title(card).startsWith('Check') ? el('span', 'pf-flag', 'part-flag', 'At risk', { 'data-tone': 'warn' }) : null)) },
+      { key: 'epic', order: 60, zone: 'flag', sig, paint: when((card) => (title(card).startsWith('Check') ? el('span', 'pf-flag', 'part-flag', 'On track', { 'data-tone': 'ok' }) : title(card) === 'Plain card' ? el('span', 'pf-flag part-flag-long', 'part-flag', 'Epic: a flag whose words are far too many for the width of one tile') : /number (1|6)$/.test(title(card)) ? el('span', 'pf-flag', 'part-flag', 'Epic: launch') : null)) },
+      { key: 'points', order: 25, zone: 'badge', sig, paint: when((card) => (num(card) % 2 ? el('span', 'pf-badge', 'part-badge', (num(card) % 5) + 1 + ' pts') : null)) },
+      { key: 'links', order: 50, zone: 'badge', sig, paint: when((card) => (num(card) % 3 === 0 ? el('span', 'pf-badge', 'part-badge', (num(card) % 4) + 1 + ' links') : null)) },
+      { key: 'people', order: 0, zone: 'face', sig, paint: when((card) => (title(card).startsWith('Write') ? face(...FACES[0]) : title(card).startsWith('Fix') ? face(...FACES[2]) : num(card) % 4 === 0 ? face(...FACES[num(card) % 9]) : null)) },
+      { key: 'more', order: 1, zone: 'face', sig, paint: when((card) => (title(card).startsWith('Write') || title(card) === 'Plain card' ? face(...FACES[1]) : null)) },
+      { key: 'most', order: 2, zone: 'face', sig, paint: when((card) => (title(card).startsWith('Write') ? face(...FACES[3]) : null)) },
+      ...FACES.slice(3).map((who, i) => ({ key: 'crowd' + i, order: 10 + i, zone: 'face', sig, paint: when((card) => (title(card).startsWith('Avery') ? face(...who) : null)) })),
+    )
+    ctx.parts.list.push(
+      { key: 'points', order: 10, zone: 'head', sig: (list, shown) => sig() + shown.length, paint: when((list, shown) => el('span', 'pf-badge', 'part-head', shown.length * 3 + ' pts')) },
+      { key: 'ticked', order: 10, zone: 'foot', sig: (list, shown) => sig() + shown.filter((card) => s.value(card, 'done') === true).length, paint: when((list, shown) => el('span', '', 'part-foot', shown.filter((card) => s.value(card, 'done') === true).length + ' of ' + shown.length + ' done')) },
+    )
+  }
+}
+const PARTS = '(' + madeUpParts.toString() + ')();'
+
+/** With parts in every zone: where they are, and whether each keeps to its tile or its list. → what is wrong, and counts. */
+function partsLook() {
+  const r = (el) => el.getBoundingClientRect()
+  const all = (sel, scope) => Array.from((scope || document).querySelectorAll(sel))
+  const bad = []
+  const say = (what, el) => bad.push(what + ': ' + (el.closest('[data-test="card-tile"], [data-test="list-column"]') || el).textContent.slice(0, 40))
+  const inside = (a, b, slack = 0.5) => a.left >= b.left - slack && a.right <= b.right + slack && a.top >= b.top - slack && a.bottom <= b.bottom + slack
+  const seen = (el) => el.getClientRects().length > 0 && el.checkVisibility({ contentVisibilityAuto: true })
+  const tiles = all('[data-test="card-tile"]').filter(seen)
+  let [covers, flags, faces] = [0, 0, 0]
+  for (const tile of tiles) {
+    const box = r(tile)
+    const edge = parseFloat(getComputedStyle(tile).borderTopWidth) || 0
+    if (tile.scrollWidth > tile.clientWidth + 1) say('a tile is wider than its box', tile)
+    for (const cover of all('.pf-cover', tile)) {
+      covers++
+      const c = r(cover)
+      const band = all('.pf-cover', tile)
+      if (Math.abs(c.left - (box.left + edge)) > 0.5 || Math.abs(c.right - (box.right - edge)) > 0.5) say('a cover does not run from edge to edge', cover)
+      if (cover === band[0] && Math.abs(c.top - (box.top + edge)) > 0.5) say('the first cover is not at the top of its tile', cover)
+      if (Math.round(c.height) !== (cover.tagName === 'IMG' ? 96 : 32)) say('a cover is ' + c.height + ' px high', cover)
+    }
+    for (const flag of all('.pf-flag', tile)) {
+      flags++
+      const f = r(flag)
+      if (Math.round(f.height) !== 20 || !inside(f, box)) say('a flag is not a pill of 20 px inside its tile', flag)
+    }
+    for (const face of all('.pf-face', tile)) {
+      faces++
+      const f = r(face)
+      if (Math.round(f.width) !== 24 || Math.round(f.height) !== 24 || getComputedStyle(face).borderRadius !== '50%' || !inside(f, box)) say('a face is not a circle of 24 px inside its tile', face)
+    }
+    const row = tile.querySelector('[data-test="card-faces"]')
+    if (row && Math.abs(r(row).right - r(row.parentNode).right) > 0.5) say('the faces do not end at the right of their row', row)
+  }
+  const long = document.querySelector('.part-flag-long')
+  // (An ellipsis is drawn for the text of a block, not for the text of a flex box: the display is part of the proof.)
+  const cut = long ? [long.scrollWidth > long.clientWidth, getComputedStyle(long).textOverflow, getComputedStyle(long).display, r(long).right <= r(long.closest('[data-test="card-tile"]')).right] : null
+  const lists = all('[data-test="list-column"]').map((col) => {
+    const strip = col.hasAttribute('data-collapsed')
+    const head = col.querySelector('[data-test="list-head-parts"]')
+    const foot = col.querySelector('[data-test="list-foot-parts"]')
+    const [name, count] = [col.querySelector('[data-test="list-name"]'), col.querySelector('[data-test="list-count"]')]
+    const h = r(head)
+    if (head.hidden || !inside(h, r(col))) say('the header parts are not inside their list', head)
+    if (head.scrollWidth > head.clientWidth + 1 || head.scrollHeight > head.clientHeight + 1 || all('*', head).some((node) => !inside(r(node), h, 1))) say('a short header part is cut off', head)
+    const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+    if (!apart(h, r(name)) || !apart(h, r(count))) say('the header parts lie over the name or the count', head)
+    if (!strip && (foot.hidden || !inside(r(foot), r(col)) || foot.scrollWidth > foot.clientWidth + 1)) say('the foot parts are not inside their list, or cut off', foot)
+    return [strip ? 'strip' : 'list', head.textContent, strip ? getComputedStyle(head).writingMode : foot.textContent, Math.round(r(col).width)]
+  })
+  return { bad, covers, flags, faces, cut, lists, tiles: tiles.length }
+}
 
 // ---- the fixture: one board that shows everything ----
 function fixture() {
@@ -398,7 +500,12 @@ async function look(width, height, theme) {
   t.eq(await page.evaluate(() => document.getElementById('planfile-app').getAttribute('data-theme')), theme, at + ': the board follows the device into the ' + theme + ' theme')
 
   // ---- the board as it opens ----
-  await shot(page, tag + '-board')
+  // (Where the picture is compared further down it is taken once, and that picture is the one that is written.)
+  const plain = WITH_PARTS.includes(tag) ? await still(page) : null
+  if (plain && SHOTS) {
+    fs.mkdirSync(SHOTS, { recursive: true })
+    fs.writeFileSync(path.join(SHOTS, tag + '-board.png'), plain.picture)
+  } else await shot(page, tag + '-board')
   const g = await page.evaluate(measure)
   t.eq([g.page, g.screen, g.canvas, g.hang, g.wide], [[true, true, true, true], [width, height], [true, true, true], [], []], at + ': the page does not scroll, the screen fills the window, the canvas and every list end inside it, no card is wider than its list')
   t.eq([g.top.outside, g.top.spills, g.top.overlaps, g.top.height, g.top.width], [[], [], 0, 48, width], at + ': the top bar fits: its ' + g.top.parts + ' controls lie inside it, side by side, none squeezed under 24 px and none with its words running out of it')
@@ -484,6 +591,79 @@ async function look(width, height, theme) {
     await page.mouse.up()
     t.eq(await page.evaluate(() => [document.querySelectorAll('[data-test="drag-ghost"]').length, document.querySelectorAll('[data-drop]').length]), [0, 0], at + ': Escape ends the drag and takes the mark off the strip')
   }
+  if (plain) await lookParts(width, height, theme, plain)
+}
+
+const twoFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+
+/** The board as it stands: its picture, the elements of the canvas as text, and its measures. */
+async function still(page) {
+  return { picture: await page.screenshot(), canvas: await page.evaluate(() => document.querySelector('[data-test="canvas"]').outerHTML), measures: JSON.stringify(await page.evaluate(measure)) }
+}
+
+/** The same board opened again with parts in every zone: first while they show nothing, then while they show. */
+async function lookParts(width, height, theme, plain) {
+  const at = width + ' x ' + height + ' ' + theme
+  const tag = width + 'x' + height + '-' + theme
+  const phone = width <= PHONE
+  const url = '/m8-sizes-' + tag + '-parts.html'
+  b.server.put(url, fx.text)
+  const page = await open(await b.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: width < 1000 }), url, HOOKS + PARTS)
+  await until(page, () => document.querySelectorAll('[data-test="list-column"]').length === 6 && document.querySelectorAll('[data-test="card-tile"]').length > 20)
+  await twoFrames(page)
+  const mounted = await page.evaluate(() => [window.__ctx.parts.tile.length, window.__ctx.parts.list.length])
+  const show = async (on) => {
+    await page.evaluate((value) => {
+      window.__show = value
+      window.__ctx.schedule()
+    }, on)
+    await until(page, (value) => (document.querySelectorAll('[data-test="part-head"]').length === 6) === value && document.querySelectorAll('[data-test="part-face"]').length > 3 === value, on)
+    await until(page, () => Array.from(document.querySelectorAll('img.pf-cover')).every((img) => img.complete && img.naturalWidth > 0))
+    await twoFrames(page)
+  }
+
+  // ---- parts that show nothing leave no trace ----
+  const quiet = await still(page)
+  t.ok(mounted[0] >= 10 && mounted[1] === 2 && quiet.picture.equals(plain.picture), at + ': with ' + mounted[0] + ' tile parts and ' + mounted[1] + ' list parts mounted that show nothing, the board is the picture it is without any part, pixel for pixel', mounted + '; the two pictures have ' + plain.picture.length + ' and ' + quiet.picture.length + ' bytes')
+  t.ok(quiet.canvas === plain.canvas && quiet.measures === plain.measures, at + ': and it is made of the same elements and has the same measures: no zone that is empty leaves a wrapper behind', quiet.measures === plain.measures ? 'the canvas differs from character ' + Array.from(quiet.canvas).findIndex((ch, i) => ch !== plain.canvas[i]) + ': ' + quiet.canvas.slice(Math.max(0, Array.from(quiet.canvas).findIndex((ch, i) => ch !== plain.canvas[i]) - 80)).slice(0, 240) : quiet.measures)
+
+  // ---- parts in every zone ----
+  await show(true)
+  await shot(page, tag + '-parts')
+  const g = await page.evaluate(measure)
+  t.eq([g.page, g.screen, g.canvas, g.hang, g.wide], [[true, true, true, true], [width, height], [true, true, true], [], []], at + ': with parts in every zone the page does not scroll, every list ends inside the window and no card is wider than its list')
+  t.eq([g.widths, g.strips], phone ? [[width - 40], [width - 40]] : [[272], [44]], at + ': and the lists and the strips keep their widths')
+  const look = await page.evaluate(partsLook)
+  t.eq(look.bad, [], at + ': every cover runs from edge to edge at the top of its tile (32 px, a picture 96 px), every flag is a pill of 20 px and every face a circle of 24 px inside its tile, the faces end at the right of their row; the parts of a list lie inside it, beside its name and its count and not over them (' + look.covers + ' covers, ' + look.flags + ' flags, ' + look.faces + ' faces on ' + look.tiles + ' tiles in view)')
+  t.ok(look.covers >= 2 && look.flags >= 4 && look.faces >= 10, at + ': covers, flags and faces were all in view to be measured', JSON.stringify([look.covers, look.flags, look.faces]))
+  t.eq(look.cut, [true, 'ellipsis', 'block', true], at + ': a flag with more words than a tile is wide is cut with an ellipsis and stays inside the tile')
+  const mode = phone ? 'horizontal-tb' : 'vertical-rl'
+  const [open_, strip] = phone ? [width - 40, width - 40] : [272, 44]
+  t.eq(look.lists, [['list', '21 pts', '1 of 7 done', open_], ['list', '12 pts', '0 of 4 done', open_], ['strip', '9 pts', mode, strip], ['list', '6 pts', '2 of 2 done', open_], ['strip', '0 pts', mode, strip], ['list', '42 pts', '0 of 14 done', open_]], at + ': every list shows its header part and its foot part, a collapsed list its header part on the strip, written ' + (phone ? 'across like its name' : 'top to bottom like its name'))
+  const c = await page.evaluate(contrast)
+  t.eq(c.bad, [], at + ': every text of the parts reaches AA against its background: flags in their three tones and plain, faces in the label colours, badges, the parts of the lists (' + c.texts + ' texts, ' + c.pairs + ' colour pairs)')
+  if (phone) {
+    await page.evaluate((id) => document.querySelector('[data-test="list-column"][data-id="' + id + '"]').scrollIntoView({ inline: 'center' }), fx.ids.review)
+    await until(page, (id) => Math.abs(document.querySelector('[data-test="list-column"][data-id="' + id + '"]').getBoundingClientRect().left - 20) < 1, fx.ids.review, 3000)
+    await shot(page, tag + '-parts-bar')
+    const bar = await page.evaluate(partsLook)
+    t.eq(bar.bad, [], at + ': on the bar of a collapsed list the header part lies beside the name and the count, inside the bar')
+    await page.evaluate(() => (document.querySelector('[data-test="canvas"]').scrollLeft = 0))
+    await until(page, () => document.querySelector('[data-test="canvas"]').scrollLeft === 0)
+  }
+
+  // ---- and taken back, they are gone without a trace ----
+  // (The elements and the measures are compared, not the picture: a tile that the browser draws a second time may
+  // differ from its first drawing by a shade in a pixel or two of a rounded corner.)
+  await show(false)
+  const again = await still(page)
+  t.ok(again.canvas === plain.canvas && again.measures === plain.measures, at + ': when the parts show nothing again (their signature says so, no record changed) the board is made of the elements it had at first and has the same measures', JSON.stringify([again.canvas === plain.canvas, again.measures === plain.measures]))
+
+  // ---- the keyboard ----
+  await show(true)
+  await page.keyboard.press('Tab')
+  const f = await page.evaluate(rings)
+  t.eq(f.bad, [], at + ': with parts on the tiles and the lists every kind of control still shows its focus ring whole (' + f.kinds + ' kinds)')
 }
 
 try {

@@ -28,7 +28,8 @@ const startedAt = Date.now()
 
 // ---- the built file with the board context handed to the page ----
 const ANCHOR = 'function mountLists(ctx) {'
-const TAP = ANCHOR + '\n  window.__ctx = ctx\n  for (const name of ["openCard", "cardMenu", "listMenu"]) Object.defineProperty(ctx.hooks, name, { configurable: true, enumerable: true, get: () => (window.__hooks && window.__hooks[name]) || undefined, set() {} })'
+// (A page that defines window.__parts(ctx) before its scripts run has its made-up parts mounted before the first paint.)
+const TAP = ANCHOR + '\n  window.__ctx = ctx\n  if (window.__parts) window.__parts(ctx)\n  for (const name of ["openCard", "cardMenu", "listMenu"]) Object.defineProperty(ctx.hooks, name, { configurable: true, enumerable: true, get: () => (window.__hooks && window.__hooks[name]) || undefined, set() {} })'
 const built = distText()
 if (built.split(ANCHOR).length !== 2) throw new Error('m8-canvas: the built file does not hold "' + ANCHOR + '" exactly once')
 const html = built.replace(ANCHOR, TAP)
@@ -110,6 +111,21 @@ function installReaders() {
       const due = one('card-due', el)
       return { title: text(one('card-title', el)), done: el.getAttribute('data-done'), due: due ? due.getAttribute('data-due') : null, kept: el.hasAttribute('data-kept'), badge: text(one('card-kept', el)) }
     },
+    /** What a tile shows, zone by zone: the data-test names in the order of the page (null: the zone is not there). */
+    tile(id) {
+      const el = document.querySelector(q('card-tile') + '[data-id="' + id + '"]')
+      if (!el) return null
+      const names = (box) => (box ? Array.from(box.children, (child) => child.getAttribute('data-test')) : null)
+      return { rows: Array.from(el.children, (child) => child.getAttribute('data-test') || child.className), cover: names(one('card-cover', el)), flags: names(one('card-flags', el)), badges: names(el.querySelector(':scope > .pf-card-meta')), faces: names(one('card-faces', el)) }
+    },
+    /** The parts of a list: [what its header shows, what its foot shows]; null for a row that is hidden. */
+    listParts(id) {
+      const row = (name) => {
+        const box = one(name, col(id))
+        return !box ? undefined : box.hidden ? null : Array.from(box.children, text)
+      }
+      return [row('list-head-parts'), row('list-foot-parts')]
+    },
     text: (name) => text(one(name)),
     count: (name) => all(name).length,
     visible: (name) => shown(one(name)),
@@ -119,6 +135,14 @@ function installReaders() {
       if (!el || el === document.body) return null
       const owner = el.closest('[data-id]')
       return [el.getAttribute('data-test'), owner ? owner.getAttribute('data-id') : null]
+    },
+    /** The same, and whether a focus ring shows there: [data-test, data-id, :focus-visible, a ring is drawn]. */
+    ring() {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const owner = el.closest('[data-id]')
+      const cs = getComputedStyle(el)
+      return [el.getAttribute('data-test'), owner ? owner.getAttribute('data-id') : null, el.matches(':focus-visible'), cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0]
     },
     toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), text(one('toast-text', el))]),
     /** Where the gap of a card in flight is: [list id, its place among the tiles of that list], or null. */
@@ -138,6 +162,33 @@ function installReaders() {
       return { top: Math.round(box.scrollTop), max: Math.round(box.scrollHeight - box.clientHeight), left: Math.round(one('canvas').scrollLeft), maxLeft: Math.round(one('canvas').scrollWidth - one('canvas').clientWidth) }
     },
     rev: () => window.planfile.store.header.rev,
+  }
+  // The pace of the auto-scroll, frame by frame and by the clock of the page. A trace notes at every frame the time
+  // of the frame and where the list and the canvas are scrolled to. It is started before the card is picked up, so
+  // in every frame it reads before the drag scrolls: the step between row i and row i + 1 was made in frame i, for
+  // the time from frame i - 1 to frame i, of which the drag counts 64 ms at most (FRAME_MS in drag.js: a frame that
+  // took longer scrolls as if it had taken that long). Pace is distance over that counted time, so a busy machine
+  // with long frames measures the same pace as an idle one.
+  window.__trace = { on: false, rows: [] }
+  window.__traceStart = (listId) => {
+    const box = one('list-cards', col(listId))
+    const canvas = one('canvas')
+    window.__trace.on = false
+    const trace = (window.__trace = { on: true, rows: [] })
+    const step = (time) => {
+      if (!trace.on) return
+      trace.rows.push([time, box.scrollTop, canvas.scrollLeft])
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  /** [the time the drag counted from row `from` to the last row, the distance along `axis` (1: the list, 2: the canvas)]. */
+  window.__traceSince = (from, axis) => {
+    const rows = window.__trace.rows
+    const last = rows.length - 1
+    let time = 0
+    for (let i = Math.max(from, 1); i < last; i++) time += Math.min(rows[i][0] - rows[i - 1][0], 64)
+    return last > from && from >= 1 ? [time, rows[last][axis] - rows[from][axis]] : [0, 0]
   }
 }
 
@@ -339,6 +390,82 @@ function dueFixture() {
   return { ids, text: fileWith(html, serializeData(store.data())) }
 }
 
+/** Two boards: one with four lists to type into, and one to be sent to when the first is gone. */
+function typedFixture() {
+  const store = newStore('m8ty')
+  const ids = store.tx('fixture', (tx) => {
+    const garden = tx.create('board', { name: 'Garden' })
+    const kitchen = tx.create('board', { name: 'Kitchen' })
+    const list = (board, name) => tx.create('list', { board, name })
+    const seeds = list(garden, 'Seeds')
+    const beds = list(garden, 'Beds')
+    const shed = list(garden, 'Shed')
+    const tools = list(garden, 'Tools')
+    const shelf = list(kitchen, 'Shelf')
+    for (const [listId, title] of [[seeds, 'Peas'], [beds, 'Dig'], [shed, 'Sweep'], [tools, 'Sharpen'], [shelf, 'Jars']]) tx.create('card', { list: listId, title })
+    return { garden, kitchen, seeds, beds, shed, tools, shelf }
+  })
+  return { ids, text: fileWith(html, serializeData(store.data())) }
+}
+
+// Runs in the page before its scripts: the parts a test makes up (docs/BOARD.md, "ctx.parts"). Every call of a
+// part's function is counted in window.__n ('twice.paint': 13).
+function madeUpParts() {
+  window.__n = {}
+  window.__mark = 'M' // something outside the store that the look of a part depends on
+  const count = (name) => (window.__n[name] = (window.__n[name] || 0) + 1)
+  const el = (tag, cls, test, text, attrs) => {
+    const node = document.createElement(tag)
+    if (cls) node.className = cls
+    node.setAttribute('data-test', test)
+    if (text !== undefined) node.textContent = text
+    for (const key of Object.keys(attrs || {})) node.setAttribute(key, attrs[key])
+    return node
+  }
+  const part = (key, more) => ({ key, ...more, sig: more.sig && ((...args) => (count(key + '.sig'), more.sig(...args))), paint: (...args) => (count(key + '.paint'), more.paint(...args)) })
+  window.__el = el
+  window.__part = part
+  window.__parts = (ctx) => {
+    const s = ctx.store
+    const title = (card) => s.value(card, 'title') || ''
+    const ws = () => s.value(s.get('ws'), 'name') || ''
+    const said = (card) => s.children(card.id, 'comment').length
+    const done = (cards) => cards.filter((card) => s.value(card, 'done') === true).length
+    ctx.parts.tile.push(
+      // the number of the card twice; nothing on a card whose title says "blue"
+      part('twice', { order: 50, zone: 'badge', paint: (card) => (title(card).includes('blue') ? null : el('span', 'pf-badge', 'part-twice', '#' + s.value(card, 'num') + ' #' + s.value(card, 'num'))) }),
+      // two in one zone, handed over in the wrong order
+      part('late', { order: 35, zone: 'badge', paint: () => el('span', 'pf-badge', 'part-late', 'L') }),
+      part('early', { order: 25, zone: 'badge', paint: () => el('span', 'pf-badge', 'part-early', 'E') }),
+      // two at the same place: the key decides
+      part('zeta', { order: 60, zone: 'flag', paint: () => el('span', 'pf-flag', 'part-zeta', 'Z') }),
+      part('alpha', { order: 60, zone: 'flag', paint: () => el('span', 'pf-flag', 'part-alpha', 'A') }),
+      // in front of the label chips; it shows something that is not in the store, and the name of the workspace
+      part('mark', { order: 5, zone: 'flag', sig: () => window.__mark + ws(), paint: () => el('span', 'pf-flag', 'part-mark', window.__mark + ws()) }),
+      // how many comments the card has: records that hang on the card, whose own record stays as it is
+      part('talk', { order: 70, zone: 'badge', sig: (card) => String(said(card)), paint: (card) => (said(card) ? el('span', 'pf-badge', 'part-talk', said(card) + ' said') : null) }),
+      part('cover', { order: 0, zone: 'cover', paint: (card) => (title(card).includes('tall') ? el('div', 'pf-cover', 'part-cover', undefined, { 'data-color': 'teal', role: 'img', 'aria-label': 'Teal cover' }) : null) }),
+      part('face', { order: 0, zone: 'face', paint: (card, view) => (title(card).includes('red') ? el('span', 'pf-face', 'part-face', view.frozen ? 'RO' : 'RD', { title: 'Red' }) : null) }),
+      // in place of the built-in due badge; a second part that wants the same place is ignored
+      part('range', { replaces: 'due', paint: (card, view) => (s.value(card, 'due') ? el('span', 'pf-badge', 'part-range', 'until ' + s.value(card, 'due') + ' ' + [typeof view.now, view.day === new Date(view.now).toDateString(), view.frozen].join(' ')) : null) }),
+      part('range-two', { replaces: 'due', paint: () => el('span', 'pf-badge', 'part-range-two', 'second') }),
+      // in place of the description mark, but at a place of its own: behind everything
+      part('notes', { replaces: 'desc', order: 90, paint: (card) => (s.value(card, 'desc') ? el('span', 'pf-badge', 'part-notes', 'notes') : null) }),
+      // what is no part of a tile is left out: a zone or a piece a tile does not have, nothing to paint with, a string
+      part('nowhere', { order: 1, zone: 'head', paint: () => el('span', 'pf-badge', 'part-nowhere', 'x') }),
+      part('nothing', { replaces: 'description', paint: () => el('span', 'pf-badge', 'part-nothing', 'x') }),
+      { key: 'mute', order: 1, zone: 'badge' },
+      part('stringy', { order: 2, zone: 'badge', paint: () => '<img src=x onerror="window.__pwned=3">' }),
+    )
+    ctx.parts.list.push(
+      part('seen', { order: 10, zone: 'head', sig: (list, shown, all) => shown.length + '/' + all.length, paint: (list, shown, all) => el('span', 'pf-badge', 'part-seen', shown.length + ' in ' + all.length) }),
+      part('done', { order: 10, zone: 'foot', sig: (list, shown) => String(done(shown)), paint: (list, shown, all, view) => el('span', '', 'part-done', done(shown) + ' done' + (view.frozen ? ', read-only' : '')) }),
+      part('first', { order: 5, zone: 'foot', paint: (list) => (s.value(list, 'name') === 'Beta' ? el('span', '', 'part-first', 'B') : null) }),
+    )
+  }
+}
+const PARTS = '(' + madeUpParts.toString() + ')();'
+
 const fx = canvasFixture()
 const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
 if (!fx.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
@@ -358,6 +485,7 @@ try {
   const { T, list, card, center, pick, drag, slot } = drive(page)
   /** Do something, wait for the file to have it, and say how many times the file was saved for it. */
   const saves = async (fn) => {
+    await inPage(page, () => window.__t.saved()) // the save of whatever came before is done: it is not counted here
     const before = await B(page, 'rev')
     await fn()
     await inPage(page, () => window.__t.saved())
@@ -576,6 +704,7 @@ try {
     t.eq([over[0].drop, over[0].collapsed, over[1].width, over[2], over[3].includes(a1)], [true, true, tile.box.width, [gamma, 3], false], 'a card held over a strip: the strip shows that it would take it, the copy keeps the width of the tile (' + tile.box.width + ' px), and the gap has left the list the card came from for the end of the strip\'s three cards, out of sight')
     await drawn(page, 'let go on the strip, the card is gone from its list')
     t.eq([await B(page, 'order', gamma), (await B(page, 'col', gamma)).count, (await B(page, 'col', gamma)).drop, await log(page), n3], [['red gamma', 'blue gamma', 'green gamma', 'red one'], '4', false, ['local:Move card'], 1], 'it landed at the end of the collapsed list: one transaction, one save, and the mark is off the strip')
+    t.eq(await B(page, 'ring'), ['list-name', gamma, false, false], 'the card is out of sight on the strip: the focus goes to the name of that list, and no ring shows after a drop with the pointer')
     // … held there for a moment, and passing over a strip on the way to another list
     const tile2 = await center(card(a3))
     await pick(tile2)
@@ -595,6 +724,7 @@ try {
     await drag(gs, { x: al.box.x + 30, y: gs.y + 5 })
     const moved = await drawn(page, 'a strip dragged by its name to the front of the board')
     t.eq([moved.map((l) => l[0]), (await B(page, 'col', gamma)).collapsed, await log(page), await calls(page)], [[gamma, alpha, beta, delta, epsilon], true, ['local:Move list'], []], 'it is the first list now and still collapsed: one transaction, and the release was not taken for a click')
+    t.eq(await B(page, 'ring'), ['list-name', gamma, false, false], 'a list that was dropped has the focus on its name, without a ring')
     const gs2 = await center(list(gamma).locator(q('list-count')))
     const ep = await center(list(epsilon))
     await drag(gs2, { x: ep.box.x + ep.box.width + 60, y: gs2.y })
@@ -757,6 +887,7 @@ try {
     const from = await d.center(d.card(a1))
     const foot = await d.center(d.list(alpha).locator(q('composer-open')))
     await d.pick(from)
+    t.eq(await B(p, 'focus'), ['canvas', null], 'a card in flight does not hold the focus (the browser would scroll its list after it): the focus waits on the canvas')
     await trail()
     await p.mouse.move(from.x + 3, foot.y + 30, { steps: 160 })
     const down = await trail()
@@ -771,6 +902,7 @@ try {
     await p.mouse.up()
     await frames(p, 2)
     t.eq(await log(p), [], 'let go where it was picked up: no transaction')
+    t.eq(await B(p, 'ring'), ['card-tile', a1, false, false], 'and the focus is on the card that was let go, not on the page; no ring shows, for the pointer did it')
     const tall = await d.center(d.card(a2))
     await d.pick(tall)
     await trail()
@@ -782,15 +914,28 @@ try {
     const g = await B(p, 'ghost')
     t.eq([Math.round(g.width), Math.round(g.height)], [Math.round(tall.box.width), Math.round(tall.box.height)], 'the copy has the size of the tile that was picked up (' + Math.round(tall.box.width) + ' x ' + Math.round(tall.box.height) + ' px)')
     await p.keyboard.press('Escape')
+    const escaped = await B(p, 'focus')
     await p.mouse.up()
     t.eq([await log(p), await calls(p), (await drawn(p, 'Escape puts the card back')).length], [[], [], 5], 'Escape: nothing moved, and the release after it opened nothing')
+    t.eq([escaped, await B(p, 'focus')], [['card-tile', a2], ['card-tile', a2]], 'the card that Escape put back has the focus')
 
     // ---- the very end of a list, and the empty area under a short list ----
     await d.drag(await d.center(d.card(a1)), { x: foot.x, y: foot.y + 4 })
     t.eq([(await drawn(p, 'a card dropped on "Add a card" at the foot of its list'))[0][2].slice(-1), await log(p)], [[a1], ['local:Move card']], 'lands at the very end of the list')
+    t.eq(await B(p, 'ring'), ['card-tile', a1, false, false], 'after a drop the focus is on the card that was dropped, not on the page, and without a ring')
+    // (The keys move the focus through focusCard, which waits for the paint that the drop has asked for when the key
+    // comes before it: the focus is read when it has moved, not a moment after the key.)
+    const onCard = ([id, there]) => !!document.activeElement && document.activeElement.getAttribute('data-test') === 'card-tile' && (document.activeElement.getAttribute('data-id') === id) === there
+    await p.keyboard.press('ArrowUp')
+    await until(p, onCard, [a1, false])
+    const keyed = await B(p, 'ring')
+    await p.keyboard.press('ArrowDown')
+    await until(p, onCard, [a1, true])
+    t.eq([keyed[0], keyed[1] !== a1, keyed.slice(2), await B(p, 'ring')], ['card-tile', true, [true, true], ['card-tile', a1, true, true]], 'the keyboard goes on from there: an arrow moves to the next card and back, and now the ring shows')
     const bl = await d.center(d.list(beta))
     await d.drag(await d.center(d.card(a2)), { x: bl.x, y: 700 })
     t.eq([(await drawn(p, 'a card dropped in the empty area far under a short list'))[1][2], await log(p)], [[b1, b2, b3, a2], ['local:Move card']], 'lands at the end of that list')
+    t.eq(await B(p, 'ring'), ['card-tile', a2, false, false], 'dropped into another list, the card has the focus there')
     const dl = await d.center(d.list(delta))
     await d.drag(await d.center(d.card(a3)), { x: dl.x, y: 500 })
     t.eq([(await drawn(p, 'a card dropped under a list that has no cards'))[3][2], await log(p)], [[a3], ['local:Move card']], 'lands in the empty list')
@@ -841,9 +986,20 @@ try {
     await p.mouse.up()
     await frames(p, 2)
     t.eq([overAdd, (await drawn(p, 'a card let go over "Add another list"'))[4][2].includes(a5), await B(p, 'count', 'new-list'), await log(p)], [[epsilon, 0, 1], true, 0, ['local:Move card']], 'over "Add another list" the gap is in the last list, the card lands there, and the release does not open the new-list form')
+    // "Add another list" lies at the right edge, where a card in flight makes the canvas scroll: by the time the
+    // card was let go the canvas had moved, further the longer the machine took. What follows points at lists by
+    // where they are, so the canvas goes back to its start first.
+    const home = async () => {
+      await inPage(p, () => (document.querySelector('[data-test="canvas"]').scrollLeft = 0))
+      await until(p, () => document.querySelector('[data-test="canvas"]').scrollLeft === 0)
+      await frames(p, 2)
+    }
+    await home()
     const head = await d.center(d.list(alpha).locator('.pf-list-head'))
     await d.drag({ x: head.box.x + 150, y: head.y }, { x: add.x + 60, y: banner.y })
     t.eq([(await drawn(p, 'a list dragged over the banners to beyond "Add another list"')).map((l) => l[0]), await B(p, 'count', 'new-list'), await log(p)], [[beta, gamma, delta, epsilon, alpha], 0, ['local:Move list']], 'lands last')
+    t.eq(await B(p, 'ring'), ['list-name', alpha, false, false], 'and has the focus on its name, without a ring')
+    await home()
 
     // ---- text is not selected ----
     const far = await d.center(d.card(b1))
@@ -907,23 +1063,24 @@ try {
     const box = await d.list(L.long).locator(q('list-cards')).boundingBox()
     const x = box.x + box.width / 2
     const bottom = box.y + box.height
-    // Pixels per second over about `ms`, by the clock of the page: the time between the two readings is longer than
-    // `ms` by what the readings themselves take, and on a busy machine that is not little.
-    const read = () => p.evaluate((id) => [window.__b.scroll(id).top, performance.now()], L.long)
-    const gain = async (ms) => {
-      const from = await read()
-      await p.waitForTimeout(ms)
-      const to = await read()
-      return ((to[0] - from[0]) * 1000) / (to[1] - from[1])
+    // Pixels per second, by the clock of the page and frame by frame (window.__traceSince, above): the pace from two
+    // frames after this call, once the drag has counted `ms` of frame time. Nothing is read off a sleep of the test.
+    const pace = async (axis, ms) => {
+      const from = (await inPage(p, () => window.__trace.rows.length)) + 1
+      await p.waitForFunction(([a, b, need]) => window.__traceSince(a, b)[0] >= need, [from, axis, ms], { timeout: 30000 })
+      const [time, way] = await inPage(p, ([a, b]) => window.__traceSince(a, b), [from, axis])
+      return (way * 1000) / time
     }
+    const gain = (ms) => pace(1, ms)
 
     // ---- up and down: faster the closer to the edge, and no further than the end ----
+    await inPage(p, (id) => window.__traceStart(id), L.long)
     await d.pick(await d.center(d.card(L.short[0])))
     await p.mouse.move(x, bottom - 120, { steps: 3 })
     const still = await gain(300)
     await p.mouse.move(x, bottom - 44)
     const slow = await gain(600)
-    await p.mouse.move(x, bottom - 6)
+    await p.mouse.move(x, bottom - 4)
     const fast = await gain(400)
     await p.mouse.move(x, bottom + 50)
     const beyond = await gain(250)
@@ -942,34 +1099,32 @@ try {
     t.eq([landed.indexOf(L.short[0]) > 70, await log(p)], [true, ['local:Move card']], 'well down the list: one transaction')
     // and back up, from inside the long list
     const low = await d.center(d.card(L.short[0]))
+    await inPage(p, (id) => window.__traceStart(id), L.long)
     await d.pick(low)
     await p.mouse.move(x, box.y + 4, { steps: 3 })
-    await p.waitForTimeout(100)
     const up = -(await gain(500))
-    // 4 px inside the upper edge the pace is about 880 px a second. (The gap travels up the list with the pointer:
-    // were the browser left to hold the page still around it, the list would leap by hundreds of pixels a frame.)
-    t.ok(up > 500 && up < 1400, 'held at the upper edge the list scrolls up at the pace of that place, without leaps (' + Math.round(up) + ' px per second)', String(up))
-    await until(p, (id) => window.__b.scroll(id).top === 0, L.long, 15000)
-    await p.waitForTimeout(200)
+    // 4 px inside the upper edge the list goes up at the pace it went down at 4 px inside the lower edge, about 880
+    // px a second. The gap travels up the list with the pointer here, one place every few frames. (Were the browser
+    // left to hold the page still around it, the list would leap by hundreds of pixels a frame; and while the card in
+    // flight kept the focus, the browser scrolled the list after it at every step of the gap: 1,380 px a second.)
+    t.ok(Math.abs(up - fast) < 0.05 * fast, 'held at the upper edge the list scrolls up at the pace of that place, the pace it scrolls down at as near the lower edge, without leaps (' + Math.round(up) + ' against ' + Math.round(fast) + ' px per second)', JSON.stringify([up, fast]))
+    await until(p, (id) => window.__b.scroll(id).top === 0 && JSON.stringify(window.__b.gap()) === JSON.stringify([id, 0]), L.long, 15000)
     t.eq([(await B(p, 'scroll', L.long)).top, await B(p, 'gap')], [0, [L.long, 0]], 'it comes back to its top and stops; the gap is the first place')
     await p.keyboard.press('Escape')
     await p.mouse.up()
 
     // ---- sideways ----
     await inPage(p, (id) => (document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop = 0), L.long)
-    const side = async (ms) => {
-      const before = (await B(p, 'scroll', L.long)).left
-      await p.waitForTimeout(ms)
-      return (await B(p, 'scroll', L.long)).left - before
-    }
+    const side = (ms) => pace(2, ms)
     const c = await d.center(d.card(L.short[1]))
+    await inPage(p, (id) => window.__traceStart(id), L.long)
     await d.pick(c)
     await p.mouse.move(1280 - 200, c.y, { steps: 3 })
     const rest = await side(300)
     await p.mouse.move(1280 - 56, c.y)
-    const slowX = (await side(600)) / 0.6
+    const slowX = await side(600)
     await p.mouse.move(1280 - 4, c.y)
-    const fastX = (await side(400)) / 0.4
+    const fastX = await side(400)
     t.ok(rest === 0 && slowX > 25 && fastX > 2 * slowX, 'held near the right edge of the canvas it scrolls sideways, faster the closer the pointer is to the edge (px per second: ' + [slowX, fastX].map(Math.round).join(', ') + ')', JSON.stringify([rest, slowX, fastX]))
     await until(p, (id) => {
       const s = window.__b.scroll(id)
@@ -979,11 +1134,27 @@ try {
     await p.waitForTimeout(300)
     t.eq([(await B(p, 'scroll', L.long)).left, (await B(p, 'gap'))[0]], [endX.left, L.more[8]], 'at the right end of the board the scrolling stops, with the gap in the last list')
     await p.mouse.move(8, c.y, { steps: 3 })
-    await until(p, (id) => window.__b.scroll(id).left === 0, L.long, 15000)
+    await until(p, ([id, first]) => window.__b.scroll(id).left === 0 && (window.__b.gap() || [])[0] === first, [L.long, L.first], 15000)
     t.eq((await B(p, 'gap'))[0], L.first, 'held at the left edge it scrolls back to the first list')
     await p.keyboard.press('Escape')
     await p.mouse.up()
+    await inPage(p, () => (window.__trace.on = false))
     t.eq([await log(p), (await drawn(p, 'Escape: the board is as before')).length], [[], 12], 'nothing moved')
+
+    // ---- a list in flight, picked up by its name, which the press gave the focus ----
+    const grip = await d.center(d.list(L.first).locator(q('list-name')))
+    await inPage(p, (id) => window.__traceStart(id), L.long)
+    await d.pick(grip)
+    const held = await B(p, 'focus')
+    await p.mouse.move(1280 - 4, grip.y, { steps: 3 })
+    const listX = await side(400)
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await inPage(p, () => (window.__trace.on = false))
+    t.ok(held[0] === 'canvas' && Math.abs(listX - fastX) < 0.05 * fastX, 'a list in flight does not hold the focus either, and at the right edge the canvas scrolls at the pace it scrolls at for a card (' + Math.round(listX) + ' against ' + Math.round(fastX) + ' px per second)', JSON.stringify([held, listX, fastX]))
+    t.eq([await log(p), await B(p, 'focus')], [[], ['list-name', L.first]], 'Escape puts the list back, with the focus on its name (and a ring, for a key did it); nothing moved')
+    await inPage(p, () => (document.querySelector('[data-test="canvas"]').scrollLeft = 0))
+    await until(p, () => document.querySelector('[data-test="canvas"]').scrollLeft === 0)
 
     // ---- a list of 80 cards is picked up as fast as any, and its copy shows what was in view ----
     await inPage(p, (id) => (document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').scrollTop = 900), L.long)
@@ -1319,24 +1490,23 @@ try {
     await inPage(p, () => document.querySelector('[data-test="canvas"]').scrollBy({ left: 300 }))
     await until(p, () => Math.round(document.querySelectorAll('[data-test="list-column"]')[1].getBoundingClientRect().left) === 20, null, 3000)
     t.eq((await lefts())[1], 20, 'scrolled sideways, the canvas comes to rest on the long list')
+    // A swipe is sent to the browser in one go: the finger down, its eight moves and the lift, back to back. Sent one
+    // by one, each waited for, the first move reaches a busy page late, and a finger that rests for 350 ms before it
+    // moves is a long press, which picks the card up, as it should. Every copy that appears meanwhile is counted.
+    await inPage(p, () => {
+      window.__ghosts = 0
+      new MutationObserver((records) => {
+        for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1 && node.getAttribute('data-test') === 'drag-ghost') window.__ghosts++
+      }).observe(document.querySelector('.pf-layers'), { childList: true })
+    })
+    const swipe = (x, y, dx, dy) => Promise.all([touch('touchStart', [[x, y]]), ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => touch('touchMove', [[x + i * dx, y + i * dy]])), touch('touchEnd', [])])
     const mid = await d.center(d.list(L.long).locator(q('list-cards')))
-    await touch('touchStart', [[mid.x, mid.y + 150]])
-    for (let i = 1; i <= 8; i++) {
-      await touch('touchMove', [[mid.x, mid.y + 150 - i * 30]])
-      await p.waitForTimeout(16)
-    }
-    const ghosts = await B(p, 'count', 'drag-ghost')
-    await touch('touchEnd', [])
-    await until(p, (id) => window.__b.scroll(id).top > 100, L.long, 3000)
-    t.eq([ghosts, (await B(p, 'scroll', L.long)).top > 100, await log(p), await calls(p)], [0, true, [], []], 'a quick swipe up over the cards scrolls the list and picks nothing up, opens nothing')
-    await touch('touchStart', [[mid.x + 100, mid.y]])
-    for (let i = 1; i <= 8; i++) {
-      await touch('touchMove', [[mid.x + 100 - i * 25, mid.y]])
-      await p.waitForTimeout(16)
-    }
-    await touch('touchEnd', [])
-    await until(p, () => Math.round(document.querySelectorAll('[data-test="list-column"]')[2].getBoundingClientRect().left) === 20, null, 3000)
-    t.eq([(await lefts())[2], await log(p)], [20, []], 'a quick swipe sideways goes to the next list, the collapsed one, and comes to rest on it')
+    await swipe(mid.x, mid.y + 150, 0, -30)
+    await until(p, (id) => window.__b.scroll(id).top > 100, L.long, 10000)
+    t.eq([await inPage(p, () => window.__ghosts), await B(p, 'count', 'drag-ghost'), (await B(p, 'scroll', L.long)).top > 100, await log(p), await calls(p)], [0, 0, true, [], []], 'a quick swipe up over the cards scrolls the list and picks nothing up, opens nothing')
+    await swipe(mid.x + 100, mid.y, -25, 0)
+    await until(p, () => Math.round(document.querySelectorAll('[data-test="list-column"]')[2].getBoundingClientRect().left) === 20, null, 10000)
+    t.eq([(await lefts())[2], await inPage(p, () => window.__ghosts), await log(p)], [20, 0, []], 'a quick swipe sideways goes to the next list, the collapsed one, and comes to rest on it')
 
     // ---- a tap on the bar expands it; a long press on the bar picks the list up ----
     await d.list(L.folded).tap({ position: { x: 200, y: 24 } })
@@ -1352,6 +1522,382 @@ try {
     await frames(p, 3)
     t.eq([barGhost.width, (await B(p, 'col', L.folded)).collapsed, await log(p)], [320, true, []], 'a finger held on the bar picks the collapsed list up; lifted in place, nothing happens and it stays collapsed')
     t.eq(await errors(p), [], 'no error toast in all of this')
+  })
+
+  // =================================================================================================================
+  // Parts: what other modules show on a tile and on a list (docs/BOARD.md, "ctx.parts"). The parts are made up here.
+  // =================================================================================================================
+  await scenario('parts', async () => {
+    b.server.put('/m8-canvas-parts.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-canvas-parts.html', { init: PARTS })
+    const d = drive(p)
+    await drawn(p, 'the board with made-up parts on its tiles and its lists')
+    await log(p)
+    const n = () => inPage(p, () => ({ ...window.__n }))
+    /** How often the functions named were called since `before`. */
+    const since = async (before, names) => {
+      const now = await n()
+      return names.map((name) => (now[name] || 0) - (before[name] || 0))
+    }
+    const marks = () => inPage(p, () => Array.from(document.querySelectorAll('[data-test="part-mark"]'), (el) => el.textContent))
+    const same = (count, text) => Array.from({ length: count }, () => text)
+
+    // ---- the zones of a tile, and the order within a zone ----
+    t.eq(await B(p, 'tile', a1), { rows: ['card-flags', 'pf-card-main', 'pf-card-meta'], cover: null, flags: ['part-mark', 'part-alpha', 'part-zeta'], badges: ['part-early', 'part-late', 'part-twice', 'card-faces'], faces: ['part-face'] }, 'a card without labels or badges: the flags make the row of chips, the badges the row under the title, a face stands at its right end; a part that gave null made nothing (no cover, no row for one)')
+    t.eq(await B(p, 'tile', a2), { rows: ['card-cover', 'card-flags', 'pf-card-main', 'pf-card-meta'], cover: ['part-cover'], flags: ['part-mark', 'card-label', 'card-label', 'card-label', 'part-alpha', 'part-zeta'], badges: ['part-range', 'part-early', 'part-late', 'part-notes'], faces: null }, 'a card with labels, a due date and a description: the cover above everything; a flag of order 5 before the label chips and two of order 60 after them, by key; the part that replaces the due badge at its place, the one that replaces the description mark at the place it asked for; no face, so no row of faces')
+    t.eq((await B(p, 'tile', a4)).badges, ['part-early', 'part-late', 'card-checks', 'part-twice', 'card-faces'], 'parts go between the built-in badges by their order: 25 and 35 before the checklist (40), 50 after it, whatever order they were handed over in')
+    const range = await d.card(a2).locator(q('part-range')).textContent()
+    t.eq(range, 'until 2031-05-05 number true false', 'a part is handed the card and the view: the time, the day, and whether the workspace is read-only')
+    t.eq([await B(p, 'count', 'card-due'), await B(p, 'count', 'card-desc'), await B(p, 'count', 'part-range-two'), await B(p, 'count', 'part-nowhere'), await B(p, 'count', 'part-nothing'), await inPage(p, () => [document.querySelectorAll('.pf-canvas img').length, window.__pwned])], [0, 0, 0, 0, 0, [0, undefined]], 'a replaced piece is not drawn; the second part that replaces the same piece is ignored, and so are a part for a zone or a piece that a tile does not have, a part that cannot paint, and what is no node (a string of markup makes no element)')
+    const first = await n()
+    t.eq([first['mark.sig'], first['talk.sig'], first['twice.paint'], first['range.paint'], first['range-two.paint'] || 0, first['seen.paint'], first['done.sig']], [13, 13, 13, 13, 0, 5, 5], 'the first paint asked every part once for each of the 13 tiles and the 5 lists (a collapsed list has its tiles too)')
+    const look = await inPage(p, ([one, two]) => {
+      const q = (id, name) => document.querySelector('[data-test="card-tile"][data-id="' + id + '"] [data-test="' + name + '"]')
+      const r = (el) => el.getBoundingClientRect()
+      const tile = r(document.querySelector('[data-test="card-tile"][data-id="' + two + '"]'))
+      const cover = r(q(two, 'part-cover'))
+      const face = r(q(one, 'part-face'))
+      const meta = r(document.querySelector('[data-test="card-tile"][data-id="' + one + '"] .pf-card-meta'))
+      return { cover: [cover.left === tile.left, cover.top === tile.top, cover.width === tile.width, cover.height], face: [face.width, face.height, getComputedStyle(q(one, 'part-face')).borderRadius, Math.round(meta.right - face.right)], flag: [r(q(one, 'part-mark')).height, getComputedStyle(q(one, 'part-mark')).borderRadius], tile: tile.width }
+    }, [a1, a2])
+    t.eq(look, { cover: [true, true, true, 32], face: [24, 24, '50%', 0], flag: [20, '10px'], tile: 256 }, 'the common classes: a cover is a band of 32 px from edge to edge at the top of the tile, a face a circle of 24 px at the right end of its row, a flag a pill 20 px high; the tile keeps its width')
+
+    // ---- a change to one card asks about that card only ----
+    let before = await n()
+    await outside(p, (tx, id) => tx.update(id, { title: 'blue two, renamed' }), a3)
+    await until(p, (id) => window.__b.card(id).title === 'blue two, renamed', a3)
+    t.eq(await since(before, ['mark.sig', 'talk.sig', 'early.paint', 'twice.paint', 'seen.sig', 'done.sig', 'seen.paint', 'first.paint']), [1, 1, 1, 1, 1, 1, 0, 0], 'a card is renamed elsewhere: every tile part is asked for its signature once, for that card, and paints that one tile; the parts of its list are asked once, and as what they said has not changed they are not painted again')
+
+    // ---- a signature changes while the card record does not ----
+    await inPage(p, (id) => (window.__rec = window.planfile.store.get(id)), a1)
+    before = await n()
+    await outside(p, (tx, id) => void tx.create('comment', { card: id, body: 'a word' }), a1)
+    await until(p, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"] [data-test="part-talk"]'), a1)
+    t.eq([(await B(p, 'tile', a1)).badges, await d.card(a1).locator(q('part-talk')).textContent(), await inPage(p, (id) => window.planfile.store.get(id) === window.__rec, a1), await since(before, ['talk.sig', 'twice.paint'])], [['part-early', 'part-late', 'part-twice', 'part-talk', 'card-faces'], '1 said', true, [1, 1]], 'a comment is added to a card: the card record is the same object, the signature of the part that counts comments is not, and that one tile is drawn again, with the count')
+    before = await n()
+    await outside(p, (tx) => tx.update('ws', { name: 'W' }))
+    await until(p, () => Array.from(document.querySelectorAll('[data-test="part-mark"]')).every((el) => el.textContent === 'MW'))
+    t.eq([await marks(), await since(before, ['mark.sig', 'twice.paint']), await inPage(p, (id) => window.planfile.store.get(id) === window.__rec, a1)], [same(13, 'MW'), [13, 13], true], 'a record that is no card changes (the workspace is renamed): every tile is asked again, and every tile whose signature changed is drawn again, though no card record changed')
+    await inPage(p, () => {
+      window.__mark = 'N'
+      window.__ctx.schedule()
+    })
+    await until(p, () => Array.from(document.querySelectorAll('[data-test="part-mark"]')).every((el) => el.textContent === 'NW'))
+    t.eq(await marks(), same(13, 'NW'), 'something outside the store changes and its module asks for a paint with ctx.schedule(): every tile is asked again and shows it')
+    await inPage(p, (id) => {
+      window.__mark = 'P'
+      window.__ctx.schedule()
+      window.planfile.store.tx('outside', (tx) => tx.update(id, { title: 'blue two, once more' }))
+    }, a3)
+    await until(p, (id) => window.__b.card(id).title === 'blue two, once more', a3)
+    t.eq(await marks(), same(13, 'PW'), 'and when that falls into the same frame as a change to one card, still every tile is asked')
+    await log(p)
+
+    // ---- a part that is added after the first paint, and one that is taken away ----
+    await inPage(p, () => window.__ctx.parts.tile.push(window.__part('latecomer', { order: 45, zone: 'badge', paint: () => window.__el('span', 'pf-badge', 'part-latecomer', 'new') })))
+    await frames(p, 3)
+    const idle = await B(p, 'count', 'part-latecomer')
+    await outside(p, (tx, id) => tx.update(id, { title: 'blue three, renamed' }), a5)
+    await until(p, () => document.querySelectorAll('[data-test="part-latecomer"]').length === 13)
+    t.eq([idle, await B(p, 'count', 'part-latecomer'), (await B(p, 'tile', a4)).badges], [0, 13, ['part-early', 'part-late', 'card-checks', 'part-latecomer', 'part-twice', 'card-faces']], 'a part that is added after the first paint is read at the next paint, whatever that paint was for: every tile shows it, at its place')
+    await inPage(p, () => {
+      const parts = window.__ctx.parts.tile
+      parts.splice(parts.findIndex((part) => part.key === 'latecomer'), 1)
+      window.__ctx.schedule()
+    })
+    await until(p, () => document.querySelectorAll('[data-test="part-latecomer"]').length === 0)
+    t.eq((await B(p, 'tile', a4)).badges, ['part-early', 'part-late', 'card-checks', 'part-twice', 'card-faces'], 'and one that is taken out of the array is gone from every tile')
+
+    // ---- the parts of a list ----
+    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await B(p, 'listParts', delta)], [[['6 in 6'], ['0 done']], [['3 in 3'], ['B', '0 done']], [['0 in 0'], ['0 done']]], 'a list shows its parts next to the count and next to "Add a card", in their order; a part that gave null for a list shows nothing there')
+    const places = await inPage(p, (id) => {
+      const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
+      const r = (name) => col.querySelector('[data-test="' + name + '"]').getBoundingClientRect()
+      const [head, count, name, foot, add, whole] = [r('list-head-parts'), r('list-count'), r('list-name'), r('list-foot-parts'), r('composer-open'), col.getBoundingClientRect()]
+      return [head.right <= count.left, head.left >= name.right, Math.round(head.height), foot.left >= add.right, foot.right <= whole.right - 8, Math.abs(foot.top + foot.height / 2 - (add.top + add.height / 2)) < 1, Math.round(whole.width)]
+    }, alpha)
+    t.eq(places, [true, true, 20, true, true, true, 272], 'in the header the parts stand between the name and the count, 20 px high; at the foot they stand at the right of "Add a card", on its middle line; the list keeps its 272 px')
+    const strip = await inPage(p, (id) => {
+      const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
+      const head = col.querySelector('[data-test="list-head-parts"]')
+      const r = head.getBoundingClientRect()
+      const whole = col.getBoundingClientRect()
+      return [col.hasAttribute('data-collapsed'), head.textContent, r.width > 0 && r.left >= whole.left && r.right <= whole.right, getComputedStyle(head).writingMode, col.querySelector('[data-test="list-foot-parts"]').getClientRects().length, Math.round(whole.width)]
+    }, gamma)
+    t.eq(strip, [true, '2 in 2', true, 'vertical-rl', 0, 44], 'a collapsed list shows the parts of its header on the strip, written top to bottom like its name; the foot is not there; the strip keeps its 44 px')
+    await log(p)
+    before = await n()
+    await d.card(a1).locator(q('card-done')).click()
+    await until(p, (id) => window.__b.listParts(id)[1][0] === '1 done', alpha)
+    t.eq([await B(p, 'listParts', alpha), await since(before, ['done.sig', 'done.paint', 'seen.paint', 'twice.paint']), await log(p)], [[['6 in 6'], ['1 done']], [1, 1, 1, 1], ['local:Mark card done']], 'a card is ticked done: the parts of its list are asked once and, as one of them says something new, painted again; one tile is drawn again; one transaction')
+    await setFilter(p, { text: 'red' })
+    await until(p, (id) => window.__b.listParts(id)[0][0] === '3 in 6', alpha)
+    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', gamma)], [[['3 in 6'], ['1 done']], [['1 in 2'], ['0 done']]], 'under a filter a list part is handed the cards in view and all the cards of the list')
+    await setFilter(p, null)
+    await until(p, (id) => window.__b.listParts(id)[0][0] === '6 in 6', alpha)
+    await d.list(alpha).locator(q('composer-open')).click()
+    const composing = await inPage(p, (id) => {
+      const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
+      const [form, foot] = [col.querySelector('[data-test="composer"]').getBoundingClientRect(), col.querySelector('[data-test="list-foot-parts"]').getBoundingClientRect()]
+      return [Math.round(form.width), foot.top >= form.bottom, foot.width > 0]
+    }, alpha)
+    await p.keyboard.press('Escape')
+    t.eq([composing, await B(p, 'focus')], [[256, true, true], ['composer-open', alpha]], 'with the composer open the foot parts stand under it and the composer keeps the width of the list; Escape gives the focus back to "Add a card"')
+
+    // ---- the keyboard, a drag, a record that goes ----
+    await d.card(a2).focus()
+    const stops = []
+    for (let i = 0; i < 3; i++) {
+      await p.keyboard.press('Tab')
+      stops.push(await B(p, 'focus'))
+    }
+    t.eq(stops, [['card-done', a2], ['card-menu', a2], ['card-tile', a3]], 'parts add no stops: Tab goes from a tile to its tick, its quick-edit button and the next tile, as without them')
+    await d.pick(await d.center(d.card(a4)))
+    const slot = await d.slot(b1)
+    await p.mouse.move(slot.x, slot.y, { steps: 3 })
+    const flying = await inPage(p, () => {
+      const ghost = document.querySelector('[data-test="drag-ghost"]')
+      return [ghost.querySelectorAll('.pf-cover, .pf-face, .pf-flag').length, ghost.querySelectorAll('[data-test]').length]
+    })
+    await p.mouse.up()
+    await until(p, (id) => window.__b.listParts(id)[0][0] === '4 in 4', beta)
+    t.eq([flying, (await drawn(p, 'a card with a cover, flags and a face is dropped into another list'))[1][2][0], await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await log(p)], [[5, 0], a4, [['5 in 5'], ['1 done']], [['4 in 4'], ['B', '0 done']], ['local:Move card']], 'the copy in flight shows the parts of the tile and holds nothing a test could find; after the drop both lists show their new counts; one transaction')
+    await p.keyboard.press('Control+z')
+    await until(p, (id) => window.__b.listParts(id)[0][0] === '6 in 6', alpha)
+    t.eq([(await drawn(p, 'one Undo takes the move back'))[0][2].includes(a4), await log(p)], [true, ['undo:Move card']], 'and the parts of both lists follow')
+    await outside(p, (tx, id) => tx.remove(id), a6)
+    await until(p, (id) => window.__b.listParts(id)[0][0] === '5 in 5', alpha)
+    t.eq([await B(p, 'card', a6), await errors(p)], [null, []], 'a card deleted elsewhere leaves the canvas and the parts of its list count again, without a complaint')
+
+    // ---- no parts: the rows are not there ----
+    await inPage(p, () => {
+      window.__ctx.parts.tile.length = 0
+      window.__ctx.parts.list.length = 0
+      window.__ctx.schedule()
+    })
+    await until(p, () => document.querySelectorAll('[data-test="part-mark"]').length === 0)
+    t.eq([await B(p, 'tile', a1), (await B(p, 'tile', a2)).rows, (await B(p, 'tile', a2)).badges, await B(p, 'listParts', alpha), await B(p, 'count', 'card-due')], [{ rows: ['pf-card-main'], cover: null, flags: null, badges: null, faces: null }, ['card-flags', 'pf-card-main', 'pf-card-meta'], ['card-due', 'card-desc'], [null, null], 1], 'with every part taken away a tile is the tile it always was (a card without labels or badges is its title row and nothing else, the built-in badges are back) and the rows for parts of a list are hidden')
+    t.eq([await errors(p), p.errors], [[], []], 'no error toast in all of this, and nothing on the console')
+
+    // ---- parts that throw ----
+    await inPage(p, () => {
+      const el = window.__el
+      window.__ctx.parts.tile.push(
+        { key: 'sigboom', order: 50, zone: 'badge', sig: () => { throw new Error('no signature') }, paint: () => el('span', 'pf-badge', 'part-sigboom', 'S') },
+        { key: 'paintboom', order: 51, zone: 'badge', paint: (card) => card.nope.nope },
+        { key: 'fine', order: 52, zone: 'badge', paint: () => el('span', 'pf-badge', 'part-fine', 'F') },
+        { key: 'dueboom', replaces: 'due', paint: () => { throw new Error('<b>no range</b>') } },
+      )
+      window.__ctx.parts.list.push(
+        { key: 'listboom', order: 1, zone: 'head', sig: () => { throw new Error('no list signature') }, paint: () => { throw new Error('no list paint') } },
+        { key: 'listfine', order: 2, zone: 'head', paint: () => el('span', 'pf-badge', 'part-listfine', 'ok') },
+      )
+      window.__ctx.schedule()
+    })
+    await until(p, () => document.querySelectorAll('[data-test="part-fine"]').length === 12)
+    await outside(p, (tx, id) => tx.update(id, { title: 'renamed under broken parts' }), a1)
+    await until(p, (id) => window.__b.card(id).title === 'renamed under broken parts', a1)
+    await inPage(p, () => window.__ctx.schedule())
+    await frames(p, 3)
+    await drawn(p, 'parts that throw do not take the canvas down: the board is drawn, and changes are painted')
+    t.eq([await B(p, 'count', 'part-fine'), await B(p, 'count', 'part-sigboom'), await B(p, 'count', 'part-listfine'), (await B(p, 'tile', a1)).badges], [12, 12, 5, ['part-sigboom', 'part-fine']], 'a part whose function throws has said nothing (no signature, no node) and the parts next to it are shown')
+    t.eq([(await B(p, 'tile', a2)).badges, await B(p, 'count', 'card-due')], [['card-due', 'card-desc', 'part-sigboom', 'part-fine'], 1], 'a part that fails where it stands in for a built-in piece does not take the piece with it: the due badge is shown')
+    t.eq(
+      [(await errors(p)).map((x) => x[1]).sort(), await inPage(p, () => document.querySelectorAll('[data-test="toast"] b').length), p.errors],
+      [['Part of the board could not be shown (dueboom): <b>no range</b>', 'Part of the board could not be shown (listboom): no list signature', 'Part of the board could not be shown (paintboom): Cannot read properties of undefined (reading \'nope\')', 'Part of the board could not be shown (sigboom): no signature'], 0, []],
+      'each broken part is named in an error toast once, not at every tile and every paint, as the menus and the card dialog name theirs; what the error says is text; nothing goes to the console',
+    )
+  })
+
+  // ---- parts in a read-only workspace ----
+  await scenario('parts, read-only', async () => {
+    b.server.put('/m8-canvas-parts-newer.html', newerText)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-canvas-parts-newer.html', { init: PARTS })
+    await until(p, () => window.__b.count('list-column') === 5 && window.__b.count('part-face') > 0)
+    const d = drive(p)
+    t.eq([await inPage(p, () => window.planfile.store.readonly), await d.card(a1).locator(q('part-face')).textContent(), await B(p, 'listParts', alpha), await B(p, 'listParts', gamma), await B(p, 'count', 'composer-open')], [true, 'RO', [['6 in 6'], ['0 done, read-only']], [['2 in 2'], ['0 done, read-only']], 0], 'read-only: parts are shown and are told so (view.frozen); the foot of a list shows its parts although there is no "Add a card", and a list that is collapsed in the file is drawn open with them')
+    const foot = await inPage(p, (id) => {
+      const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
+      const [part, whole] = [col.querySelector('[data-test="list-foot-parts"]').getBoundingClientRect(), col.getBoundingClientRect()]
+      return [Math.round(whole.right - part.right), part.bottom <= whole.bottom]
+    }, alpha)
+    t.eq([foot, await log(p)], [[8, true], []], 'they stand at the right end of the foot, inside the list; nothing was written')
+  })
+
+  // =================================================================================================================
+  // What was typed and has nowhere to go is not dropped without a word.
+  // =================================================================================================================
+  await scenario('what was typed is not lost', async () => {
+    const tf = typedFixture()
+    const G = tf.ids
+    b.server.put('/m8-canvas-typed.html', tf.text)
+    // Every toast is noted when it appears: on a busy machine one may be gone again before it could be read.
+    const NOTED = 'window.__said = []; new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1 && node.getAttribute("data-test") === "toast") window.__said.push([node.getAttribute("data-kind"), node.querySelector("[data-test=toast-text]").textContent, node.querySelectorAll("img, b, script").length]) }).observe(document, { childList: true, subtree: true });'
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-canvas-typed.html', { init: NOTED })
+    const d = drive(p)
+    const lists = await drawn(p, 'a board of four lists, in a workspace of two boards')
+    t.eq(lists.map((l) => l[1]), ['Seeds', 'Beds', 'Shed', 'Tools'], 'the lists')
+    await log(p)
+    /** The toasts that came up since the last call (at least `count` of them), and take them off the screen. */
+    const said = async (count) => {
+      await until(p, (k) => window.__said.length >= k, count)
+      await frames(p, 2)
+      return inPage(p, () => {
+        document.querySelectorAll('[data-test="toast-close"]').forEach((el) => el.click())
+        return window.__said.splice(0)
+      })
+    }
+    const typed = () => d.T('composer-input').inputValue()
+
+    // ---- a composer whose list goes: the text moves to the list that took the place ----
+    await d.list(G.seeds).locator(q('composer-open')).click()
+    await p.keyboard.type('Buy bean seeds')
+    await outside(p, (tx, id) => tx.remove(id), G.seeds)
+    await drawn(p, 'a list is deleted elsewhere while a card is being typed into it')
+    t.eq(await said(1), [['note', 'The list “Seeds” is gone: what you typed there is now in “Add a card” of “Beds”', 0]], 'a toast says what happened and where the text is: a note, with the names in curly quotes and no full stop')
+    t.eq(await B(p, 'focus'), ['composer-open', G.beds], 'the focus is on "Add a card" of the list that took the place')
+    await p.keyboard.press('Enter')
+    t.eq([await B(p, 'focus'), await typed()], [['composer-input', G.beds], 'Buy bean seeds'], 'opened with the keyboard alone, that composer holds what was typed')
+    await log(p)
+    await p.keyboard.press('Enter')
+    await until(p, (id) => window.__b.tiles(id).length === 2, G.beds)
+    t.eq([await B(p, 'titles', G.beds), await log(p)], [['Dig', 'Buy bean seeds'], ['local:Add card']], 'Enter adds the card there: one transaction')
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+z')
+    await until(p, (id) => window.__b.tiles(id).length === 1, G.beds)
+    t.eq(await log(p), ['undo:Add card'], 'and one Undo takes it back')
+    await said(1) // "Undone: Add card"
+
+    // ---- the list that takes the text has a draft of its own ----
+    await d.list(G.shed).locator(q('composer-open')).click()
+    await p.keyboard.type('Oil the hinges')
+    await p.keyboard.press('Escape') // put aside: the composer of Shed keeps it
+    await d.list(G.beds).locator(q('composer-open')).click()
+    await p.keyboard.type('Mulch <b>the</b> beds')
+    await outside(p, (tx, id) => tx.update(id, { archived: true }), G.beds)
+    await drawn(p, 'a list is archived elsewhere while its composer is open')
+    t.eq([await said(1), await B(p, 'focus')], [[['note', 'The list “Beds” is gone: what you typed there is now in “Add a card” of “Shed”', 0]], ['composer-open', G.shed]], 'archived or deleted, the list is gone from the board: the text goes to the next list')
+    await p.keyboard.press('Enter')
+    t.eq(await typed(), 'Oil the hinges\nMulch <b>the</b> beds', 'under the draft that list already had, on a line of its own')
+    await p.keyboard.press('Enter')
+    await until(p, (id) => window.__b.tiles(id).length === 3, G.shed)
+    t.eq([await B(p, 'titles', G.shed), await log(p), await inPage(p, () => document.querySelectorAll('.pf-canvas b').length)], [['Sweep', 'Oil the hinges', 'Mulch <b>the</b> beds'], ['local:outside', 'local:Add 2 cards'], 0], 'two lines, two cards, one transaction; markup in them is text')
+    await said(1) // "2 cards added"
+
+    // ---- text that was put aside, and the list that takes it has its composer open ----
+    await p.keyboard.press('Escape')
+    await d.list(G.tools).locator(q('composer-open')).click()
+    await p.keyboard.type('Sharpen the spade')
+    await p.keyboard.press('Escape')
+    await d.list(G.shed).locator(q('composer-open')).click()
+    await p.keyboard.type('Sort the pots')
+    await outside(p, (tx, id) => tx.remove(id), G.tools)
+    await drawn(p, 'a list with a draft that was put aside is deleted elsewhere')
+    t.eq([await said(1), await B(p, 'focus'), await typed()], [[['note', 'The list “Tools” is gone: what you typed there is now in “Add a card” of “Shed”', 0]], ['composer-input', G.shed], 'Sort the pots\nSharpen the spade'], 'a draft that was put aside is not lost either: it is added to the composer that is open, which keeps the focus')
+
+    // ---- no list is left ----
+    await outside(p, (tx, id) => tx.remove(id), G.shed)
+    await drawn(p, 'the last list of the board is deleted elsewhere')
+    t.eq([await said(1), await B(p, 'focus')], [[['note', 'The list “Shed” is gone: what you typed there is kept for the next card you add', 0]], ['new-list-open', null]], 'with no list left the text waits, and the toast says so; the focus is on "Add a list"')
+    await p.keyboard.press('Enter')
+    await p.keyboard.type('Fresh')
+    await p.keyboard.press('Enter')
+    await until(p, () => window.__b.count('list-column') === 1)
+    const fresh = (await drawn(p, 'a list is added with the keyboard'))[0][0]
+    await p.keyboard.press('Escape')
+    await d.list(fresh).locator(q('composer-open')).click()
+    t.eq(await typed(), 'Sort the pots\nSharpen the spade', 'and the next composer that is opened holds it')
+    await p.keyboard.press('Control+a')
+    await p.keyboard.press('Delete')
+    await p.keyboard.press('Escape')
+    await log(p)
+
+    // ---- a half-typed list name ----
+    const HOSTILE_NAME = '<img src=x onerror="window.__pwned=4">'
+    await d.list(fresh).locator(q('list-name')).click()
+    await p.keyboard.type(HOSTILE_NAME)
+    await outside(p, (tx, id) => tx.update(id, { collapsed: true }), fresh)
+    await until(p, (id) => window.__b.col(id).collapsed === true, fresh)
+    t.eq([await said(1), (await B(p, 'col', fresh)).name, await inPage(p, () => window.__pwned)], [[['note', 'The list “Fresh” was collapsed, so it was not renamed to “' + HOSTILE_NAME + '”', 0]], 'Fresh', undefined], 'a list is collapsed elsewhere while it is being renamed: the name is not saved, and the toast says so and holds what was typed, as text')
+    await d.list(fresh).locator(q('list-name')).click() // expands
+    await until(p, (id) => window.__b.col(id).collapsed === false, fresh)
+    await d.list(fresh).locator(q('list-name')).click()
+    await outside(p, (tx, id) => tx.remove(id), fresh)
+    await drawn(p, 'a list is deleted elsewhere while its name field is open and unchanged')
+    await frames(p, 3)
+    t.eq(await inPage(p, () => window.__said.splice(0)), [], 'a name field in which nothing was changed goes without a toast')
+    await inPage(p, () => window.planfile.store.undo())
+    await drawn(p, 'the list is back')
+    await said(1) // "Undone: …"
+    await d.list(fresh).locator(q('list-name')).click()
+    await p.keyboard.type('Greenhouse')
+    await outside(p, (tx, id) => tx.remove(id), fresh)
+    await drawn(p, 'a list is deleted elsewhere while it is being renamed')
+    t.eq(await said(1), [['note', 'The list “Fresh” is gone, so it was not renamed to “Greenhouse”', 0]], 'the list is gone and the name with it: the toast holds the name')
+    await log(p)
+
+    // ---- the board goes ----
+    await p.keyboard.press('Enter') // the focus is on "Add a list"
+    await p.keyboard.type('Compost')
+    await p.keyboard.press('Enter')
+    await until(p, () => window.__b.count('list-column') === 1)
+    const compost = (await drawn(p, 'a list again'))[0][0]
+    await p.keyboard.press('Escape')
+    await d.list(compost).locator(q('composer-open')).click()
+    await p.keyboard.type('Turn the heap')
+    await p.keyboard.press('Escape')
+    await d.T('new-list-open').click()
+    await p.keyboard.type('Rain barrels')
+    await outside(p, (tx, id) => tx.update(id, { archived: true }), G.garden)
+    await until(p, () => window.__b.text('board-name') === 'Kitchen')
+    await drawn(p, 'the board is archived elsewhere: the other board of the workspace is on screen')
+    t.eq(await said(3), [['info', '“Garden” was archived. Showing “Kitchen” instead.', 0], ['note', 'The board “Garden” is gone, so the list “Rain barrels” was not added', 0], ['note', 'The board “Garden” is gone: what you typed there is kept for the next card you add', 0]], 'a board that goes takes its lists with it: next to the toast that says where the screen went, one holds the name of the list that was being added and one says that the card that was being typed is kept')
+    t.eq((await B(p, 'focus')) !== null, true, 'the focus is not left on the page')
+    await d.list(G.shelf).locator(q('composer-open')).click()
+    t.eq(await typed(), 'Turn the heap', 'the next composer that is opened, on the board that took the place, holds the text')
+    await p.keyboard.press('Control+a')
+    await p.keyboard.press('Delete')
+    await p.keyboard.press('Escape')
+    await outside(p, (tx, id) => tx.update(id, { archived: false }), G.garden)
+    await d.list(G.shelf).locator(q('list-name')).click()
+    await p.keyboard.type('Pantry')
+    await outside(p, (tx, id) => tx.remove(id), G.kitchen)
+    await until(p, () => window.__b.text('board-name') === 'Garden')
+    t.eq(await said(2), [['info', '“Kitchen” was deleted. Showing “Garden” instead.', 0], ['note', 'The board “Kitchen” is gone and its list “Shelf” with it, so it was not renamed to “Pantry”', 0]], 'and a list that was being renamed on a board that goes is named in the toast, with the name it did not get')
+
+    // ---- a board the user leaves is not gone ----
+    await inPage(p, () => window.planfile.store.undo())
+    await until(p, () => window.__b.text('board-name') === 'Kitchen')
+    await said(1) // "Undone: …"
+    await inPage(p, (id) => window.__ctx.state.set({ boardId: id }), G.garden)
+    await until(p, () => window.__b.text('board-name') === 'Garden')
+    await drawn(p, 'both boards are open again, and the first one is on screen')
+    await d.list(compost).locator(q('composer-open')).click()
+    await p.keyboard.type('Left behind')
+    await inPage(p, (id) => window.__ctx.state.set({ boardId: id }), G.kitchen)
+    await until(p, () => window.__b.text('board-name') === 'Kitchen')
+    await drawn(p, 'the user goes to the other board')
+    await d.list(G.shelf).locator(q('composer-open')).click()
+    t.eq([await inPage(p, () => window.__said.splice(0)), await typed()], [[], ''], 'what was typed on a board the user leaves for another goes quietly, as it always did: no toast, and it does not turn up in a composer of the other board')
+    await p.keyboard.press('Escape')
+
+    // ---- two lists go in one step ----
+    const pair = await inPage(p, (board) => window.planfile.store.tx('outside', (tx) => [tx.create('list', { board, name: 'Jams' }), tx.create('list', { board, name: 'Teas' })]), G.kitchen)
+    await drawn(p, 'two more lists')
+    for (const [id, text] of [[pair[0], 'Plum'], [pair[1], 'Mint']]) {
+      await d.list(id).locator(q('composer-open')).click()
+      await p.keyboard.type(text)
+      await p.keyboard.press('Escape')
+    }
+    await outside(p, (tx, ids) => ids.forEach((id) => tx.remove(id)), pair)
+    await drawn(p, 'both are deleted elsewhere in one step, each with a draft put aside')
+    t.eq(await said(1), [['note', '2 lists are gone: what you typed there is now in “Add a card” of “Shelf”', 0]], 'one toast says it for both')
+    await d.list(G.shelf).locator(q('composer-open')).click()
+    t.eq(await typed(), 'Plum\nMint', 'and the list that took the place holds both texts')
+    await p.keyboard.press('Control+a')
+    await p.keyboard.press('Delete')
+    await p.keyboard.press('Escape')
+    t.eq([await errors(p), await inPage(p, () => window.__pwned)], [[], undefined], 'no error toast in all of this, and no markup ran')
   })
 
   // =================================================================================================================

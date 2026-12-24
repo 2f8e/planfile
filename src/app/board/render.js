@@ -345,9 +345,14 @@ export function mountBoard(planfile, root) {
       event.stopPropagation()
       if (key === 's') {
         event.preventDefault() // the browser's own "save page" would write a stale copy
+        // The file module does it, as "Save now" of its menu does, and says why when nothing can be saved.
+        if (ctx.hooks.saveNow) {
+          ctx.hooks.saveNow()
+          return
+        }
         const st = planfile.file.status.state
         if (st === 'linked' || st === 'error') ctx.act('Save', () => planfile.file.saveNow())
-        else if (st === 'unlinked') layers.toast('Connect the file first, then every change is saved into it.', { key: 'save-hint' })
+        else if (st === 'unlinked') layers.toast('Connect the file first, then every change is saved into it', { kind: 'note', key: 'save-hint' })
         return
       }
       if (isTextField(event.target)) return // the field undoes its own typing

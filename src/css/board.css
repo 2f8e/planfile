@@ -89,6 +89,14 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-list-note { flex: none; margin: 0; padding: 2px 16px 6px; color: var(--pf-muted); font-size: 13px; }
 .pf-cards { flex: 1 1 auto; min-height: 4px; display: flex; flex-direction: column; gap: 8px; padding: 2px 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: var(--pf-line-strong) transparent; }
 .pf-list-foot { flex: none; padding: 8px; }
+/* Parts of other modules on a list (docs/BOARD.md, "ctx.parts"): a short row next to the count, and one at the right
+   of "Add a card". Each is one line of small type, 20 px high; what does not fit is cut off. With nothing in it a row
+   is not there at all, and the foot is laid out as it always was. */
+.pf-list-parts { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 20px; overflow: hidden; color: var(--pf-muted); font: 500 12px/20px var(--pf-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf-list-parts > * { flex: none; }
+.pf-list-foot:has(> .pf-list-parts:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.pf-list-foot:has(> .pf-list-parts:not([hidden])) > .pf-btn { flex: 1 1 0; width: auto; min-width: 0; }
+.pf-list-foot:has(> .pf-list-parts:not([hidden])) > .pf-composer { flex: 1 1 100%; min-width: 0; }
 .pf-newlist { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); scroll-margin: 0 16px; }
 .pf-newlist:empty { flex-basis: 0; width: 0; margin-left: -12px; }
 /* The row of lists starts at the left edge and grows to the right, as boards do; past the edge it scrolls. */
@@ -104,6 +112,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-list[data-collapsed] > .pf-list-head { flex: 1 1 auto; min-height: 0; cursor: pointer; }
 .pf-list[data-collapsed] .pf-list-open { display: grid; flex: none; }
 .pf-list[data-collapsed] .pf-count { margin: 0; }
+.pf-list[data-collapsed] .pf-list-parts { max-width: 100%; }
 .pf-list[data-collapsed]:hover .pf-list-open, .pf-list[data-collapsed]:hover .pf-list-name { color: var(--pf-text); }
 .pf-list[data-collapsed] .pf-list-name:hover { background: none; }
 .pf-list[data-drop] { background: var(--pf-surface); box-shadow: 0 0 0 2px var(--pf-on-board), var(--pf-shadow-raised); }
@@ -115,6 +124,8 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-list[data-collapsed] .pf-list-name { min-height: 0; padding: 8px 6px; writing-mode: vertical-rl; }
   .pf-list[data-collapsed] .pf-count { min-width: 28px; }
   .pf-list[data-collapsed] .pf-count[data-long] { min-width: 0; height: auto; padding: 6px 0; line-height: 20px; writing-mode: vertical-rl; }
+  /* on a strip the parts of the header read top to bottom, as the name does */
+  .pf-list[data-collapsed] .pf-list-parts { height: auto; max-height: 40%; writing-mode: vertical-rl; }
 }
 
 /* ---- cards ---- */
@@ -126,17 +137,27 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-app .pf-card:focus-visible { outline-offset: 0; }
 .pf-canvas[data-can-open] .pf-card { cursor: pointer; }
 .pf-app .pf-canvas:focus { outline: 0; }
+/* Zone `cover` of a tile: a band across its top, out to its edges. */
+.pf-card-cover { display: flex; flex-direction: column; margin: -8px -10px 0 -6px; overflow: hidden; border-radius: var(--pf-r-card) var(--pf-r-card) 0 0; }
+.pf-cover { display: block; flex: none; width: 100%; height: 32px; max-height: 160px; object-fit: cover; background: var(--pf-gray); color: var(--pf-on-gray); }
+img.pf-cover { height: 96px; }
 .pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 4px; }
+/* Zone `flag`: a pill in the row of the label chips. It says what it says in words or with an icon, never by its colour alone. */
+.pf-flag { display: inline-block; max-inline-size: 100%; block-size: 20px; padding-block: 0; padding-inline: 8px; border-radius: 10px; background: var(--pf-hover); color: var(--pf-text); font: 600 12px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.pf-flag .pf-i { width: 14px; height: 14px; margin-inline: -2px 4px; vertical-align: -2px; }
+.pf-flag[data-tone="danger"] { background: var(--pf-danger-soft); color: var(--pf-danger); }
+.pf-flag[data-tone="warn"] { background: var(--pf-warn-soft); color: var(--pf-warn); }
+.pf-flag[data-tone="ok"] { background: var(--pf-ok-soft); color: var(--pf-ok); }
 .pf-chip { min-width: 40px; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 4px; background: var(--pf-gray); color: var(--pf-on-gray); font: 600 12px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-chip:empty { height: 8px; }
-.pf-chip[data-color="green"] { background: var(--pf-green); color: var(--pf-on-green); }
-.pf-chip[data-color="yellow"] { background: var(--pf-yellow); color: var(--pf-on-yellow); }
-.pf-chip[data-color="orange"] { background: var(--pf-orange); color: var(--pf-on-orange); }
-.pf-chip[data-color="red"] { background: var(--pf-red); color: var(--pf-on-red); }
-.pf-chip[data-color="purple"] { background: var(--pf-purple); color: var(--pf-on-purple); }
-.pf-chip[data-color="blue"] { background: var(--pf-blue); color: var(--pf-on-blue); }
-.pf-chip[data-color="teal"] { background: var(--pf-teal); color: var(--pf-on-teal); }
-.pf-chip[data-color="pink"] { background: var(--pf-pink); color: var(--pf-on-pink); }
+.pf-chip[data-color="green"], .pf-face[data-color="green"], .pf-cover[data-color="green"] { background: var(--pf-green); color: var(--pf-on-green); }
+.pf-chip[data-color="yellow"], .pf-face[data-color="yellow"], .pf-cover[data-color="yellow"] { background: var(--pf-yellow); color: var(--pf-on-yellow); }
+.pf-chip[data-color="orange"], .pf-face[data-color="orange"], .pf-cover[data-color="orange"] { background: var(--pf-orange); color: var(--pf-on-orange); }
+.pf-chip[data-color="red"], .pf-face[data-color="red"], .pf-cover[data-color="red"] { background: var(--pf-red); color: var(--pf-on-red); }
+.pf-chip[data-color="purple"], .pf-face[data-color="purple"], .pf-cover[data-color="purple"] { background: var(--pf-purple); color: var(--pf-on-purple); }
+.pf-chip[data-color="blue"], .pf-face[data-color="blue"], .pf-cover[data-color="blue"] { background: var(--pf-blue); color: var(--pf-on-blue); }
+.pf-chip[data-color="teal"], .pf-face[data-color="teal"], .pf-cover[data-color="teal"] { background: var(--pf-teal); color: var(--pf-on-teal); }
+.pf-chip[data-color="pink"], .pf-face[data-color="pink"], .pf-cover[data-color="pink"] { background: var(--pf-pink); color: var(--pf-on-pink); }
 .pf-card-main { display: flex; align-items: flex-start; gap: 4px; }
 .pf-card-title { flex: 1; min-width: 0; }
 .pf-card[data-done="true"] .pf-card-title { color: var(--pf-muted); }
@@ -157,11 +178,14 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-card-edit { position: static; margin: -4px -6px -4px 0; background: none; color: var(--pf-muted); opacity: 1; }
 }
 .pf-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 26px; color: var(--pf-muted); font-size: 12px; line-height: 16px; }
-.pf-badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 5px 0 3px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.pf-badge { display: inline-flex; align-items: center; gap: 4px; block-size: 20px; padding-block: 0; padding-inline: 3px 5px; border-radius: 4px; font-variant-numeric: tabular-nums; }
 .pf-badge .pf-i { width: 14px; height: 14px; }
 .pf-badge[data-due="overdue"] { background: var(--pf-danger-soft); color: var(--pf-danger); }
 .pf-badge[data-due="soon"] { background: var(--pf-warn-soft); color: var(--pf-warn); }
 .pf-badge[data-due="done"], .pf-badge[data-all="true"] { background: var(--pf-ok-soft); color: var(--pf-ok); }
+/* Zone `face`: at the right end of the row of badges. A face is a circle of 24 px with one or two initials, or a picture. */
+.pf-card-faces { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
+.pf-face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: var(--pf-gray); color: var(--pf-on-gray); font: 600 11px/24px var(--pf-font); letter-spacing: 0; text-transform: uppercase; white-space: nowrap; object-fit: cover; user-select: none; -webkit-user-select: none; }
 
 /* ---- drag and drop: the element picked up stays as the gap, a tilted copy follows the pointer ---- */
 .pf-canvas[data-drag], .pf-canvas[data-drag] * { cursor: grabbing !important; }
@@ -239,6 +263,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-list-name { min-width: 40px; min-height: 40px; padding: 10px 8px; }
   .pf-list-name-input, .pf-newlist .pf-input { height: 40px; }
   .pf-card { min-height: 44px; padding: 12px 10px 12px 8px; }
+  .pf-card-cover { margin: -12px -10px 0 -8px; }
   .pf-tick { width: 40px; height: 40px; margin: -10px -8px; }
   .pf-board-name { min-height: 40px; }
   /* the file chip keeps its 28 px pill and gets a 40 px target: the 6 px around it are a see-through border */
@@ -281,7 +306,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 /* ---- forced colours (the contrast themes of Windows): the system paints every colour itself and paints no shadow.
    What a fill or a shadow told gets a border, and the focus of a field an outline in place of its inset shadow. ---- */
 @media (forced-colors: active) {
-  .pf-app .pf-btn, .pf-app .pf-input, .pf-app select, .pf-app textarea, .pf-app input[type="date"], .pf-app input[type="time"], .pf-app .pf-filter-field, .pf-app .pf-card, .pf-app .pf-list, .pf-app .pf-tick, .pf-app .pf-chip, .pf-app .pf-count, .pf-app .pf-file, .pf-app .pf-banner, .pf-app .pf-pop, .pf-app .pf-sheet, .pf-app .pf-toast, .pf-app .pf-lab-swatch { border: 1px solid CanvasText; }
+  .pf-app .pf-btn, .pf-app .pf-input, .pf-app select, .pf-app textarea, .pf-app input[type="date"], .pf-app input[type="time"], .pf-app .pf-filter-field, .pf-app .pf-card, .pf-app .pf-list, .pf-app .pf-tick, .pf-app .pf-chip, .pf-app .pf-flag, .pf-app .pf-face, .pf-app .pf-cover, .pf-app .pf-count, .pf-app .pf-file, .pf-app .pf-banner, .pf-app .pf-pop, .pf-app .pf-sheet, .pf-app .pf-toast, .pf-app .pf-lab-swatch { border: 1px solid CanvasText; }
   .pf-app .pf-btn, .pf-app .pf-tick, .pf-app .pf-file, .pf-app .pf-lab-swatch { border-color: ButtonText; }
   .pf-app .pf-top > .pf-file { border-width: 1px; } /* (a finger's see-through border of 6 px would be painted whole) */
   .pf-app [aria-pressed="true"].pf-tick, .pf-app [aria-checked="true"].pf-tick, .pf-app [aria-checked="true"].pf-lab-swatch { border-width: 3px; }

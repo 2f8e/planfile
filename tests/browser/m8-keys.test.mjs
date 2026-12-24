@@ -768,7 +768,7 @@ try {
     await press('Escape')
     await page.mouse.up()
     await frames(page)
-    t.eq([await drawn(page, 'Escape cancelled the drag (the canvas does that)'), await version(page), await K(page, 'focus')], [start, v, null], 'the card is back, nothing changed, and the keyboard did not take the focus after a drag')
+    t.eq([await drawn(page, 'Escape cancelled the drag (the canvas does that)'), await version(page), await K(page, 'focus')], [start, v, ['card-tile', a2]], 'the card is back, nothing changed, and the focus is where the canvas puts it after a drag, on the card that was dragged: the keys did not take it elsewhere')
     // the diagnostics screen
     await T('app-menu').click()
     await T('menu-diagnostics').click()
@@ -1688,7 +1688,7 @@ try {
     t.eq(await press('e', 'q', 'w'), [['cardMenu', a2, el(a2)], ['row:steal', a2, el(a2)], ['row:zz', a2, el(a2)]], 'of two rows that ask for one key the built-in one has it (E opens the card menu); between two handed-in rows, the first by order and id (Q); each row keeps the keys that are its own (W)')
     t.eq(await press('F6', 'k', 'F7', 'F8', 'F9', 'F10'), [['row:undoer', a2, el(a2)], ['row:shouty', a2, el(a2)], ['row:twice', a2, el(a2)]], 'a row keeps the keys nobody else has (F6, K); of two rows with one id the first counts (F7) and the second is left out (F8), as is a row with the id of a built-in one (F9) and whatever is no row (F10)')
     t.eq(await press('PageDown', 'Shift+Enter', 'Control+Shift+s'), [['row:typo', a2, el(a2)], ['openCard', a2, el(a2)]], 'a key that is taken though no row shows it stays where it was: Enter with Shift opens the card (the canvas has Enter whatever is held with it), Ctrl+Shift+S is the board\'s save; the row keeps Page Down')
-    t.eq((await K(p, 'toasts')).map((toast) => toast[1]), ['Connect the file first, then every change is saved into it.'], 'clash: Ctrl+Shift+S was the board\'s (no file is connected here, and it says so)')
+    t.eq(await K(p, 'toasts'), [['note', 'Connect the file first, then every change is saved into it']], 'clash: Ctrl+Shift+S was the board\'s (no file is connected here, and it says so, as a note)')
     await d.T('toast-close').click()
     await see(p, 'count', ['toast'], 0, 'clash: that toast is dismissed')
     await d.press('Shift+Slash')

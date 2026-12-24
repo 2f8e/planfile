@@ -301,6 +301,29 @@ export function saveFailure(error) {
 
 // ---- the status block of the file menu ----
 
+/**
+ * Ctrl+S where a key cannot save: what a note says to do first. '' where "Save now" of the file menu is offered
+ * (a connected file, also after a save that failed), since there the key does what that row does.
+ */
+export function saveKeyWords(env) {
+  if (env.frozen) return 'This workspace is read-only here, so there is nothing to save'
+  switch (env.state) {
+    case 'linked':
+    case 'error':
+      return ''
+    case 'needs-permission':
+      return 'Saving is paused. Choose \u201cAllow saving\u201d first.'
+    case 'conflict':
+      return 'Nothing can be saved into the file right now. The file menu says why.'
+    case 'readonly-newer':
+      return 'Saving has stopped. Reload to carry on with the newer app.'
+    case 'unsupported':
+      return 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.'
+    default:
+      return 'Connect the file first, then every change is saved into it'
+  }
+}
+
 /** The state of the file in words: { tone: 'ok' | 'busy' | 'warn' | 'bad', icon, title, text }. */
 export function statusWords(env) {
   const name = closedName(env.fileName || 'the file')
