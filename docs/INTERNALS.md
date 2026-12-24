@@ -164,9 +164,47 @@ One owner writes these; the surface is spec sections 10, 11, 12.3 and 15 plus:
 Design notes for the persistence owner (worked out with the spec's author):
 
 - Keep `disk = { text, stamp: { m, s }, header, data, key }`: the last file text read or written, its `lastModified`/`size`, its raw header, its data (filled) and `contentKey`. This is the **base**.
-- `dirty` in `file.status`: `store.version !== cleanVersion`, where `cleanVersion` is set whenever `store.contentKey() === disk.key` is observed. Never compute `contentKey` inside a transaction (T8).
+- `dirty` in `file.status`: clean is tied to BOTH the store version and the base key (the base can change while the store does not, as when a stale copy replaces the file). Never compute `contentKey` inside a transaction (T8).
 - One queue (S1). Save task: maintenance if due → if `store.contentKey() === disk.key` stop → `getFile()`; stamp differs → run the outside-change routine, then re-check the key → build header (`rev = max(memory, disk) + 1`, `savedAt`, `savedBy = clock.client`, `hlc = clock.peek()`) → `spliceFile(disk.text, dataText, title)` → self-check (S3) → write (S4) → `getFile()` → new base.
-- Outside-change routine (W2 to W5): read text; no parsable block → remember `brokenSince`, leave the stamp untouched so the next poll retries, and enter `conflict` once 10 s have passed; a readable file clears it. Migrate the disk data if its schema is older. `diskKey = contentKey(normalised disk)`. Equal to `disk.key` → W3. Otherwise `sameHeader(diskRawHeader, disk.header)` ? `adoptExternal(disk.data, normalised, clock.tick('0ext'))` : `fillMissing(normalised, clock.tick('0ext'))`; `mergeData(store.data(), that)`; journal every `report.changes` entry the memory side lost (G12); `store.applyData(merged, 'external')`; `store.repairNumbers()`; new base = the disk as read (key = `diskKey`); if `store.contentKey() !== diskKey`, write in the same task.
+- Outside-change routine (W2 to W5): read text; no parsable block → remember `brokenSince`, leave the stamp untouched so the next poll retries, and enter `conflict` once 10 s have passed; a readable file clears it. Migrate the disk data if its schema is older. `diskKey = contentKey(normalised disk)`, except that text which migration or normalisation had to change gets a key no store can have, so the workspace stays dirty until it is rewritten (spec 7.6, section 11). Equal to `disk.key` → W3. Otherwise `sameHeader(diskRawHeader, disk.header)` ? `adoptExternal(disk.data, normalised, clock.tick('0ext'))` : `fillMissing(normalised, clock.tick('0ext'))`; `mergeData(store.data(), that)`; journal every `report.changes` entry the memory side lost (G12); `store.applyData(merged, 'external')`; `store.repairNumbers()`; new base = the disk as read (key = `diskKey`); if `store.contentKey() !== diskKey`, write in the same task.
 - W6: wrap each task that may write in `navigator.locks.request('planfile:' + docId, …)` when available.
 - Remembered handle key: `<docId>\u001f<file name>`; re-store it after a save if `docId` was minted since linking.
 - Draft key: `planfile:draft:<docId at load>` or `planfile:draft:new:<location.href>`.
+
+## Writing browser tests (milestones 5 to 7)
+
+- Read `tests/lib/browser.mjs`, `tests/lib/fake-handle.mjs` and, as worked examples, `tests/browser/m6-save.test.mjs`, `tests/browser/m6-failure.test.mjs` and `tests/browser/m5-boot.test.mjs`. Follow their shape: `launch()`, contexts, `openApp`, `window.__t` helpers, `publish()` before a reload, `close()` before `t.done()`.
+- Drive the engine through `window.planfile` (spec section 15) inside `page.evaluate`. The page served at `/planfile.html` uses the origin-private file `planfile.html` as its stand-in real file (spec 16.1). Outside writers are `__t.write(name, text)`; build outside texts in the page with `planfile.core` (`extractDataText`, `parseDataText`, `serializeData`) or in Node with `tests/lib/browser.mjs` `fileWith` and `src/core`.
+- File name: `tests/browser/m<N>-<topic>.test.mjs`. Name each assertion after the rule it proves, e.g. `G9 stale copy deletes nothing`.
+- Build before running: `node tools/build.mjs` and `node tools/build.mjs --test-next`, then `node tests/browser/<file>`. Other engineers build at the same time; builds are atomic and deterministic. If a build fails because someone is mid-edit, wait a minute and retry.
+- No sleep longer than 5 seconds in total per wait; prefer `__t.until(...)`. Tests that need time to pass (retry back-off, 10-minute snapshot spacing, 24-hour maintenance) use Playwright clock control (`page.clock`) installed before the app boots.
+- A test must be stable: run your file 5 times in a row, and once through `node tools/test.mjs <filter>` (parallel load), before you report.
+- Prove the test can fail: in a scratch copy OUTSIDE the repo (never in the repo), break the feature and check that an assertion goes red.
+- If a test fails because the engine disagrees with `docs/SPEC.md`: that is an engine bug. Small and obvious → fix it with ONE minimal `Edit` in `src/` (re-read the exact lines immediately before editing, because other engineers are editing the same files; never rewrite, reformat or move code), then re-run `m5-boot`, `m6-save`, `m6-failure` and your own files, and report the fix (file, function, what, why). Not small, or you are unsure the spec means what you think → do not change the engine; keep the failing assertion exactly as the spec demands, and report it precisely (steps, what happened, what the spec says, where in `src/` you think the cause is). Never weaken, skip or delete an assertion to get green.
+- Do not edit other test files, `tests/lib/*` (except a small additive helper, reported), or docs.
+
+## Persistence as built: facts every test writer needs
+
+These are the choices the persistence implementer made where the spec was silent or unsafe. Tests assert these; they are recorded in `docs/DECISIONS.md` too.
+
+- **A hand edit costs one write.** A pure hand edit is adopted and then saved once more, because the new `0ext` stamps must reach disk. After that one write the file is stable.
+- **Boot events are held.** Events raised during boot step 6 (`draft-found`, `clock-skew`, `storage-unavailable`, a `status`) are delivered right after `ready` and the workbench mount, before `planfile.whenReady` resolves. A test that needs them hooks `window.planfile` in `init` (see `tests/browser/m5-boot.test.mjs`) or reads `file.draft`.
+- **Linking table row 5 is literal.** A page whose docId is null or self-minted that links a file already holding another docId gets `E_DIFFERENT_DOC`. Publish before opening a second page on the same file, or use `open()`.
+- **docId adoption.** While a workspace was loaded without a docId, a different docId found in the linked file is adopted and then merged (two tabs minting ids from one pristine file). The window closes after about 10 quiet looks at a file that holds our docId. A page that booted with a docId never adopts: it goes to `conflict` with `E_DIFFERENT_DOC`.
+- **Read-back after a write (S5, W6).** `written()` reads the text back and treats a text that is not ours as an outside change; the next two polls compare text even when the stamp is unchanged.
+- **Journal (G12) is narrow.** Disk, link and draft merges journal only unsaved local edits that lost (values that differed from the base). `mergeFrom` journals every non-null memory-side loss. Counter fields are never journaled. `source` is `disk`, `link`, `draft` or `merge`.
+- **beforeunload (S9).** The handler first writes the draft synchronously and asks the browser only when that fails.
+- **Maintenance** runs only when a save is actually going to happen.
+- **The first-save snapshot** holds the data text being written, not the previous disk text.
+- **Return values.** `saveNow()` resolves with the status even after a failed write and rejects only with `E_READONLY`; in `needs-permission` it only drafts. `mergeFrom()` and `restoreDraft()` resolve `{ changes, conflicts }`. `restoreSnapshot()` resolves the change count. `downloadCopy()` is synchronous. `unlink()` returns to `unsupported` when there are no pickers. `reconnect()` outside `needs-permission` rejects `E_STATE`.
+- **Error codes.** `status.error.code` and the `error` event code are the PlanfileError code or the DOMException name (`NotAllowedError`), never a number.
+- **`updateApp`** accepts a source with the same build, needs a linked readable file, and rejects without changing state if the write fails.
+- **Remembered handle with docId null** is stored under `null\u001f<name>` and re-keyed once the docId is minted.
+- **Boot error page.** `window.planfile` is only `{ version, build, schema, bootError, on, whenReady }`; the download link has `data-test="download-data"`.
+- **Booted read-only.** Every writing method, including `downloadCopy()` and `discardDraft()`, rejects with `E_READONLY`.
+- **Undecided drafts.** A found draft that was neither restored nor discarded is not removed by a save; new drafts are written merged with it.
+- **`open()` and `newWorkspace()`** park unsaved work under the OLD workspace draft key; it surfaces when a page boots from that old file.
+- **Undo on a fresh page.** After the first change on a pristine page, undo does not make it clean, because the minted docId stays.
+- **Poll failures.** A non-permission poll failure emits one `error` event and leaves the state `linked`; the next save attempt moves it to `error`.
+- **Lock names.** `planfile:file:<name>` while the base has no docId, `planfile:<docId>` after.
+- **Not yet exercised by anyone before this wave:** the S3 failure branch, K4 pruning and 10-minute pacing, 24-hour maintenance, S8 intervals past 3 s.
