@@ -5,6 +5,7 @@
 // Nothing here throws for a record that has gone: the action answers false (null, 0) and makes no transaction, as
 // it does when there is nothing to do. "The cards of a list" are the ones on the canvas with no filter on: archived
 // cards stay where they are, in the archive of their list.
+import { cardPlan, makeCard } from './actions.js'
 import { cardsOf, dueInfo } from './model.js'
 import { RESERVED, fieldDef } from '../../core/registry.js'
 
@@ -36,15 +37,6 @@ function fieldsOf(store, rec, skip) {
     else if (!def || def.kind !== 'ref' || live(store, value, def.of)) out[key] = value
   }
   return out
-}
-
-/** What a copy of a card is made from: its fields (it gets a number of its own) and those of its checklist. */
-const cardPlan = (store, card) => ({ fields: fieldsOf(store, card, ['list', 'num', 'archived', 'archivedAt']), checks: store.children(card.id, 'check').map((item) => fieldsOf(store, item, ['card'])) })
-
-function makeCard(t, plan, listId) {
-  const id = t.create('card', { ...plan.fields, list: listId })
-  for (const item of plan.checks) t.create('check', { ...item, card: id })
-  return id
 }
 
 /**

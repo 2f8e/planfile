@@ -125,6 +125,27 @@ function copyOf(store, rec, over) {
 }
 
 /**
+ * What a copy of a card is made from: the fields it takes over (with those of `over` in place of its own) and the
+ * fields of its checklist items (each with what `eachCheck(item)` answers in place of its own). EVERY copy of a card
+ * is made from this plan and `makeCard` — "Duplicate", "Copy list", and any module that makes a card from another —
+ * so that a field a card gains later is copied everywhere at once. The plan is read before the transaction;
+ * `makeCard` writes it inside one. The copy gets a number of its own and is not archived.
+ */
+export function cardPlan(store, card, over = {}, eachCheck = null) {
+  return {
+    fields: copyOf(store, card, over),
+    checks: store.children(card.id, 'check').map((item) => copyOf(store, item, eachCheck ? eachCheck(item) : {})),
+  }
+}
+
+/** Inside a transaction: the card of `plan` in list `listId`, with its checklist. → the id of the new card. */
+export function makeCard(t, plan, listId) {
+  const id = t.create('card', { ...plan.fields, list: listId })
+  for (const item of plan.checks) t.create('check', { ...item, card: id })
+  return id
+}
+
+/**
  * "Duplicate card": a copy of the card right below it in its list, with everything the card holds (title,
  * description, labels, dates, done) and a copy of its checklist. The copy is a new card: the store gives it the next
  * card number, as it does for a card typed into the composer, and it is not archived whatever the original is. The
@@ -136,11 +157,10 @@ export function duplicateCard(store, cardId) {
   const card = live(store, cardId, 'card')
   const list = card && live(store, store.value(card, 'list'), 'list')
   if (!list) return null
-  const items = store.children(cardId, 'check')
+  const plan = cardPlan(store, card)
   return store.tx('Duplicate card', (t) => {
-    const copy = t.create('card', copyOf(store, card, { list: list.id }))
+    const copy = makeCard(t, plan, list.id)
     t.move(copy, { after: cardId })
-    for (const item of items) t.create('check', copyOf(store, item, { card: copy }))
     return copy
   })
 }
