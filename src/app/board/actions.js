@@ -199,7 +199,16 @@ export function moveCards(store, ids, listId, beforeId, { filter = null, now = D
     if (before === null) after.push(...cards)
     if (after.length === visible.length && after.every((id, i) => id === visible[i])) return []
   }
-  const lay = new Map(cards.map((id) => [id, placeOf(store, id, picked)]))
+  // Where each card lay, as `placeOf(store, id, picked)` says it, found in one walk per list the cards come from
+  // (asking `placeOf` card by card reads and sorts a whole list for every card: 2,000 cards took as long again).
+  const lay = new Map(cards.map((id) => [id, { list: store.value(store.get(id), 'list'), before: null }]))
+  for (const list of new Set(Array.from(lay.values(), (place) => place.list))) {
+    const all = cardsOf(store, list, null, 0)
+    for (let i = all.length - 1, next = null; i >= 0; i--) {
+      if (picked.has(all[i].id)) lay.get(all[i].id).before = next
+      else next = all[i].id
+    }
+  }
   const from = new Map(cards.map((id) => [id, live(store, store.value(store.get(id), 'list'), 'list')]))
   store.tx(cards.length === 1 ? 'Move card' : 'Move ' + cards.length + ' cards', (t) => {
     for (const id of cards) {

@@ -317,7 +317,7 @@ await run(async () => {
     await step(p, 'a tap sorts the list', () => d.T('list-menu-sort-title').tap(), ['local:Sort list'])
     await drawn(p, 'the sorted list is drawn')
     await d.card(ids.t1).locator(q('card-menu')).tap()
-    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'], 'a tap on the quick-edit button of a card opens its menu')
+    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done'], 'a tap on the quick-edit button of a card opens its menu')
     t.eq((await B(p, 'box', 'card-menu-pop')).inside, true, 'inside the screen')
     await d.T('card-menu-move').tap()
     await until(p, () => window.__b.pop() === 'move-pop')
@@ -377,8 +377,8 @@ await run(async () => {
 
       // the card menu, and what is said about the part that threw
       await cardMenu(ids.t2)
-      await see(p, 'shape', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'made-open', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', '---', 'made-estimate', 'made-template', '---', 'card-menu-archive'], at + ': the card menu with the rows of two parts (and "Cover…", the row of a part of the product)')
-      t.eq(await look('card-menu-pop'), [lined(15), true, true], at + ': the rows of parts line up with the built-in rows (one left edge, one width, icons and labels in one column), are as high as a row has to be here, nothing is cut off, and the menu lies inside the window')
+      await see(p, 'shape', [], ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'made-open', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done', '---', 'made-estimate', 'made-template', '---', 'card-menu-archive'], at + ': the card menu with the rows of two parts (and "Cover…", the row of a part of the product)')
+      t.eq(await look('card-menu-pop'), [lined(16), true, true], at + ': the rows of parts line up with the built-in rows (one left edge, one width, icons and labels in one column), are as high as a row has to be here, nothing is cut off, and the menu lies inside the window')
       await see(p, 'kinds', [], [['error', 'Part of this menu could not be shown (broken): made to fail']], at + ': an error toast names the part that threw')
       t.eq((await B(p, 'box', 'toast')).inside, true, at + ': the toast lies inside the window')
       await shot(p, 'card-menu-' + at)

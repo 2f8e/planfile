@@ -498,7 +498,7 @@ const ERRANDS =
   'ipt>\n</body>\n</html>\n'
 
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
-const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
+const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done', 'card-menu-archive']
 
 try {
   // =================================================================================================================
@@ -639,7 +639,7 @@ try {
     await d.walkTo(m1)
     await d.press('e')
     await see(p, 'pop', [], 'card-menu-pop', 'E on a card opens its menu')
-    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
+    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
     await d.press('Enter')
     await see(p, 'sheets', [], ['card-dialog'], 'Enter on "Open card" opens the dialog')
     t.eq([(await F(p, 'dlg')).id, await F(p, 'focus')], [m1, ['card-dialog', m1]], 'of that card, with the focus inside')
@@ -941,7 +941,7 @@ try {
     await d.press('Shift+Slash')
     await see(p, 'sheets', [], ['shortcuts'], '"?" opens the list of shortcuts')
     const listed = await inPage(p, () => Array.from(document.querySelectorAll('[data-test="shortcut-row"]'), (el) => el.getAttribute('data-key')))
-    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'members', 'due', 'archive', 'new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts'], 'with every module in the page, every shortcut is listed')
+    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'members', 'due', 'archive', 'new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts', 'select', 'select-to', 'select-all', 'select-bar'], 'with every module in the page, every shortcut is listed')
     await d.press('Escape')
     await see(p, 'focus', [], tileOf(a2), 'Escape closes it and the keyboard is back on the card')
 

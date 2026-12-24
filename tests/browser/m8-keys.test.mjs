@@ -536,6 +536,7 @@ const ROWS_BARE = [
   ['move', 'Moving cards', ['move-up-down', 'move-left-right']],
   ['card', 'Card actions', ['done', 'members']], // members: its hook, memberPicker, is its own module's and is not taken off
   ['board', 'Board', ['new-card', 'undo', 'redo', 'save', 'shortcuts']],
+  ['select', 'Selecting cards', ['select', 'select-to', 'select-all', 'select-bar']], // the selection (select.js): a group of its own, which needs no hook
 ]
 /** With every hook in place, a file connected (where none is, "Save now" is not offered: noSave()). */
 const ROWS_FULL = [
@@ -543,6 +544,7 @@ const ROWS_FULL = [
   ROWS_BARE[1],
   ['card', 'Card actions', ['open', 'done', 'menu', 'labels', 'members', 'due', 'archive']],
   ['board', 'Board', ['new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts']],
+  ROWS_BARE[4],
 ]
 /** With every hook in place and no board to show (each one is archived), a file connected. */
 const ROWS_NO_BOARD = [['board', 'Board', ['boards', 'undo', 'redo', 'save', 'shortcuts']]]
@@ -570,6 +572,10 @@ const READS = {
   redo: ['Ctrl+Shift+Z', 'Ctrl+Y'],
   save: ['Ctrl+S'],
   shortcuts: ['?'],
+  select: ['X'],
+  'select-to': ['Shift+X'],
+  'select-all': ['Ctrl+A'],
+  'select-bar': ['A'],
 }
 /**
  * The keys that are a single character, as the note of the switch names them and in its order (comma and full
@@ -577,7 +583,7 @@ const READS = {
  */
 const SINGLE = ['E', 'L', 'D', 'C', 'N', '/', 'F', 'B', '?']
 /** … and those of the rows of other modules, in the order of their rows (by `order`, then by id): 'M', 'Shift+X'. */
-const SINGLE_THEIRS = ['M']
+const SINGLE_THEIRS = ['X', 'Shift+X', 'M', 'A'] // (select 20, select-to 30, members 45, select-bar 50)
 // ---- the end of the block: what follows is put together from it ----
 
 /** Every key the sheet marks "off" while the single keys are switched off (a scenario adds its made-up ones). */

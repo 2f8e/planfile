@@ -22,13 +22,13 @@ await run(async () => {
     const todo = () => cardsIn(p, ids.todo)
 
     await d.cardMenu(ids.t1)
-    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'], 'the quick-edit button of a card opens its menu: Cover… (the row of the covers), Move…, to top (not for the first card), to bottom, Duplicate, Make template (the row of the card templates), Mark done; nothing that needs a module which is not there')
+    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done'], 'the quick-edit button of a card opens its menu: Cover… (the row of the covers), Move…, to top (not for the first card), to bottom, Duplicate, Make template (the row of the card templates), Select (the row of the selection), Mark done; nothing that needs a module which is not there')
     t.eq([await B(p, 'pop'), (await B(p, 'box', 'card-menu-pop')).inside, await B(p, 'focus')], ['card-menu-pop', true, ['card-menu-cover', null]], 'the menu lies inside the window with the keyboard on its first row')
     await step(p, '"Move to bottom"', () => d.T('card-menu-bottom').click(), ['local:Move card'])
     await drawn(p, 'the moved card is drawn')
     t.eq([await todo(), await B(p, 'pop')], [[ids.t2, ids.t3, ids.t4, ids.t1], null], 'the card is last in its list and the menu is closed')
     await d.cardMenu(ids.t1)
-    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'], 'for the last card "Move to bottom" cannot be pressed')
+    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done'], 'for the last card "Move to bottom" cannot be pressed')
     await step(p, '"Move to top"', () => d.T('card-menu-top').click(), ['local:Move card'])
     t.eq(await todo(), [ids.t1, ids.t2, ids.t3, ids.t4], 'the card is first again')
 
@@ -87,7 +87,7 @@ await run(async () => {
 
     // ---- the rows that belong to other modules: stood in for by the test ----
     for (const name of ['openCard', 'labelPicker', 'duePicker', 'archiveCards']) await B(p, 'hook', name, true)
-    const full = ['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
+    const full = ['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done', 'card-menu-archive']
     const tile = '<card-tile ' + ids.t2 + '>'
     const edit = '<card-menu ' + ids.t2 + '>'
     await d.cardMenu(ids.t2)
@@ -238,7 +238,7 @@ await run(async () => {
     await see(p, 'row', ['card-menu-done'], 'Mark as not done', 'the card is renamed and ticked outside (its tile is drawn again): the menu stays, and its row now reads "Mark as not done"')
     t.eq([await B(p, 'pop'), await B(p, 'focus'), (await B(p, 'card', ids.t2)).title], ['card-menu-pop', ['card-menu-done', null], 'Renamed outside'], 'the keyboard is on the row it was on')
     await outside(p, (tx, a) => tx.move(a.t2, { parent: a.done }), ids)
-    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'], 'the card is moved to the bottom of another list outside: the menu follows it there')
+    await see(p, 'rows', [], ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done'], 'the card is moved to the bottom of another list outside: the menu follows it there')
     await step(p, 'a row pressed after all that acts on the card as it now is', () => d.T('card-menu-top').click(), ['local:Move card'])
     t.eq(await cardsIn(p, ids.done), [ids.t2, ids.x1], 'it went to the top of the list it is in now')
     await d.cardMenu(ids.t2)
@@ -288,12 +288,12 @@ await run(async () => {
     const LIST = ['list-menu-add', 'list-menu-rename', 'list-menu-copy', '---', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit-row', 'list-menu-done-rule', 'list-menu-move-left', 'list-menu-move-right', 'list-menu-collapse', '---', 'list-menu-archive-cards', 'list-menu-archive-done', 'list-menu-archive-list']
     /** `rows` with the row of the part at each half step put in: [[after which row, the part's row]]. */
     const among = (rows, puts) => rows.flatMap((r) => [r].concat(puts.filter((x) => x[0] === r).map((x) => x[1])))
-    /** The card menu as the app has it: with the row of the card templates, the one part that is built in, until this test takes every part out (unpart). */
-    const REAL = among(CARD, [['card-menu-duplicate', 'card-menu-template']])
+    /** The card menu as the app has it: with the row of the card templates and the row "Select" of the selection, the two parts that are built in, until this test takes every part out (unpart). */
+    const REAL = among(CARD, [['card-menu-duplicate', 'card-menu-template'], ['card-menu-duplicate', 'card-menu-select']])
 
     // ---- with no parts the menus are what they were ----
     await d.cardMenu(ids.t2)
-    await see(p, 'shape', [], REAL, 'no parts of this test: the card menu holds its own rows and the row of the card templates, with a line above "Archive"')
+    await see(p, 'shape', [], REAL, 'no parts of this test: the card menu holds its own rows, the row of the card templates and the row "Select" of the selection, with a line above "Archive"')
     const cardSize = await B(p, 'size', 'card-menu-pop')
     await p.keyboard.press('Escape')
     await d.listMenu(ids.doing)
@@ -301,7 +301,7 @@ await run(async () => {
     const listSize = await B(p, 'size', 'list-menu-pop')
     await p.keyboard.press('Escape')
     console.log('# m8-menus sizes without parts: card menu ' + cardSize + ', list menu ' + listSize)
-    t.eq([cardSize, listSize], [[208, 345], [320, 474]], 'and they measure to the pixel what they measured before there were parts (the card menu with the one row of the card templates, 32 px)')
+    t.eq([cardSize, listSize], [[208, 377], [320, 474]], 'and they measure to the pixel what they measured before there were parts (the card menu with the one row of the card templates and the one of the selection, 32 px each)')
 
     // ---- the numbers of the built-in rows, written down in docs/BOARD.md: a part at every half step ----
     for (const n of [5, 15, 25, 35, 45, 55, 65, 75, 85, 95]) await part('cardMenu', one('c' + n, n))

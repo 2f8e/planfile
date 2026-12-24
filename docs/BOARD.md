@@ -309,7 +309,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
 | dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates"; the row of the card menu (`card-menu-due`) reads "Dates…" and the shortcut row `due` (`d`) "Dates", under the names they had |
 | lanes | lanes `label` | | `ctx.state` keys `lanes` and `lanesFolded`; the "Group" button; `ctx.lists.lanes()`, `ctx.lists.carry(cardId, listId, dy)` |
-| select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a`; `select-bar`: `a` (to the bar of actions and back, while cards are selected) | `ctx.selection` |
+| select | cardMenu `select` (order 78, between Duplicate and the done row: the rows `card-menu-select`, and on a selected card `card-menu-selected`) | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a`; `select-bar`: `a` (to the bar of actions and back, while cards are selected; the row is always listed, and with nothing selected a note says so) | `ctx.selection` |
 
 No other module takes a shortcut key this round. A test that makes up parts or rows uses keys and ids that begin
 with `made-`.
@@ -354,16 +354,26 @@ module adds `day` (29 to 31) for `month` and `year` while a due date had to stop
 
 **The selection** is `ctx.selection = { ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, made by
 `select.js` when it is mounted; `ids()` answers in board order (lists left to right, cards top to bottom), and holds
-only cards that are on the open board, on the canvas and in view.
+only cards that are on the open board, on the canvas and in view. On a board drawn in swimlanes it asks
+`ctx.lists.lanes()`: the order is that of the page (a list's cards lane by lane, which is also what Shift with a
+click or with `x` goes by), and the cards of a folded lane, which have no tile, are not in view and leave the
+selection as those of a collapsed list do.
 
 - The canvas reads it and never writes it: when the card that is picked up `has()` and `ids().length > 1`, all of
   `ids()` travel (the ghost shows the count) and land through `moveCards`. After the drop they are still selected.
-- `select.js` marks tiles after each paint (`ctx.onPaint`): `data-selected="true"` on the tile. It hears a click
-  with Ctrl, Cmd or Shift on `ctx.lists.el` in the capture phase and stops it there, so the canvas never opens the
-  card for such a click; a plain click is the canvas's and opens the card.
+- `select.js` marks tiles after each paint (`ctx.onPaint`): `data-selected="true"` on the tile, which `select.css`
+  shows as a ring, a tint and a tick in the lower right corner (a tile that its cover fills keeps its fill: it gets
+  the ring and the corner in the colour of its text). It hears a click with Ctrl, Cmd or Shift on `ctx.lists.el`
+  in the capture phase and stops it there, so the canvas never opens the card for such a click; a plain click is
+  the canvas's and opens the card.
 - Touch: a long press picks a card up (350 ms; that is the canvas's and stays so). Selecting on touch starts from
   the card menu, with the row "Select" (`cardMenu` part `select`); while anything is selected, a tap on a card
   toggles it and does not open it.
+- The bar of `select.js` stands under the canvas, which is shorter while the bar is up, and keeps room under
+  itself for the toasts; its pickers open upwards. The keyboard gets to it with the key `a` (and back to its card
+  with the same key), or, on a selected card, by the second row of the part in the card menu, "N cards selected…"
+  (`card-menu-selected`): with the single-key shortcuts switched off that row is the way there, since every card
+  is a stop for Tab.
 - For several cards the bar of `select.js` has pickers of its own, built from the store's records: "Labels…",
   "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`) and
   "Due date…" (a day and a time for all of them, or none; start dates and repeat rules are left as each card has
@@ -598,7 +608,7 @@ that id.
 | templates | X6 | `templates.js`, `actions-templates.js`, `templates.css`, `tests/*/m8-templates.test.mjs` | hook `templatePicker(listId, anchorEl)`; tile flag, dialog notice and action, card-menu rows, list foot button, facet `templates` |
 | dates | X7, X8 | `due.js`, `actions.js` (`markDone` only), `actions-dates.js`, `dates.css`, `tests/*/m8-dates.test.mjs` | the due picker becomes "Dates" (start, due, repeat); tile and dialog parts that say `replaces: 'due'`; the next card of a repeating one, made in the transaction that completes it, and the toast that says so |
 | lanes | X9 | `lists.js`, `drag.js`, `actions-canvas.js`, `board.css`, `tests/*/m8-canvas.test.mjs`, `m8-scale`, `m8-sizes`, `tests/browser/m8-lanes.test.mjs` | `parts.lanes` read by the canvas, state `lanes`, the "Group" button, the lanes part `label`; dragging several selected cards as one (`moveCards`) |
-| select | X10 | `select.js`, `actions-select.js`, `select.css`, `tests/*/m8-select.test.mjs` | `ctx.selection`; keys `x`, `Shift+x`, `Ctrl+a`; the bar with Move, Labels, Members, Dates, done, Archive |
+| select | X10 | `select.js`, `actions-select.js`, `select.css`, `tests/*/m8-select.test.mjs` | `ctx.selection`; keys `x`, `Shift+x`, `Ctrl+a`, `a`; the bar with Move, Labels, Members, Due date, done, Archive |
 
 A copy of a card is made with `cardPlan` and `makeCard` of `actions.js`, by every module. The coordinator adds each
 mount to `FEATURES` (after the built-in ones, in the order of the table) and each stylesheet to

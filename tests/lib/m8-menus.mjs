@@ -496,7 +496,7 @@ export const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } 
 export const listRows = (place) => ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-estimate-unit', 'list-menu-done-rule', 'list-menu-move-left' + (place === 'first' ? '!' : ''), 'list-menu-move-right' + (place === 'last' ? '!' : ''), 'list-menu-collapse']
 /** The menu of "Todo", the first list of its board, which most scenarios open. */
 export const LIST_ROWS = listRows('first')
-export const CARD_ROWS = ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done'] // ('card-menu-cover': the row of the covers, a part of the product; 'card-menu-template': the row of the card templates, built in)
+export const CARD_ROWS = ['card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done'] // ('card-menu-cover': the row of the covers, a part of the product; 'card-menu-template': the row of the card templates, built in; 'card-menu-select': the row "Select" of the selection, built in)
 
 /**
  * Run the scenarios of a test file. Then every page it opened is held to what holds for all of them, and the
