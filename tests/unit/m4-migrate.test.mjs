@@ -384,6 +384,25 @@ withMigrations({ [SCHEMA]: nextMigration }, () => {
   const spelled = markers.filter((m) => current.js.includes(m) || next.js.includes(m))
   t.ok(spelled.length === 0, '12.3 the app script does not spell the markers a file is searched for', 'found in the bundle: ' + JSON.stringify(spelled) + ' (write them in two halves, as src/core/format.js does)')
 
+  // A source that spells the data block marker a second time is not a file Planfile wrote. In its styles, say:
+  // the block is then looked for from there, so the splice cuts away the mount element and the data element's
+  // opening tag, and the result still gives back the data text, so no self-check would notice.
+  const MARK = ' id="planfile-data"'
+  const count = (text) => text.split(MARK).length - 1
+  const twice = current.html.replace('</style>', '/* a note that spells' + MARK + ' */</style>')
+  const cut = spliceFile(twice, dataText, title)
+  t.eq([count(current.html), count(next.html), count(twice)], [1, 1, 2], '(set-up) a built file spells the data block marker once; the hand-made source spells it again in its styles')
+  t.ok(extractParts(twice) !== null && extractDataText(cut) === dataText && count(cut) === 1 && cut.includes('</style>\n' + dataText + '\n'), '(why it matters) a splice into that source puts the data text straight after the styles, the data element\'s own tag is gone, and the data text still extracts')
+  t.throws(() => replaceApp(twice, dataText, title), 'E_NOT_PLANFILE', '12.3 a source that spells the data block marker more than once is refused')
+  t.throws(() => replaceApp(twice, dataText, title, { force: true, currentBuild: current.build }), 'E_NOT_PLANFILE', '12.3 force does not override that')
+  t.throws(() => replaceApp(current.html.replace('</body>', '<p' + MARK + '></p></body>'), dataText, title), 'E_NOT_PLANFILE', '12.3 wherever the second one stands')
+  // no workspace can make a file Planfile wrote spell it twice: JSON escapes the quotes of a value, HTML those of the title
+  const named = parseDataText(dataText)
+  const sly = serializeData({ ...named, records: named.records.map((r) => (r.id === 'ws' ? canonRecord({ ...r, name: 'ws' + MARK }) : r)) })
+  const slyFile = spliceFile(current.html, sly, 'ws' + MARK)
+  t.eq([count(sly), count(slyFile), extractParts(slyFile).title], [0, 1, 'ws' + MARK], '12.3 a workspace named like the marker does not spell it: not in its data text (JSON-escaped), not in the title (HTML-escaped)')
+  t.eq(extractDataText(replaceApp(slyFile, sly, 'ws' + MARK)), sly, '12.3 so a file that holds such a workspace is still accepted as a source')
+
   // the data must be readable
   t.throws(() => replaceApp(next.html, '{"format":"planfile",', title), 'E_NOT_PLANFILE', '12.3 a data text that does not parse is refused')
   t.throws(() => replaceApp(next.html, '{"format":"other","schema":1,"records":[]}', title), 'E_NOT_PLANFILE', '12.3 a data text of another format is refused')

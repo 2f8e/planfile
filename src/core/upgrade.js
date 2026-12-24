@@ -2,6 +2,9 @@
 import { PlanfileError } from './errors.js'
 import { extractParts, parseDataText, spliceFile } from './format.js'
 
+// The data block marker of F2, in two halves as in format.js, so that the bundled app never spells it.
+const DATA_MARK = ' id="planfile' + '-data"'
+
 /** Compare two versions or build ids (`1.2.3` or `1.2.3+hash`) by their numeric dot segments: -1, 0 or 1. */
 export function compareVersions(a, b) {
   const seg = (v) => String(v).split('+')[0].split('.').map((x) => parseInt(x, 10) || 0)
@@ -22,6 +25,14 @@ export function compareVersions(a, b) {
 export function replaceApp(sourceHtml, dataText, title, { force = false, currentBuild = null } = {}) {
   const parts = extractParts(sourceHtml)
   if (!parts) throw new PlanfileError('E_NOT_PLANFILE', 'the source is not a Planfile file')
+  // A file this app wrote spells the data block marker exactly once: a data text cannot spell it (its quotes are
+  // escaped as JSON), a title cannot (it is escaped as HTML) and the build refuses app code that does. With a
+  // second one, in the styles of a hand-made file say, the splice would start at the wrong one and cut away the
+  // data element's opening tag, and the result would still pass the self-check.
+  const mark = sourceHtml.indexOf(DATA_MARK)
+  if (mark >= 0 && sourceHtml.indexOf(DATA_MARK, mark + DATA_MARK.length) >= 0) {
+    throw new PlanfileError('E_NOT_PLANFILE', 'the source spells the data block marker more than once: it is not a file Planfile wrote')
+  }
   const data = parseDataText(dataText)
   if (parts.schema < data.schema) {
     throw new PlanfileError('E_NEWER_SCHEMA', 'the source app understands schema ' + parts.schema + ' but the data is schema ' + data.schema)

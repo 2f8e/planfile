@@ -4,7 +4,8 @@
 //   node tools/build.mjs --out <file>       write somewhere else
 //   node tools/build.mjs --check            B4: build twice in memory, compare, run B3 and the module rules, check the size
 //   node tools/build.mjs --test-next        B5: the test-only variant (default output dist/planfile-next.html)
-//   node tools/build.mjs --into <file>      B6: replace the app in a workspace file (milestone 7)
+//   node tools/build.mjs --into <file>      B6: replace the app in a workspace file and keep its data (spec 12.3);
+//                                           with --test-next the variant goes in; --force installs an older build
 //   node tools/build.mjs --root <dir>       build another source tree (used by the unit tests)
 //
 // Importing this file has no side effects; the command line runs only when it is the process entry point.
@@ -28,7 +29,7 @@ const ENV_FILE = 'src/core/env.js'
 const CSS_DIR = 'src/css'
 const CSS_ORDER = 'src/css/order.txt'
 const TITLE = 'Planfile'
-const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--into <file>] [--root <dir>]'
+const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--into <file> [--force]] [--root <dir>]'
 
 /** Every failure the build reports on purpose. `problems` is the list of one-line messages. */
 export class BuildError extends Error {
@@ -999,16 +1000,58 @@ export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// B6 (milestone 7).
+// B6: replacing the app in a workspace file.
+
+const UPGRADE_FILE = 'src/core/upgrade.js'
 
 /**
- * STUB — NOT IMPLEMENTED YET (rule B6, milestone 7).
- * Replace the app in the workspace file at `path` with the current build and keep the file's data, sharing the code
- * of spec 12.3 (`file.updateApp`) once src/platform has it. Until then it always fails with exit code 2.
+ * B6. Put the app built from `root` (the B5 variant with `testNext`) into the workspace file at `path` and keep the
+ * file's data text and title. The replacing is `replaceApp` of src/core/upgrade.js, the code that `file.updateApp`
+ * and the command-line tool's `update-app` use (spec 12.3); it is always this repository's copy, whatever tree is
+ * being built. Returns { file, wrote, from, to }: the build ids before and after, and `wrote` false when the file
+ * already holds exactly this app (nothing is rewritten then).
+ * Throws a one-line BuildError (exit code 1), leaving the file as it was, when the file cannot be read or is not a
+ * Planfile file, when the built app's schema is older than the data's (E_NEWER_SCHEMA, `force` or not), and when the
+ * built app is older than the app in the file (E_OLDER_BUILD) unless `force`.
+ * The write is atomic: a temp file beside the target, then a rename. The temp file is created with the target's mode
+ * (less what the umask takes away), so a private file stays private.
  */
-export async function intoFile(path) {
-  void path
-  throw new BuildError('--into: not available until milestone 7', 2)
+export async function intoFile(path, { root = ROOT, testNext = false, force = false } = {}) {
+  const built = await buildHtml({ root, testNext })
+  const format = await import(pathToFileURL(absPath(ROOT, FORMAT_FILE)).href)
+  const { replaceApp } = await import(pathToFileURL(absPath(ROOT, UPGRADE_FILE)).href)
+  const refuse = (why) => new BuildError('--into ' + shown(path) + ': ' + String(why).replace(/\s+/g, ' '))
+  let target
+  let text
+  let mode
+  try {
+    target = realpathSync(path) // a link stays a link: the file it names is the one replaced
+    mode = statSync(target).mode & 0o7777
+    text = readFileSync(target, 'utf8')
+  } catch (err) {
+    throw refuse('cannot read the file: ' + ((err && err.message) || err))
+  }
+  const dataText = format.extractDataText(text)
+  if (dataText === null) throw refuse('not a Planfile file: it has no data block (E_NOT_PLANFILE)')
+  const parts = format.extractParts(text)
+  let next
+  try {
+    next = replaceApp(built.html, dataText, format.titleOf(format.parseDataText(dataText)), { force, currentBuild: parts ? parts.build : null })
+  } catch (err) {
+    if (!err || typeof err.code !== 'string' || !err.code.startsWith('E_')) throw err
+    throw refuse(err.message + (err.code === 'E_OLDER_BUILD' ? ' (use --force to install it anyway)' : '') + ' (' + err.code + ')')
+  }
+  const result = { file: path, wrote: next !== text, from: parts ? parts.build : '(none)', to: built.build }
+  if (!result.wrote) return result
+  const temp = join(dirname(target), '.' + basename(target) + '.' + process.pid + '.into.tmp')
+  try {
+    writeFileSync(temp, next, { encoding: 'utf8', mode })
+    renameSync(temp, target)
+  } catch (err) {
+    rmSync(temp, { force: true })
+    throw refuse('cannot write the file: ' + ((err && err.message) || err))
+  }
+  return result
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1030,7 +1073,7 @@ function writeAtomic(file, text) {
 }
 
 function parseArgs(argv) {
-  const opts = { out: null, check: false, testNext: false, into: null, root: null, help: false }
+  const opts = { out: null, check: false, testNext: false, into: null, force: false, root: null, help: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const value = () => {
@@ -1043,10 +1086,13 @@ function parseArgs(argv) {
     else if (arg === '--root') opts.root = value()
     else if (arg === '--check') opts.check = true
     else if (arg === '--test-next') opts.testNext = true
+    else if (arg === '--force') opts.force = true
     else if (arg === '--help' || arg === '-h') opts.help = true
     else throw new BuildError('unknown argument ' + arg)
   }
   if (opts.check && opts.out !== null) throw new BuildError('--check writes nothing; it cannot be combined with --out')
+  if (opts.into !== null && (opts.check || opts.out !== null)) throw new BuildError('--into changes an existing file; it cannot be combined with --out or --check')
+  if (opts.force && opts.into === null) throw new BuildError('--force only goes with --into')
   return opts
 }
 
@@ -1055,7 +1101,7 @@ const shown = (file) => {
   return rel && !rel.startsWith('..') ? rel.split('\\').join('/') : file
 }
 
-/** Run the command line. Returns the exit code: 0 success, 1 failure, 2 `--into` before milestone 7. */
+/** Run the command line. Returns the exit code: 0 success, 1 failure. */
 export async function main(argv = process.argv.slice(2), io = {}) {
   const out = io.out || ((line) => process.stdout.write(line + '\n'))
   const err = io.err || ((line) => process.stderr.write(line + '\n'))
@@ -1074,7 +1120,8 @@ export async function main(argv = process.argv.slice(2), io = {}) {
   try {
     const root = opts.root === null ? ROOT : resolve(opts.root)
     if (opts.into !== null) {
-      await intoFile(resolve(opts.into))
+      const res = await intoFile(resolve(opts.into), { root, testNext: opts.testNext, force: opts.force })
+      out(shown(res.file) + '  ' + (res.wrote ? 'app replaced: build ' + res.from + ' → ' + res.to : 'already has the app build ' + res.to + ': nothing written'))
       return 0
     }
     if (opts.check) {

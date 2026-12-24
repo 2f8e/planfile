@@ -1,13 +1,14 @@
-// Milestone 0: the build tool (tools/build.mjs). Rules B1 to B5, every module rule of spec 5.1, F1 and F7 on the built
+// Milestone 0: the build tool (tools/build.mjs). Rules B1 to B6, every module rule of spec 5.1, F1 and F7 on the built
 // file, and the command line. Source trees that break a rule are made in a temp folder and built with `root`.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
-import { emptyData, extractDataText, extractParts, parseDataText, renderFile, serializeData } from '../../src/core/format.js'
+import { emptyData, extractDataText, extractParts, parseDataText, renderFile, serializeData, spliceFile } from '../../src/core/format.js'
+import { replaceApp } from '../../src/core/upgrade.js'
 import { APP_VERSION, SCHEMA } from '../../src/core/version.js'
 import {
   BuildError, ENTRY, MAX_BYTES, analyzeModule, buildHtml, bundleSources, checkBuild, checkSources, intoFile, main, moduleVar, tokenize,
@@ -701,19 +702,95 @@ try {
   await buildRejects('B5 the variant needs tests/lib/next-migration.js', { root: tree({ 'src/core/migrate.js': 'export const migrations = {}\n' }), testNext: true }, /^tests\/lib\/next-migration\.js:1: the module does not exist/)
 
   // -------------------------------------------------------------------------------------------------------------------
-  // B6 stub and the command line
+  // B6: --into replaces the app in a workspace file and keeps its data (spec 12.3), and the command line
 
   {
-    let code = 0
-    try {
-      await intoFile(join(TMP, 'x.html'))
-    } catch (err) {
-      code = err instanceof BuildError ? err.exitCode : -1
+    const dir = join(TMP, 'into')
+    mkdirSync(dir)
+    const at = (name) => join(dir, name)
+    const read = (name) => readFileSync(at(name), 'utf8')
+    // A workspace file of the normal build. Its data text is not laid out as the app would write it, so a tool
+    // that re-serialised the data instead of keeping the text would be caught.
+    const NAME = 'Plan <B6> & "more" ✓'
+    const wsData = [
+      '{"format":"planfile","schema":' + SCHEMA + ',"docId":"w_0mxk3v9q2b6b6b","rev":7,"savedAt":"2026-12-24T03:00:00.000Z","savedBy":"a7fz","hlc":"0mxk3w01c00a7fz","extra":{"kept":true},',
+      '"records":[',
+      '{"id":"ws","type":"workspace","cardSeq":1,  "name":"Plan \\u003cB6> & \\"more\\" ✓","c":"0mxk3v9q200a7fz"},',
+      '{"id":"b_1","type":"board","name":"Board","pos":"a0","c":"0mxk3v9q200a7fz"},',
+      '{"id":"l_1","type":"list","board":"b_1","name":"List","pos":"a0","c":"0mxk3v9q200a7fz"},',
+      '{"id":"c_1","type":"card","list":"l_1","num":1,"pos":"a0","title":"closing \\u003c/script> tag","flavour":"unknown field","c":"0mxk3v9q200a7fz","fu":{"title":"0mxk3w01c00a7fz"}}',
+      '],',
+      '"quarantine":[',
+      '{"id":"c_bad","type":"card","due":"someday"}',
+      ']}',
+    ].join('\n')
+    const normalFile = spliceFile(real.html, wsData, NAME)
+    const nextFile = replaceApp(next.html, wsData, NAME) // the code of spec 12.3 that the app and the CLI use
+    const bodyOf = (text) => text.slice(text.indexOf('>', text.indexOf(' id="planfile-data"')) + 1, text.indexOf('</' + 'script>'))
+    writeFileSync(at('w.html'), normalFile)
+    chmodSync(at('w.html'), 0o600)
+    writeFileSync(at('newer.html'), next.html)
+    writeFileSync(at('plain.html'), '<!DOCTYPE html><title>x</title><p>not a workspace</p>\n')
+    writeFileSync(at('broken.html'), spliceFile(real.html, '{"format":"planfile",', 'x'))
+    const names = ['broken.html', 'newer.html', 'plain.html', 'w.html']
+
+    const up = run(['--test-next', '--into', at('w.html')])
+    t.ok(up.status === 0 && up.stderr === '' && oneLine(up.stdout) && up.stdout.includes('w.html') && up.stdout.includes(real.build + ' → ' + next.build), 'B6 --into exits 0 and prints one line: the path, the old build → the new build', JSON.stringify(up))
+    t.ok(read('w.html') === nextFile, 'B6 --into writes what replaceApp gives: the built app with the file\'s data text and title (the code of spec 12.3)')
+    t.ok(bodyOf(read('w.html')) === '\n' + wsData + '\n' && bodyOf(read('w.html')) === bodyOf(normalFile), 'B6 the data block is byte-identical: not re-serialised, no rev bump, quarantine and unknown fields untouched')
+    {
+      const now = extractParts(read('w.html'))
+      t.ok(now.build === next.build && now.css === next.css && now.js === next.js && now.schema === SCHEMA + 1, 'B6 with --test-next the file takes the variant\'s app: build id, css, js and schema number')
+      t.eq([now.title, parseDataText(extractDataText(read('w.html'))).schema], [NAME, SCHEMA], 'B6 the title is kept and the data stays at its schema (the new app migrates it when it boots)')
     }
-    t.eq(code, 2, 'B6 intoFile is a stub that fails with exit code 2 until milestone 7')
-    const lines = []
-    const exit = await main(['--into', 'x.html'], { out: (s) => lines.push(s), err: (s) => lines.push(s) })
-    t.eq([exit, lines.some((s) => s.includes('not available until milestone 7'))], [2, true], 'B6 main(--into) returns 2 and says not available until milestone 7')
+    t.eq([readdirSync(dir).sort(), statSync(at('w.html')).mode & 0o777], [names, 0o600], 'B6 the write is atomic: no temp file is left beside the target, and a private file (mode 600) stays private')
+
+    const older = run(['--into', at('w.html')])
+    t.ok(older.status === 1 && older.stdout === '' && oneLine(older.stderr) && /E_OLDER_BUILD/.test(older.stderr) && older.stderr.includes('--force') && read('w.html') === nextFile, 'B6 a build older than the app in the file is refused: exit 1, one line naming E_OLDER_BUILD and --force, file untouched', JSON.stringify(older))
+    const forced = run(['--into', at('w.html'), '--force'])
+    t.ok(forced.status === 0 && oneLine(forced.stdout) && forced.stdout.includes(next.build + ' → ' + real.build) && read('w.html') === normalFile, 'B6 --force installs the older build: the file is the original workspace file again, byte for byte', JSON.stringify(forced))
+    {
+      const before = statSync(at('w.html'))
+      const same = run(['--into', at('w.html')])
+      const after = statSync(at('w.html'))
+      t.ok(same.status === 0 && oneLine(same.stdout) && same.stdout.includes('already has') && after.ino === before.ino && after.mtimeMs === before.mtimeMs && read('w.html') === normalFile, 'B6 a file that already holds this app is not rewritten', JSON.stringify(same))
+    }
+    for (const flags of [[], ['--force']]) {
+      const down = run(['--into', at('newer.html'), ...flags])
+      t.ok(down.status === 1 && down.stdout === '' && oneLine(down.stderr) && /E_NEWER_SCHEMA/.test(down.stderr) && read('newer.html') === next.html, 'B6 (V3) a build whose schema is older than the data\'s is refused' + (flags.length ? ', even with --force' : '') + ': exit 1, E_NEWER_SCHEMA, file untouched', JSON.stringify(down))
+    }
+    for (const [name, what] of [['plain.html', 'a file with no data block'], ['broken.html', 'a file whose data block does not parse']]) {
+      const text = read(name)
+      const res = run(['--into', at(name)])
+      t.ok(res.status === 1 && res.stdout === '' && oneLine(res.stderr) && /E_NOT_PLANFILE/.test(res.stderr) && read(name) === text, 'B6 ' + what + ' is refused: exit 1, one line naming E_NOT_PLANFILE, file untouched', JSON.stringify(res))
+    }
+    {
+      const gone = run(['--into', at('gone.html')])
+      t.ok(gone.status === 1 && gone.stdout === '' && oneLine(gone.stderr) && gone.stderr.includes('gone.html') && !existsSync(at('gone.html')), 'B6 a target that does not exist: exit 1, one line, nothing created', JSON.stringify(gone))
+      t.eq(readdirSync(dir).sort(), names, 'B6 no refusal leaves a temp file behind')
+    }
+    {
+      // the same in process
+      let code = 0
+      let message = ''
+      try {
+        await intoFile(at('newer.html'))
+      } catch (err) {
+        code = err instanceof BuildError ? err.exitCode : -1
+        message = String(err && err.message)
+      }
+      t.ok(code === 1 && message.includes('E_NEWER_SCHEMA') && !message.includes('\n'), 'B6 intoFile rejects a refusal with a one-line BuildError, exit code 1', message)
+      t.eq(await intoFile(at('w.html'), { testNext: true }), { file: at('w.html'), wrote: true, from: real.build, to: next.build }, 'B6 intoFile resolves with the builds before and after')
+      const lines = []
+      const exit = await main(['--into', at('w.html')], { out: (s) => lines.push('out ' + s), err: (s) => lines.push('err ' + s) })
+      t.ok(exit === 1 && lines.length === 1 && lines[0].startsWith('err build failed: --into ') && lines[0].includes('E_OLDER_BUILD') && read('w.html') === nextFile, 'B6 main(--into) returns 1 and reports one line when it refuses', JSON.stringify(lines))
+    }
+    {
+      symlinkSync(at('w.html'), at('link.html'))
+      const res = run(['--into', at('link.html'), '--force'])
+      t.ok(res.status === 0 && lstatSync(at('link.html')).isSymbolicLink() && read('w.html') === normalFile, 'B6 --into through a symbolic link replaces the app in the file it names; the link stays a link', JSON.stringify(res))
+      t.eq(readdirSync(dir).sort(), ['link.html', ...names].sort(), 'B6 still no temp file')
+    }
   }
   {
     const res = run(['--check'])
@@ -750,8 +827,8 @@ try {
     t.eq(readdirSync(join(root, 'dist')).sort(), ['planfile-next.html', 'planfile.html'], 'CLI dist holds the two builds and nothing else')
   }
   {
-    const res = run(['--into', join(TMP, 'x.html')])
-    t.ok(res.status === 2 && (res.stdout + res.stderr).includes('not available until milestone 7'), 'CLI --into exits 2 with "not available until milestone 7"', JSON.stringify(res))
+    const res = run(['--into', join(TMP, 'into', 'w.html'), '--out', join(TMP, 'x.html')])
+    t.ok(res.status === 1 && res.stderr.includes('cannot be combined') && res.stderr.includes('usage:') && !existsSync(join(TMP, 'x.html')), 'CLI --into with --out is a usage error: exit 1, nothing written', JSON.stringify(res))
     const unknown = run(['--frobnicate'])
     t.ok(unknown.status === 1 && unknown.stderr.includes('unknown argument --frobnicate') && unknown.stderr.includes('usage:'), 'CLI an unknown argument exits 1 with the usage line')
     t.eq(run(['--out']).status, 1, 'CLI --out without a file exits 1')
