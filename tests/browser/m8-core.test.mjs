@@ -653,10 +653,10 @@ try {
     // the keyboard: open the menu, move in it, close it
     await T('app-menu').focus()
     await page.keyboard.press('Enter')
-    t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [1, 'theme-light'], 'Enter on "More" opens the menu and focuses its first row')
+    t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [1, 'workspace-rename'], 'Enter on "More" opens the menu and focuses its first row')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
-    t.eq(await B(page, 'focus'), 'theme-system', 'the arrow keys move through the rows')
+    t.eq(await B(page, 'focus'), await inPage(page, () => document.querySelectorAll('[data-test="app-menu-list"] button')[2].getAttribute('data-test')), 'the arrow keys move through the rows')
     t.eq(await T('theme-system').getAttribute('aria-checked'), 'true', 'the theme in force is the ticked one: "Match the device" to begin with')
     await page.keyboard.press('Escape')
     t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [0, 'app-menu'], 'rule 11: Escape closes the menu and returns the focus to its button')

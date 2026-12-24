@@ -1,6 +1,7 @@
-// The board screen (docs/BOARD.md): the frame around the canvas. It builds the top bar, the empty state and the
-// switch to the diagnostics screen, makes the one context object every board module works with, and repaints at
-// most once per animation frame when the store, the file or the interface state changes.
+// The board screen (docs/BOARD.md): the frame around the canvas. It builds the top bar (workspace, board, then the
+// tools), the "⋯" menu, the empty state and the switch to the diagnostics screen, keeps the page title in step,
+// makes the one context object every board module works with, and repaints at most once per animation frame when
+// the store, the file or the interface state changes.
 //
 // The store is the only source of truth (rule 2): nothing here remembers records. What is on screen is drawn from
 // the store on every paint, and elements are reused where the record is the same object (rule 7).
@@ -31,6 +32,9 @@ import { fieldDef } from '../../core/registry.js'
  */
 const FEATURES = [mountBoards, mountFilter, mountMenus, mountDialog, mountLabels, mountDue, mountArchive, mountFileMenu, mountKeys]
 
+// Where the row of another module goes in the "⋯" menu when its function names no group: by its data-test.
+const MENU_GROUPS = { 'menu-labels': 'workspace', 'menu-file': 'workspace', 'menu-import': 'workspace', 'menu-archive': 'board', 'menu-shortcuts': 'help' }
+
 const THEME_ROWS = [
   ['light', 'Light', 'sun'],
   ['dark', 'Dark', 'moon'],
@@ -58,10 +62,18 @@ function failure(label, err, explain) {
  *   lists                the canvas (src/app/board/lists.js)
  *   drag                 drag and drop (src/app/board/drag.js)
  *   slot                 an element in the top bar, left of the file chip, for controls a module adds
- *   hooks                set by modules, all optional: openCard(cardId, cardEl), cardMenu(cardId, anchorEl),
- *                        listMenu(listId, anchorEl). The canvas shows a control only when its hook is there.
- *   menu                 an array of functions `(close) => element` whose elements head the "⋯" menu
+ *   emptySlot            an element under the form of the empty state, for what a module offers when no board is
+ *                        open (src/app/board/boards.js lists the archived boards there)
+ *   hooks                set by modules, all optional (docs/BOARD.md has the table). A control is shown only when
+ *                        its hook is there. This screen calls openBoards(anchorEl), and from the "⋯" menu
+ *                        editLabels(anchorEl), openFileMenu(anchorEl), openImport(), openArchive(), openShortcuts()
+ *   menu                 an array of functions `(close) => element` whose elements go into the "⋯" menu. A function
+ *                        may carry `group`: 'workspace', 'board' (the default) or 'help', the part of the menu its
+ *                        row belongs to. A row whose data-test is menu-labels, menu-file, menu-import, menu-archive
+ *                        or menu-shortcuts stands in for the row this screen would make for that hook, and goes
+ *                        where that row would
  *   board()              the board record on screen, or null
+ *   workspace()          the name of the workspace; "Planfile" for one that has none
  *   now()                the time in milliseconds
  *   frozen()             whether the workspace is read-only (its schema is newer than this app)
  *   filter()             the card filter in force, or null (see `matches` in src/app/board/model.js)
@@ -81,7 +93,7 @@ export function mountBoard(planfile, root) {
   let renaming = null // the input while the board name is being edited
   let diagMounted = false
   let diagOpen = false
-  let emptyBuilt = false
+  let emptyHead = null // the heading and the line under it in the empty state, once it is built
 
   const ctx = {
     planfile,
@@ -92,9 +104,14 @@ export function mountBoard(planfile, root) {
     lists: null,
     drag: null,
     slot: h('div', { class: 'pf-slot' }),
+    emptySlot: h('div', { class: 'pf-empty-slot' }),
     hooks: {},
     menu: [],
     board: () => shown,
+    workspace() {
+      const ws = store.get('ws')
+      return (ws && store.value(ws, 'name')) || 'Planfile'
+    },
     now: () => Date.now(),
     frozen: () => store.readonly === true,
     filter: () => state.get('filter') || null,
@@ -121,22 +138,45 @@ export function mountBoard(planfile, root) {
 
   // ---- the top bar ----
 
+  // Left to right: the mark, the workspace (a quiet prefix that opens the boards), the board (click to rename)
+  // with the switcher next to it, a line of its description where there is room; then the tools.
+  const openBoards = (event) => ctx.hooks.openBoards && ctx.hooks.openBoards(event.currentTarget)
+  const brand = h('span', { class: 'pf-brand', test: 'brand' }) // the workspace, while there is no board to name
+  const wsBtn = h('button', { type: 'button', class: 'pf-ws', test: 'workspace-name', 'aria-haspopup': 'dialog', onclick: openBoards })
+  const crumb = h('span', { class: 'pf-crumb', 'aria-hidden': 'true' }, '/')
+  const wsBox = h('span', { class: 'pf-ws-box' }, wsBtn, crumb)
   const nameBtn = h('button', { type: 'button', class: 'pf-board-name', test: 'board-name', title: 'Rename this board', onclick: startRename })
   const nameBox = h('h1', { class: 'pf-board-title' }, nameBtn)
-  const brand = h('span', { class: 'pf-brand' }, 'Planfile') // shown while there is no board to name
-  const pickerBtn = button('', { class: 'pf-icon-btn', test: 'board-picker', icon: 'down', label: 'Switch board', 'aria-haspopup': 'menu', onclick: openPicker })
+  const pickerBtn = button('', { class: 'pf-icon-btn pf-switch', test: 'board-picker', icon: 'down', label: 'Switch board', 'aria-haspopup': 'dialog', onclick: openBoards })
+  const descText = h('span', { test: 'board-desc' })
+  const descEl = h('span', { class: 'pf-board-desc' }, descText)
   const undoBtn = button('', { class: 'pf-icon-btn', test: 'undo', icon: 'undo', label: 'Undo (Ctrl+Z)', onclick: () => undo() })
   const redoBtn = button('', { class: 'pf-icon-btn', test: 'redo', icon: 'redo', label: 'Redo (Ctrl+Shift+Z)', onclick: () => redo() })
   const menuBtn = button('', { class: 'pf-icon-btn', test: 'app-menu', icon: 'more', label: 'More', 'aria-haspopup': 'menu', onclick: openMenu })
+  const grow = h('span', { class: 'pf-grow' })
+  // The workspace and the description are cut short when the bar gets tight. Where only a stump would be left, each
+  // is taken out (pf-out): nothing half-shown in the bar, and no stop for the Tab key that cannot be seen. The
+  // workspace then leaves the row, so the board name moves up, and comes back once the room that is free (the
+  // description counts: it gives way first) holds a readable piece of it. The margin of 20 px keeps the two rules
+  // from undoing each other.
+  const fitTop = () => {
+    if (!wsBox.classList.contains('pf-out')) wsBox.classList.toggle('pf-out', wsBtn.scrollWidth > wsBtn.clientWidth && wsBtn.clientWidth < 64)
+    else if (grow.offsetWidth + descEl.offsetWidth >= Math.min(wsBtn.scrollWidth, 64) + crumb.offsetWidth + 20) wsBox.classList.remove('pf-out')
+    descEl.classList.toggle('pf-out', descEl.scrollWidth > descEl.clientWidth && descEl.clientWidth < 176)
+  }
+  const fitWatch = new ResizeObserver(fitTop)
+  for (const el of [wsBox, descEl, grow]) fitWatch.observe(el)
   const filebar = mountFilebar(ctx)
   const top = h(
     'header',
     { class: 'pf-top' },
     h('span', { class: 'pf-mark', 'aria-hidden': 'true' }, icon('board')),
     brand,
+    wsBox,
     nameBox,
     pickerBtn,
-    h('span', { class: 'pf-grow' }),
+    descEl,
+    grow,
     ctx.slot,
     filebar.chip,
     h('div', { class: 'pf-group' }, undoBtn, redoBtn),
@@ -179,48 +219,46 @@ export function mountBoard(planfile, root) {
     renaming.select()
   }
 
-  function openPicker() {
-    layers.open(
-      pickerBtn,
-      (box, close) => {
-        box.append(menuLabel('Boards'))
-        for (const board of boardsOf(store)) {
-          const row = menuItem(
-            store.value(board, 'name') || 'Untitled board',
-            () => {
-              close(true)
-              state.set({ boardId: board.id })
-            },
-            { test: 'board-option', checked: !!shown && board.id === shown.id },
-          )
-          row.setAttribute('data-id', board.id)
-          box.append(row)
-        }
-      },
-      { test: 'board-menu', focus: '[aria-checked="true"]' },
-    )
-  }
-
+  /**
+   * The "⋯" menu, in groups under quiet headings: the workspace, the open board, the look, help; the version last.
+   * The rows of other modules (ctx.menu, and one row for each hook that is there) are read when the menu opens.
+   */
   function openMenu() {
     layers.open(
       menuBtn,
       (box, close) => {
-        for (const build of ctx.menu) box.append(build(close))
-        box.append(menuLabel('Theme'))
-        for (const [value, label, glyph] of THEME_ROWS) {
-          box.append(
+        const rows = { workspace: [], board: [], help: [] }
+        const theirs = new Set()
+        for (const build of ctx.menu) {
+          const row = build(close)
+          if (!row || (row.nodeType !== 1 && !row.childNodes.length)) continue // nothing, or an empty fragment: no row
+          const tests = Array.from(row.querySelectorAll('[data-test]'), (el) => el.getAttribute('data-test'))
+          if (row.nodeType === 1 && row.hasAttribute('data-test')) tests.unshift(row.getAttribute('data-test'))
+          for (const test of tests) theirs.add(test)
+          ;(rows[build.group] || rows[MENU_GROUPS[tests.find((test) => MENU_GROUPS[test])]] || rows.board).push(row)
+        }
+        // The menu is closed first, with the focus back on its button: that is the anchor of what opens next, and
+        // where the focus returns when that is closed.
+        const offer = (group, hook, test, label, glyph, anchored) => {
+          if (!ctx.hooks[hook] || theirs.has(test)) return
+          rows[group].push(
             menuItem(
               label,
               () => {
                 close(true)
-                state.set({ theme: value })
+                if (ctx.hooks[hook]) ctx.hooks[hook](anchored ? menuBtn : undefined)
               },
-              { test: 'theme-' + value, icon: glyph, checked: state.get('theme') === value },
+              { test, icon: glyph },
             ),
           )
         }
-        box.append(h('hr', { class: 'pf-menu-rule' }))
-        box.append(
+        const writes = !ctx.frozen() // a read-only workspace is offered nothing that writes
+        if (writes) offer('workspace', 'editLabels', 'menu-labels', 'Labels…', 'tag', true)
+        offer('workspace', 'openFileMenu', 'menu-file', 'File…', 'file', true)
+        if (writes) offer('workspace', 'openImport', 'menu-import', 'Import a board…', 'upload', false)
+        if (shown) offer('board', 'openArchive', 'menu-archive', 'Archive', 'archive', false)
+        offer('help', 'openShortcuts', 'menu-shortcuts', 'Keyboard shortcuts', 'keyboard', false)
+        rows.help.push(
           menuItem(
             'Diagnostics',
             () => {
@@ -230,6 +268,20 @@ export function mountBoard(planfile, root) {
             { test: 'menu-diagnostics', icon: 'pulse' },
           ),
         )
+        const themes = THEME_ROWS.map(([value, label, glyph]) =>
+          menuItem(
+            label,
+            () => {
+              close(true)
+              state.set({ theme: value })
+            },
+            { test: 'theme-' + value, icon: glyph, checked: state.get('theme') === value },
+          ),
+        )
+        const part = (title, list) => (list.length ? [menuLabel(title), ...list] : [])
+        box.classList.add('pf-app-menu')
+        box.append(...part('Workspace', rows.workspace), ...part('This board', rows.board), ...part('Appearance', themes), ...part('Help', rows.help))
+        box.append(h('div', { class: 'pf-menu-foot', test: 'app-version' }, 'Planfile ' + planfile.version + ' · build ' + String(planfile.build).split('+').pop()))
       },
       { test: 'app-menu-list', align: 'end' },
     )
@@ -277,8 +329,12 @@ export function mountBoard(planfile, root) {
   const emptyEl = h('div', { class: 'pf-empty', test: 'empty-state' })
 
   function buildEmpty() {
+    const head = h('h2')
+    const line = h('p')
+    const mark = h('span', { class: 'pf-empty-mark' }, icon('board'))
+    emptyHead = { head, line }
     if (ctx.frozen()) {
-      fill(emptyEl, h('div', { class: 'pf-empty-card' }, h('span', { class: 'pf-empty-mark' }, icon('board')), h('h2', null, 'Nothing here yet'), h('p', null, 'This workspace has no boards, and it is read-only in this version of Planfile.')))
+      fill(emptyEl, h('div', { class: 'pf-empty-col' }, h('div', { class: 'pf-empty-card' }, mark, head, line)))
       return
     }
     const name = h('input', { class: 'pf-input', test: 'first-board-name', type: 'text', maxlength: fieldDef('board', 'name').max, placeholder: 'My board', 'aria-label': 'Board name', autocomplete: 'off' })
@@ -291,19 +347,31 @@ export function mountBoard(planfile, root) {
         state.set({ boardId: id })
       })
     }
-    fill(
-      emptyEl,
-      h(
-        'form',
-        { class: 'pf-empty-card', onsubmit: create },
-        h('span', { class: 'pf-empty-mark' }, icon('board')),
-        h('h2', null, 'Create your first board'),
-        h('p', null, 'A board holds lists, and lists hold cards. Name it after whatever you are planning.'),
-        name,
-        h('label', { class: 'pf-check' }, starter, h('span', null, 'Start with To do, Doing and Done')),
-        h('button', { type: 'submit', class: 'pf-btn pf-primary pf-wide', test: 'first-board-create' }, 'Create board'),
-      ),
+    const form = h(
+      'form',
+      { class: 'pf-empty-card', onsubmit: create },
+      mark,
+      head,
+      line,
+      name,
+      h('label', { class: 'pf-check' }, starter, h('span', null, 'Start with To do, Doing and Done')),
+      h('button', { type: 'submit', class: 'pf-btn pf-primary pf-wide', test: 'first-board-create' }, 'Create board'),
+      ctx.hooks.openImport && button('Import a board…', { class: 'pf-btn pf-quiet pf-wide', test: 'empty-import', icon: 'upload', onclick: () => ctx.hooks.openImport() }),
     )
+    fill(emptyEl, h('div', { class: 'pf-empty-col' }, form, ctx.emptySlot))
+  }
+
+  /** The words of the empty state follow the workspace: no board at all, or boards that are all archived. */
+  function paintEmpty() {
+    if (!emptyHead) buildEmpty() // once: a workspace is read-only from its start or never (the store is made so)
+    const some = store.list('board').length > 0
+    const words = ctx.frozen()
+      ? [some ? 'No open boards' : 'Nothing here yet', (some ? 'The boards of this workspace are all archived' : 'This workspace has no boards') + ', and it is read-only in this version of Planfile.']
+      : some
+        ? ['Create a board', 'Every board of this workspace is archived. Start a new one, or bring one back.']
+        : ['Create your first board', 'A board holds lists, and lists hold cards. Name it after whatever you are planning.']
+    if (emptyHead.head.textContent !== words[0]) emptyHead.head.textContent = words[0]
+    if (emptyHead.line.textContent !== words[1]) emptyHead.line.textContent = words[1]
   }
 
   // ---- the two screens ----
@@ -350,17 +418,37 @@ export function mountBoard(planfile, root) {
 
   // ---- painting ----
 
+  const put = (el, text) => {
+    if (el.textContent !== text) el.textContent = text
+  }
+
   function paintTop(board) {
     const frozen = ctx.frozen()
+    const ws = ctx.workspace()
     const name = board ? store.value(board, 'name') || 'Untitled board' : ''
+    const desc = board ? String(store.value(board, 'desc') || '').replace(/\s+/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '') : ''
+    const count = boardsOf(store).length
+    const reworded = wsBtn.textContent !== ws || descText.textContent !== desc // the same room may now cut it
     if (!board && renaming) endRename(false)
-    nameBox.hidden = !board
     brand.hidden = !!board
-    if (nameBtn.textContent !== name) nameBtn.textContent = name
+    put(brand, ws)
+    wsBox.hidden = nameBox.hidden = !board
+    put(wsBtn, ws)
+    wsBtn.disabled = !ctx.hooks.openBoards
+    wsBtn.title = ws + ': ' + (count === 1 ? '1 board' : count + ' boards')
+    put(nameBtn, name)
     nameBtn.disabled = frozen
-    pickerBtn.hidden = !board || boardsOf(store).length < 2
+    pickerBtn.hidden = !board || !ctx.hooks.openBoards
+    descEl.hidden = !desc
+    put(descText, desc)
+    descEl.title = desc
     undoBtn.disabled = frozen || !store.canUndo
     redoBtn.disabled = frozen || !store.canRedo
+    // The page title is the tab's: the board, then the workspace. The file's own title is the engine's business
+    // (the workspace name, written on save); nothing reads this one back.
+    const title = board ? name + ' · ' + ws : ws
+    if (document.title !== title) document.title = title
+    if (reworded) fitTop()
   }
 
   function paint() {
@@ -372,10 +460,7 @@ export function mountBoard(planfile, root) {
     filebar.paint()
     emptyEl.hidden = !!board
     ctx.lists.el.hidden = !board
-    if (!board && !emptyBuilt) {
-      emptyBuilt = true
-      buildEmpty()
-    }
+    if (!board) paintEmpty()
     ctx.drag.check() // a drag does not outlive its board
     if (!ctx.drag.active()) ctx.lists.paint(board)
     for (const fn of painters) fn(board)

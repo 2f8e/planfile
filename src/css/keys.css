@@ -1,1 +1,23 @@
-/* keys: styles of src/app/board/keys.js (docs/BOARD.md) */
+/* keys: styles of src/app/board/keys.js (docs/BOARD.md): the focus ring of a card, key caps, the shortcuts sheet. */
+
+/* ---- the focused card: a ring in the focus colour, drawn on the card's edge and inside it, where the list never
+   clips it (a list keeps 2 px around its cards), with a tint so that it also reads at a glance in a long list ---- */
+.pf-app .pf-card:focus-visible { outline: 2px solid var(--pf-focus); outline-offset: 0; box-shadow: var(--pf-shadow-card), inset 0 0 0 1px var(--pf-focus); background: var(--pf-card-focus); }
+.pf-app { --pf-card-focus: #f3f8ff; }
+.pf-app[data-theme="dark"] { --pf-card-focus: #263242; }
+
+/* ---- key caps ---- */
+.pf-kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 5px; background: var(--pf-field); color: var(--pf-text); box-shadow: inset 0 0 0 1px var(--pf-line-strong), inset 0 -2px 0 var(--pf-line-strong); font: 600 12px/1 var(--pf-font); font-style: normal; white-space: nowrap; }
+.pf-menu-item > .pf-kbd { min-width: 20px; height: 20px; color: var(--pf-muted); }
+
+/* ---- the shortcuts sheet ---- */
+.pf-keys { padding: 12px 20px 16px; }
+.pf-keys-head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
+.pf-keys-head h2 { flex: 1; min-width: 0; margin: 0; font: 700 16px/24px var(--pf-font); letter-spacing: -0.01em; }
+.pf-keys-group h3 { margin: 10px 0 2px; color: var(--pf-muted); font: 600 12px/16px var(--pf-font); }
+.pf-keys-group dl { margin: 0; }
+.pf-keys-row { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 2px 0; border-top: 1px solid var(--pf-line); }
+.pf-keys-row dt { flex: 1; min-width: 0; }
+.pf-keys-row dd { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; max-width: 180px; margin: 0; }
+.pf-keys-combo { display: inline-flex; gap: 2px; }
+.pf-keys-note { margin: 12px 0 0; color: var(--pf-muted); font-size: 13px; line-height: 18px; }

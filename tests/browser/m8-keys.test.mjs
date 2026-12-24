@@ -1,0 +1,1218 @@
+// M8, the board interface: working the board from the keyboard (docs/BOARD.md rule 11, src/app/board/keys.js).
+// The built file is opened on the board screen and driven with real key presses (page.keyboard) and, where the
+// pointer matters, real pointer input. The store and the file are read to check what a key did, never to do it.
+//
+// Three things cannot be done with real input, and each place says so:
+// - The modules that own the hooks this module calls (the card dialog, the menus, the archive, …) are built by
+//   other owners. The page takes hold of the board's hook table at the moment keys.js sets its own hook (a setter
+//   on Object.prototype that removes itself), takes away every hook this module calls, and puts stand-ins that
+//   only record their arguments in their place. The same test therefore runs against a build that has the real ones.
+// - A filter is interface state with no control in this module: it is put in force through what the board
+//   remembers in localStorage (`planfile:ui:<docId>`), before the page boots.
+// - A keyboard layout cannot be switched: keys of other layouts are sent through the browser's input pipeline
+//   (Input.dispatchKeyEvent) with the `key` that layout types; AltGr and text composition are synthetic events.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { suite } from '../lib/assert.mjs'
+import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { createClock } from '../../src/core/clock.js'
+import { emptyData, serializeData } from '../../src/core/format.js'
+import { createStore } from '../../src/core/store.js'
+import { SCHEMA } from '../../src/core/version.js'
+
+const t = suite('m8-keys')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const html = distText()
+const q = (name) => '[data-test="' + name + '"]'
+const startedAt = Date.now()
+
+const HOSTILE = '<img src=x onerror=alert(1)> "quoted" \'single\' <script>alert(2)</scr' + 'ipt>'
+const LONG_WORD = 'Pneumonoultramicroscopicsilicovolcanoconiosis'.repeat(4)
+const CARD_HOOKS = ['openCard', 'cardMenu', 'labelPicker', 'duePicker', 'archiveCards']
+const ALL_HOOKS = [...CARD_HOOKS, 'focusFilter', 'openBoards', 'openArchive', 'focusCard']
+
+// Runs in the page before its scripts: what the tests read from the board, by data-test and data-id alone.
+function installReaders() {
+  const q = (name) => '[data-test="' + name + '"]'
+  const all = (name, scope) => Array.from((scope || document).querySelectorAll(q(name)))
+  const one = (name, scope) => (scope || document).querySelector(q(name))
+  const byId = (name, id) => all(name).find((el) => el.getAttribute('data-id') === id) || null
+  const tilesIn = (col) => all('card-tile', one('list-cards', col))
+  const open = (col) => !!one('list-cards', col) && one('list-cards', col).getClientRects().length > 0
+  const spot = (el) => (el ? [el.getAttribute('data-test'), el.closest('[data-id]') ? el.closest('[data-id]').getAttribute('data-id') : null] : null)
+  const tell = (arg) => (Array.isArray(arg) ? arg.map(tell) : arg && arg.nodeType === 1 ? { test: arg.getAttribute('data-test'), id: arg.getAttribute('data-id'), shown: arg.getClientRects().length > 0 } : arg)
+  window.__log = []
+  window.__calls = []
+  window.__hooks = null
+  // The board's hook table (ctx.hooks) is a plain object that the page cannot reach. keys.js sets
+  // `ctx.hooks.openShortcuts = …`: this setter is found on the prototype, keeps the table, and removes itself.
+  Object.defineProperty(Object.prototype, 'openShortcuts', {
+    configurable: true,
+    set(fn) {
+      delete Object.prototype.openShortcuts
+      window.__hooks = this
+      this.openShortcuts = fn
+    },
+  })
+  let surface
+  Object.defineProperty(window, 'planfile', {
+    configurable: true,
+    get: () => surface,
+    set(value) {
+      surface = value
+      if (value && value.on) value.on('change', (e) => window.__log.push(e.origin + ':' + e.label))
+    },
+  })
+  window.__k = {
+    /** The canvas as it is drawn: [[list id, [card ids]]], in page order. */
+    lists: () => all('list-column', one('canvas')).map((el) => [el.getAttribute('data-id'), all('card-tile', el).map((c) => c.getAttribute('data-id'))]),
+    count: (name) => all(name).length,
+    text: (name) => (one(name) ? one(name).textContent : null),
+    /**
+     * Where the focus is: [data-test, data-id of the record it belongs to], or null when no control has it: it is
+     * on the page itself, or on the bare canvas (where the canvas can be focused, a press on it does that).
+     */
+    focus() {
+      const el = document.activeElement
+      return el && el !== document.body && el !== one('canvas') ? spot(el) : null
+    },
+    /** Whether the focused element shows its focus ring. */
+    ringed: () => !!document.activeElement && document.activeElement.matches(':focus-visible'),
+    toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), one('toast-text', el).textContent]),
+    chip: () => one('file-chip').getAttribute('data-state'),
+    card(id) {
+      const el = byId('card-tile', id)
+      return el ? { title: one('card-title', el).textContent, done: el.getAttribute('data-done') } : null
+    },
+    // ---- the hook table ----
+    hooks: () => (window.__hooks ? Object.keys(window.__hooks).sort() : null),
+    strip(names) {
+      for (const name of names) delete window.__hooks[name]
+    },
+    /** Stand-ins that record their arguments. `archive: true` makes archiveCards also archive, as the real one will. */
+    stand(names, opts) {
+      for (const name of names) {
+        window.__hooks[name] = (...args) => {
+          window.__calls.push([name, ...args.map(tell)])
+          if (name === 'archiveCards' && opts && opts.archive) window.planfile.store.tx('Archive card', (tx) => args[0].forEach((id) => tx.update(id, { archived: true, archivedAt: new Date().toISOString() })))
+        }
+      }
+    },
+    calls() {
+      const out = window.__calls
+      window.__calls = []
+      return out
+    },
+    // ---- geometry ----
+    /** The height the focus is at: the middle of the focused card (or control), a position on screen. */
+    height() {
+      const from = document.activeElement.closest(q('card-tile')) || document.activeElement
+      const r = from.getBoundingClientRect()
+      return r.top + r.height / 2
+    },
+    /**
+     * Where an arrow to the side has to land in list `listId`, coming from `height` (left out: from the element
+     * that has the focus): the card drawn at that height, else the last card, else "Add a card". Worked out here
+     * from the rectangles on screen, independently of the app.
+     */
+    beside(listId, height) {
+      const y = height === undefined ? window.__k.height() : height
+      const col = byId('list-column', listId)
+      const tiles = tilesIn(col)
+      const hit = tiles.find((el) => el.getBoundingClientRect().bottom > y)
+      return spot(hit || tiles[tiles.length - 1] || one('composer-open', col))
+    },
+    /** How the focused element sits on screen: inside its list's card box, its list inside the canvas and the window. */
+    seen() {
+      const el = document.activeElement
+      const col = el.closest(q('list-column'))
+      if (!col) return null
+      const box = one('list-cards', col).getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      const c = one('canvas').getBoundingClientRect()
+      const l = col.getBoundingClientRect()
+      const inBox = !one('list-cards', col).contains(el) || (r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5)
+      return { inBox, inCanvas: l.left >= c.left - 0.5 && l.right <= c.right + 0.5, inWindow: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight }
+    },
+    scroll: (listId) => ({ left: Math.round(one('canvas').scrollLeft), top: listId ? Math.round(one('list-cards', byId('list-column', listId)).scrollTop) : 0 }),
+    /** The ring of the focused card and what it is drawn on, as the browser computed them. */
+    ring() {
+      const el = document.activeElement
+      const cs = getComputedStyle(el)
+      const box = el.closest(q('list-cards')).getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      const width = parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset)
+      return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), color: cs.outlineColor, card: cs.backgroundColor, list: getComputedStyle(el.closest(q('list-column'))).backgroundColor, clipped: r.top - width < box.top - 0.5 || r.bottom + width > box.bottom + 0.5 || r.left - width < box.left - 0.5 || r.right + width > box.right + 0.5 }
+    },
+    // ---- the sheet ----
+    groups: () => all('shortcut-group').map((g) => [g.getAttribute('data-group'), g.querySelector('h3').textContent, all('shortcut-row', g).map((r) => r.getAttribute('data-key'))]),
+    rows: () => all('shortcut-row').map((r) => r.getAttribute('data-key')),
+    caps(key) {
+      const row = all('shortcut-row').find((r) => r.getAttribute('data-key') === key)
+      return row ? [row.querySelector('dt').textContent, Array.from(row.querySelectorAll('kbd')).map((k) => k.textContent)] : null
+    },
+    /** Stop the canvas from being repainted (the app asks for its frames through window.requestAnimationFrame) … */
+    holdFrames() {
+      const held = []
+      window.__frames = { held, real: window.requestAnimationFrame }
+      window.requestAnimationFrame = (fn) => held.push(fn)
+    },
+    /** … and let it catch up. */
+    releaseFrames() {
+      const { held, real } = window.__frames
+      window.requestAnimationFrame = real
+      for (const fn of held) real.call(window, fn)
+      return held.length
+    },
+  }
+}
+
+const K = (page, method, ...args) => page.evaluate(([m, a]) => window.__k[m](...a), [method, args])
+const inPage = (page, fn, arg) => page.evaluate(fn, arg)
+const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
+const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
+/** Wait until __k[method](...args) gives `want`, then assert it, so that a failure says what was there instead. */
+async function see(page, method, args, want, name) {
+  await until(page, ([m, a, w]) => JSON.stringify(window.__k[m](...a)) === w, [method, args, JSON.stringify(want)])
+  return t.eq(await K(page, method, ...args), want, name)
+}
+const tile = (id) => ['card-tile', id]
+const foot = (listId) => ['composer-open', listId]
+const focusIs = (page, want, name) => see(page, 'focus', [], want, name)
+
+/** The open board as the store has it: [[list id, [card ids]]], archived records (and done cards, with `hideDone`) left out. */
+const model = (page, hideDone = false) =>
+  inPage(page, (hide) => {
+    const s = window.planfile.store
+    const live = (r) => s.value(r, 'archived') !== true
+    const board = s.list('board').filter(live)[0]
+    return !board ? [] : s.children(board.id, 'list').filter(live).map((l) => [l.id, s.children(l.id, 'card').filter((c) => live(c) && !(hide && s.value(c, 'done') === true)).map((c) => c.id)])
+  }, hideDone)
+
+/** Wait for the canvas to show what the store holds, and assert that it does. → the model */
+async function drawn(page, name, hideDone = false) {
+  let m
+  let d
+  for (let i = 0; i < 80; i++) {
+    m = await model(page, hideDone)
+    d = await K(page, 'lists')
+    if (JSON.stringify(m) === JSON.stringify(d)) break
+    await page.waitForTimeout(50)
+  }
+  t.eq(d, m, name)
+  return m
+}
+
+/** The change events since the last call, as `origin:label`. */
+async function log(page) {
+  const all = await inPage(page, () => window.__log.slice())
+  const fresh = all.slice(page.logged || 0)
+  page.logged = all.length
+  return fresh
+}
+const version = (page) => inPage(page, () => window.planfile.store.version)
+const rev = (page) => inPage(page, async () => (await window.__t.saved()) && window.planfile.store.header.rev)
+const rec = (page, id) => inPage(page, (x) => window.planfile.store.get(x), id)
+
+const pages = []
+const b = await launch()
+
+async function open(ctx, url, { init = '' } = {}) {
+  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' + init })
+  page.setDefaultTimeout(8000)
+  page.warnings = []
+  page.on('console', (m) => {
+    if (m.type() === 'warning' && m.text().startsWith('Planfile:')) page.warnings.push(m.text())
+  })
+  page.dialogs = []
+  page.on('dialog', (dialog) => {
+    if (dialog.type() !== 'beforeunload') page.dialogs.push(dialog.type() + ': ' + dialog.message())
+    dialog.accept().catch(() => {})
+  })
+  pages.push([url, page])
+  // The hooks of the other modules, where this build has them, are taken away: every scenario says which stand-ins it puts.
+  page.hadHooks = await K(page, 'hooks')
+  await K(page, 'strip', ALL_HOOKS)
+  return page
+}
+
+const seedAndLink = (page, name) =>
+  inPage(page, async (n) => {
+    await window.__t.seed(n, await (await fetch(location.href)).text())
+    await window.__t.link(n)
+    await window.__t.saved()
+  }, name)
+
+function drive(page) {
+  const T = (name) => page.locator(q(name))
+  const list = (id) => page.locator(q('list-column') + '[data-id="' + id + '"]')
+  const card = (id) => page.locator(q('card-tile') + '[data-id="' + id + '"]')
+  const press = async (...keys) => {
+    for (const key of keys) await page.keyboard.press(key)
+  }
+  /** Take the focus off everything, as a person does: a press on the bare board. */
+  const letGo = async () => {
+    const box = await T('canvas').boundingBox()
+    await page.mouse.click(box.x + 4, box.y + box.height - 6)
+  }
+  return { T, list, card, press, letGo }
+}
+
+async function scenario(name, fn) {
+  try {
+    await fn()
+  } catch (err) {
+    t.ok(false, name + ': ran to the end', String((err && err.stack) || err))
+  }
+}
+
+// ---- the fixture: three lists of different lengths, an empty one, a list that completes its cards, an archived
+// list in between, cards of different heights, hostile text, a second board ----
+function fixture({ long = false } = {}) {
+  let ms = Date.UTC(2026, 10, 1)
+  let seed = 7
+  const now = () => (ms += 1000)
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm8ky' }), now, rand })
+  const ids = store.tx('fixture', (tx) => {
+    const at = new Date(ms).toISOString()
+    const bug = tx.create('label', { name: 'bug', color: 'red' })
+    const odd = tx.create('label', { name: '<b>bold</b> & "quoted"', color: 'green' })
+    const board = tx.create('board', { name: 'Keys <img src=x onerror=alert(1)>' })
+    const A = tx.create('list', { board, name: 'Short' })
+    const old = tx.create('list', { board, name: 'Archived list', archived: true })
+    const B = tx.create('list', { board, name: 'Long' })
+    const E = tx.create('list', { board, name: 'Empty' })
+    const C = tx.create('list', { board, name: 'Mid ' + HOSTILE })
+    const D = tx.create('list', { board, name: 'Done', doneRule: true })
+    const card = (list, title, more) => tx.create('card', { list, title, ...more })
+    const a = [card(A, 'Alpha one'), card(A, HOSTILE), card(A, 'Alpha three')]
+    if (long) for (let i = 4; i <= 45; i++) a.push(card(A, 'Alpha ' + i))
+    const inOld = card(old, 'In an archived list')
+    const b1 = card(B, 'Beta one', { labels: [bug, odd] })
+    const b2 = card(B, 'Beta two', { done: true, doneAt: at })
+    const hidden = card(B, 'An archived card', { archived: true, archivedAt: at })
+    const b3 = card(B, 'Beta three has a much longer title that wraps over several lines of the card, which makes it a good deal taller than its neighbours', { due: '2020-02-02', desc: 'With a description.' })
+    const b4 = card(B, 'Beta four', { done: true, doneAt: at })
+    const b5 = card(B, 'Beta five', { labels: [bug] })
+    const b6 = card(B, 'Beta six')
+    const extra = []
+    if (long) for (let i = 7; i <= 60; i++) extra.push(card(B, i % 9 === 0 ? 'Beta ' + i + ' with a title long enough to wrap over two lines of its card' : 'Beta ' + i))
+    const c = [card(C, 'Gamma one'), card(C, LONG_WORD), card(C, 'Gamma three', { labels: [odd] }), card(C, 'Gamma four')]
+    const d = [card(D, 'Delta one', { done: true, doneAt: at }), card(D, 'Delta two', { done: true, doneAt: at })]
+    if (long) {
+      for (let i = 1; i <= 8; i++) {
+        const more = tx.create('list', { board, name: 'Extra ' + i })
+        card(more, 'Extra ' + i + ' a')
+        card(more, 'Extra ' + i + ' b')
+      }
+    }
+    const other = tx.create('board', { name: 'Other board' })
+    card(tx.create('list', { board: other, name: 'Elsewhere' }), 'On the other board')
+    return { board, other, A, old, B, E, C, D, a, b: [b1, b2, b3, b4, b5, b6, ...extra], c, d, inOld, hidden }
+  })
+  return { ids, docId: store.docId, text: fileWith(html, serializeData(store.data())) }
+}
+
+const fx = fixture()
+const { A, B, E, C, D } = fx.ids
+const [a1, a2, a3] = fx.ids.a
+const [b1, b2, b3, b4, b5, b6] = fx.ids.b
+const [c1, c2, c3, c4] = fx.ids.c
+const [d1, d2] = fx.ids.d
+const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
+if (!fx.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
+const newerText = fx.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
+
+/**
+ * WCAG contrast of a computed colour (`rgb(…)` or `rgba(…)`) against the opaque colour it is drawn on: a
+ * translucent colour is laid over that one first, as the eye sees it.
+ */
+function contrast(over, under) {
+  const parts = (css) => css.match(/[\d.]+/g).map(Number)
+  const base = parts(under)
+  if (!/^rgb\(/.test(under) || base.length !== 3) throw new Error('not an opaque colour: ' + under)
+  const [r, g, bl, alpha = 1] = parts(over)
+  const lum = (rgb) => {
+    const [x, y, z] = rgb.map((v) => {
+      const c = v / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z
+  }
+  const seen = [r, g, bl].map((v, i) => v * alpha + base[i] * (1 - alpha))
+  const [hi, lo] = [lum(seen), lum(base)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+const ROWS_BARE = [
+  ['around', 'Moving around', ['up-down', 'left-right', 'home-end', 'escape']],
+  ['move', 'Moving cards', ['move-up-down', 'move-left-right']],
+  ['card', 'Card actions', ['done']],
+  ['board', 'Board', ['new-card', 'undo', 'redo', 'save', 'shortcuts']],
+]
+const ROWS_FULL = [
+  ROWS_BARE[0],
+  ROWS_BARE[1],
+  ['card', 'Card actions', ['open', 'done', 'menu', 'labels', 'due', 'archive']],
+  ['board', 'Board', ['new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts']],
+]
+
+try {
+  // =================================================================================================================
+  // The main page: connected to its stand-in file, 1280 x 800, light.
+  // =================================================================================================================
+  const FILE = 'm8-keys.html'
+  b.server.put('/' + FILE, fx.text)
+  const page = await open(await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' }), '/' + FILE)
+  const { T, list, card, press, letGo } = drive(page)
+  await seedAndLink(page, FILE)
+  const start = await drawn(page, 'the fixture is on the canvas: five lists (the archived one is not drawn)')
+  t.eq(start, [[A, [a1, a2, a3]], [B, [b1, b2, b3, b4, b5, b6]], [E, []], [C, [c1, c2, c3, c4]], [D, [d1, d2]]], 'three lists of different lengths, an empty one, and one that completes its cards')
+  const hooksNow = await K(page, 'hooks')
+  t.eq([hooksNow.includes('openShortcuts'), hooksNow.filter((name) => ALL_HOOKS.includes(name))], [true, []], 'the page holds the board\'s hook table: keys.js set openShortcuts on it, and the hooks this module calls are taken off for now')
+  console.log('# m8-keys: the hooks of this build: ' + page.hadHooks.join(', '))
+  await log(page)
+
+  /** Put the board back as the fixture has it, with Ctrl+Z, and check it. */
+  const rewind = async (name) => {
+    for (let i = 0; i < 40 && JSON.stringify(await model(page)) !== JSON.stringify(start); i++) {
+      await press('Control+z')
+      await frames(page)
+    }
+    await drawn(page, name)
+    t.eq(await model(page), start, name + ' (as the fixture has it)')
+    await log(page)
+  }
+
+  await scenario('the shortcuts sheet', async () => {
+    // from the "⋯" menu, with the pointer
+    await T('app-menu').click()
+    t.eq([await K(page, 'count', 'menu-shortcuts'), await T('menu-shortcuts').locator('.pf-menu-label').textContent(), await T('menu-shortcuts').locator('kbd').textContent(), await T('menu-shortcuts').getAttribute('role')], [1, 'Keyboard shortcuts', '?', 'menuitem'], 'the "⋯" menu has a "Keyboard shortcuts" row that shows its key')
+    await T('menu-shortcuts').click()
+    await see(page, 'count', ['shortcuts'], 1, 'a click on the row opens the shortcuts sheet')
+    t.eq(await K(page, 'count', 'app-menu-list'), 0, 'and the menu is closed')
+    const sheet = T('shortcuts')
+    t.eq([await sheet.getAttribute('role'), await sheet.getAttribute('aria-modal'), await sheet.getAttribute('aria-label'), await sheet.getAttribute('data-size'), await sheet.locator('h2').textContent()], ['dialog', 'true', 'Keyboard shortcuts', 'small', 'Keyboard shortcuts'], 'it is a small modal dialog named "Keyboard shortcuts"')
+    t.eq([await K(page, 'focus'), await T('shortcuts-close').getAttribute('aria-label')], [['shortcuts-close', null], 'Close'], 'rule 11: the focus is in it, on its close button, which is labelled')
+    t.eq(await K(page, 'groups'), ROWS_BARE, 'the keys are grouped (moving around, moving cards, card actions, board); with no other module\'s hook in place, no key that needs one is listed')
+    t.eq([await K(page, 'caps', 'up-down'), await K(page, 'caps', 'move-left-right'), await K(page, 'caps', 'redo'), await K(page, 'caps', 'done'), await K(page, 'caps', 'new-card')], [['The card above or below', ['↑', '↓']], ['Move the card to the list on the left or right', ['Shift', '←', 'Shift', '→', ',', '.']], ['Redo', ['Ctrl', 'Shift', 'Z', 'Ctrl', 'Y']], ['Mark it done, or not done', ['Space']], ['Add a card to this list, or to the first one', ['N']]], 'each row is a short description with its keys as key caps')
+    const box = await sheet.boundingBox()
+    t.ok(box.width === 400 && box.x === 440, 'the sheet is 400 px wide, in the middle', JSON.stringify(box))
+    await press('n', 'ArrowDown', 'Shift+Slash')
+    t.eq([await K(page, 'count', 'composer'), await K(page, 'focus'), await K(page, 'count', 'shortcuts')], [0, ['shortcuts-close', null], 1], 'while the sheet is open the keys rest: n opens no composer, an arrow moves no focus, ? opens no second sheet')
+    await press('Tab')
+    t.eq(await K(page, 'focus'), ['shortcuts-close', null], 'rule 11: Tab stays inside the sheet')
+    await press('Escape')
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [0, ['app-menu', null]], 'rule 11: Escape closes it and the focus is back on the "⋯" button that opened it')
+
+    // by keyboard alone
+    await T('app-menu').focus()
+    await press('Enter')
+    for (let i = 0; i < 30 && (await K(page, 'focus'))[0] !== 'menu-shortcuts'; i++) await press('ArrowDown')
+    t.eq(await K(page, 'focus'), ['menu-shortcuts', null], 'by keyboard alone: Enter on "⋯" and the arrows reach the row')
+    await press('Enter')
+    await see(page, 'count', ['shortcuts'], 1, 'Enter on the row opens the sheet')
+    await press('Enter')
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [0, ['app-menu', null]], 'Enter on its close button closes it; the focus is back on "⋯"')
+
+    // the "?" key, from a card
+    await press('ArrowDown')
+    await focusIs(page, tile(a1), 'an arrow puts the focus on a card')
+    await press('Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, '? (Shift and / here) opens the sheet')
+    await page.mouse.click(40, 780)
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [0, tile(a1)], 'a press on the backdrop closes it; the focus is back on the card it was opened from')
+    await press('?')
+    await see(page, 'count', ['shortcuts'], 1, '? typed without Shift, as some layouts have it, opens it too')
+    await T('shortcuts-close').click()
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [0, tile(a1)], 'the close button closes it')
+    await inPage(page, () => window.__hooks.openShortcuts())
+    await see(page, 'count', ['shortcuts'], 1, 'the hook openShortcuts() opens it (called here as another module would)')
+    await inPage(page, () => window.__hooks.openShortcuts())
+    t.eq(await K(page, 'count', 'shortcuts'), 1, 'called again while it is open, there is still one sheet')
+    await press('Escape')
+    t.eq([await log(page), await K(page, 'toasts')], [[], []], 'none of this changed the workspace or raised a toast')
+  })
+
+  await scenario('arrows move the focus', async () => {
+    await letGo()
+    t.eq(await K(page, 'focus'), null, 'nothing has the focus to begin with')
+    await press('ArrowDown')
+    await focusIs(page, tile(a1), 'with nothing focused, the first arrow lands on the first card of the first list')
+    t.eq(await K(page, 'ringed'), true, 'and the card shows its focus ring (:focus-visible)')
+    for (const first of ['ArrowUp', 'ArrowLeft', 'ArrowRight']) {
+      await letGo()
+      await press(first)
+      t.eq(await K(page, 'focus'), tile(a1), 'so does ' + first + ' as the first arrow')
+    }
+    await letGo()
+    await press('Home', 'End')
+    t.eq(await K(page, 'focus'), null, 'Home and End with nothing focused are left to the browser')
+
+    await press('ArrowDown', 'ArrowDown')
+    t.eq(await K(page, 'focus'), tile(a2), 'Down goes to the next card of the list')
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(a3), 'and on to the last')
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(a3), 'Down on the last card stays there')
+    await press('ArrowUp')
+    t.eq(await K(page, 'focus'), tile(a2), 'Up goes to the previous card')
+    await press('Home')
+    t.eq(await K(page, 'focus'), tile(a1), 'Home goes to the first card of the list')
+    await press('ArrowUp', 'ArrowLeft')
+    t.eq(await K(page, 'focus'), tile(a1), 'Up on the first card and Left in the first list stay')
+    await press('End')
+    t.eq(await K(page, 'focus'), tile(a3), 'End goes to the last card of the list')
+
+    // sideways, at the same height
+    await press('Home')
+    let want = await K(page, 'beside', B)
+    await press('ArrowRight')
+    t.eq([await K(page, 'focus'), want], [tile(b1), tile(b1)], 'Right from the first card lands on the first card of the next list: the archived list in between is not on the canvas')
+    await press('ArrowDown', 'ArrowDown')
+    t.eq(await K(page, 'focus'), tile(b3), 'two cards down the long list')
+    want = await K(page, 'beside', A)
+    await press('ArrowLeft')
+    t.eq(await K(page, 'focus'), want, 'Left lands on the card of the neighbouring list that is drawn at the same height (the tall third card of one list faces a later card of the other)')
+    await press('ArrowRight', 'End')
+    t.eq(await K(page, 'focus'), tile(b6), 'End: the last card of the long list')
+    want = await K(page, 'beside', A)
+    await press('ArrowLeft')
+    t.eq([await K(page, 'focus'), want], [tile(a3), tile(a3)], 'Left from below the end of a shorter list lands on its last card')
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), tile(b6), 'and Right again goes back to the card it came from')
+    await press('ArrowLeft', 'ArrowDown')
+    want = await K(page, 'beside', B)
+    await press('ArrowRight')
+    t.eq([await K(page, 'focus'), want[1] !== b6], [want, true], 'Right from that card itself (after another key) lands on the card at its own height')
+
+    // the empty list
+    await press('End', 'ArrowRight')
+    t.eq(await K(page, 'focus'), foot(E), 'Right into an empty list lands on its "Add a card" button')
+    await press('ArrowUp', 'ArrowDown', 'Home', 'End')
+    t.eq(await K(page, 'focus'), foot(E), 'Up, Down, Home and End have nowhere to go in an empty list')
+    want = await K(page, 'beside', C)
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), want, 'Right from "Add a card" goes on into the next list, at the height of the button')
+    t.eq(want[0], 'card-tile', 'which is a card there')
+    await press('ArrowLeft')
+    t.eq(await K(page, 'focus'), foot(E), 'Left comes back to the empty list')
+    want = await K(page, 'beside', B)
+    await press('ArrowLeft')
+    t.eq(await K(page, 'focus'), want, 'and Left again into the long list')
+    await press('ArrowRight', 'ArrowRight', 'ArrowRight')
+    t.eq((await K(page, 'focus'))[1], d1, 'three times Right: the last list')
+    await press('ArrowRight')
+    t.eq((await K(page, 'focus'))[1], d1, 'Right in the last list stays')
+
+    // a run of Left and Right keeps the height it set out from
+    await card(b6).focus()
+    const y = await K(page, 'height')
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), foot(E), 'from far down a long list, Right into the empty list: "Add a card", which sits near the top')
+    const kept = await K(page, 'beside', C, y)
+    const pulled = await K(page, 'beside', C)
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), kept, 'Right again lands at the height the run set out from, not at the height of the button it passed')
+    t.ok(JSON.stringify(kept) !== JSON.stringify(pulled), 'which is another card in this fixture', JSON.stringify([kept, pulled]))
+    await press('ArrowLeft', 'ArrowLeft')
+    t.eq(await K(page, 'focus'), tile(b6), 'and Left twice ends on the card the run started from')
+    await press('ArrowRight', 'ArrowUp')
+    const up = await K(page, 'beside', C)
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), up, 'any other key ends the run: the next Right starts from where the focus is')
+
+    // off a card, inside a list
+    await list(A).locator(q('composer-open')).focus()
+    await press('ArrowUp')
+    t.eq(await K(page, 'focus'), tile(a3), 'Up from the "Add a card" button of a list goes to its last card')
+    await list(B).locator(q('list-name')).focus()
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(b1), 'Down from the name of a list goes to its first card')
+    await card(b2).locator(q('card-done')).focus()
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(b3), 'from a button inside a card, an arrow moves on from that card')
+    // on some other control of the page
+    await T('app-menu').focus()
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(a1), 'from a control outside the lists, an arrow goes to the first card')
+
+    // a collapsed list: the canvas owner draws it without its cards (stood in for here by hiding its card box)
+    await inPage(page, (id) => {
+      document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').hidden = true
+    }, E)
+    await card(b1).focus()
+    want = await K(page, 'beside', C)
+    await press('ArrowRight')
+    t.eq([await K(page, 'focus'), want], [tile(c1), tile(c1)], 'a list drawn without its cards (collapsed) is passed over')
+    await press('ArrowLeft')
+    t.eq(await K(page, 'focus'), tile(b1), 'in both directions')
+    await inPage(page, (id) => {
+      document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').hidden = false
+      document.querySelector('[data-test="list-column"][data-id="' + id + '"]').setAttribute('data-collapsed', '')
+    }, E)
+    await press('ArrowRight')
+    t.eq(await K(page, 'focus'), tile(c1), 'so is a list that the canvas marks data-collapsed')
+    await press('ArrowLeft')
+    await inPage(page, (id) => document.querySelector('[data-test="list-column"][data-id="' + id + '"]').removeAttribute('data-collapsed'), E)
+
+    await press('Escape')
+    t.eq(await K(page, 'focus'), null, 'Escape lets go of the card: nothing has the focus')
+    await press('ArrowDown')
+    t.eq(await K(page, 'focus'), tile(a1), 'and the next arrow starts at the first card again')
+    t.eq([await log(page), await K(page, 'toasts'), await version(page)], [[], [], await version(page)], 'moving the focus changed nothing')
+  })
+
+  await scenario('when the keys rest', async () => {
+    await card(a2).focus()
+    const v = await version(page)
+    // Ctrl, Meta and Alt
+    await press('Control+ArrowDown', 'Alt+ArrowDown', 'Meta+ArrowDown', 'Control+Shift+ArrowDown', 'Alt+Shift+ArrowRight', 'Control+Period', 'Alt+n', 'Meta+n', 'Control+Space', 'Alt+Slash', 'Control+Shift+Slash')
+    t.eq([await K(page, 'focus'), await version(page), await K(page, 'count', 'composer'), await K(page, 'count', 'shortcuts')], [tile(a2), v, 0, 0], 'with Ctrl, Meta or Alt held, no key of this module does anything')
+    // a text field
+    await list(A).locator(q('composer-open')).click()
+    await page.keyboard.type('nce?/,. ld')
+    await press('ArrowUp', 'ArrowLeft', 'Home', 'Shift+ArrowUp', 'Shift+ArrowRight')
+    t.eq([await K(page, 'focus'), await list(A).locator(q('composer-input')).inputValue(), await K(page, 'count', 'shortcuts'), await version(page)], [['composer-input', A], 'nce?/,. ld', 0, v], 'in a text field the keys are typed and the arrows move the caret: nothing else happens')
+    await list(A).locator(q('composer-input')).fill('')
+    await press('Escape')
+    t.eq(await K(page, 'focus'), foot(A), 'Escape closes the composer (the canvas does that) and the focus is on "Add a card"')
+    // a popover
+    await T('app-menu').click()
+    const inMenu = (await K(page, 'focus'))[0]
+    await press('n', 'Shift+Slash', 'Comma', 'e', 'Home')
+    t.eq([(await K(page, 'focus'))[0], await K(page, 'count', 'composer'), await K(page, 'count', 'shortcuts'), await K(page, 'count', 'app-menu-list')], [inMenu, 0, 0, 1], 'while a menu is open the keys rest (its arrows are its own)')
+    await press('Escape')
+    // a drag with the pointer
+    await card(a2).focus()
+    const from = await card(a2).boundingBox()
+    const to = await card(b2).boundingBox()
+    await page.mouse.move(from.x + 60, from.y + 14)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 64, from.y + 20)
+    await page.mouse.move(to.x + 60, to.y + 4)
+    t.eq(await K(page, 'count', 'drag-ghost'), 1, 'a card is being dragged with the pointer')
+    await press('n', 'Shift+ArrowDown', 'Period', 'Shift+Slash', 'Space')
+    t.eq([await K(page, 'count', 'composer'), await K(page, 'count', 'shortcuts'), await version(page), await K(page, 'count', 'drag-ghost')], [0, 0, v, 1], 'during a drag the keys rest')
+    await press('Escape')
+    await page.mouse.up()
+    await frames(page)
+    t.eq([await drawn(page, 'Escape cancelled the drag (the canvas does that)'), await version(page), await K(page, 'focus')], [start, v, null], 'the card is back, nothing changed, and the keyboard did not take the focus after a drag')
+    // the diagnostics screen
+    await T('app-menu').click()
+    await T('menu-diagnostics').click()
+    await press('n', 'Shift+Slash', 'ArrowDown', 'ArrowRight')
+    t.eq([await K(page, 'focus'), await K(page, 'count', 'shortcuts')], [['diag-back', null], 0], 'on the diagnostics screen the keys rest')
+    await T('diag-back').click()
+    t.eq([await K(page, 'count', 'composer'), await version(page), await log(page)], [0, v, []], 'back on the board, nothing was opened or changed meanwhile')
+    // text being composed, and AltGr: no real input can make these, so the events are synthetic
+    await card(a2).focus()
+    const synthetic = (init) => inPage(page, (i) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...i })), init)
+    t.eq([await synthetic({ key: 'n', isComposing: true }), await synthetic({ key: 'ArrowDown', isComposing: true }), await K(page, 'focus'), await K(page, 'count', 'composer')], [true, true, tile(a2), 0], '(synthetic events) a key that belongs to text being composed is left alone')
+    t.eq([await synthetic({ key: '?', ctrlKey: true, altKey: true }), await K(page, 'count', 'shortcuts')], [true, 0], '(synthetic) Ctrl+Alt with a key is not a shortcut')
+    t.eq([await synthetic({ key: '?', ctrlKey: true, altKey: true, modifierAltGraph: true }), await K(page, 'count', 'shortcuts')], [false, 1], '(synthetic) but AltGr, which Windows reports as Ctrl+Alt, types its character: ? opens the sheet on a layout that needs AltGr for it')
+    await press('Escape')
+    await focusIs(page, tile(a2), 'and the focus is back on the card')
+  })
+
+  await scenario('Shift and an arrow move the card', async () => {
+    await card(a1).focus()
+    await inPage(page, () => {
+      document.activeElement.__same = true
+    })
+    const r0 = await rev(page)
+    await press('Shift+ArrowDown')
+    let now = await drawn(page, 'Shift+Down moves the focused card one place down, in the store and on the canvas')
+    t.eq([now[0][1], await log(page)], [[a2, a1, a3], ['local:Move card']], 'rule 3: one transaction, labelled "Move card" as a drop labels it')
+    t.eq([await K(page, 'focus'), await inPage(page, () => document.activeElement.__same === true), await K(page, 'ringed')], [tile(a1), true, true], 'the focus stays on the card: the same element, still ringed')
+    t.eq((await rev(page)) - r0, 1, 'the file was saved once for it')
+    await press('Shift+ArrowDown')
+    now = await drawn(page, 'and again, to the end of the list')
+    t.eq([now[0][1], await log(page)], [[a2, a3, a1], ['local:Move card']], 'one transaction per press')
+    const v = await version(page)
+    await press('Shift+ArrowDown')
+    await frames(page)
+    t.eq([await version(page), await log(page), await K(page, 'toasts'), await K(page, 'focus')], [v, [], [], tile(a1)], 'Shift+Down on the last card does nothing: no transaction, no toast')
+    await press('Shift+ArrowUp', 'Shift+ArrowUp')
+    now = await drawn(page, 'Shift+Up twice brings it back to the top')
+    t.eq([now, await log(page), await K(page, 'focus')], [start, ['local:Move card', 'local:Move card'], tile(a1)], 'as it was, in two transactions, the focus still on it')
+    await press('Shift+ArrowUp', 'Shift+ArrowLeft', 'Comma')
+    await frames(page)
+    t.eq([await log(page), await version(page)], [[], v + 2], 'Shift+Up on the first card, and Shift+Left or "," in the first list, do nothing')
+
+    // to the neighbouring list, at the same place
+    await card(a2).focus()
+    await press('Shift+ArrowRight')
+    now = await drawn(page, 'Shift+Right moves the card to the same place in the neighbouring list')
+    t.eq([now[0][1], now[1][1], await log(page), await K(page, 'focus')], [[a1, a3], [b1, a2, b2, b3, b4, b5, b6], ['local:Move card'], tile(a2)], 'the second card of one list becomes the second card of the next (the archived list is passed over), one transaction, the focus stays on it')
+    t.eq((await rec(page, a2)).list, B, 'the card is in that list in the store')
+    await press('Period')
+    now = await drawn(page, '"." moves it on, into the empty list')
+    t.eq([now[2][1], await log(page), await K(page, 'focus')], [[a2], ['local:Move card'], tile(a2)], 'where it is the only card')
+    await press('Comma')
+    now = await drawn(page, '"," moves it back to the left')
+    t.eq([now[1][1].indexOf(a2), now[2][1], await log(page), await K(page, 'focus')], [0, [], ['local:Move card'], tile(a2)], 'to the place it had in the list it left (the first)')
+    await press('Shift+ArrowLeft')
+    now = await drawn(page, 'Shift+Left takes it home')
+    t.eq([now[0][1], await log(page)], [[a2, a1, a3], ['local:Move card']], 'at the same place again')
+    await press('Control+z', 'Control+z', 'Control+z', 'Control+z')
+    t.eq([await drawn(page, 'Ctrl+Z four times undoes the four moves'), await log(page)], [start, ['undo:Move card', 'undo:Move card', 'undo:Move card', 'undo:Move card']], 'one undo step per press of a moving key (Ctrl+Z is the board\'s own key and still works)')
+
+    // capped at the end of a shorter list
+    await card(b6).focus()
+    await press('Shift+ArrowLeft')
+    now = await drawn(page, 'a card far down a long list, moved into a shorter one, …')
+    t.eq([now[0][1], await log(page)], [[a1, a2, a3, b6], ['local:Move card']], '… lands at its end')
+    await press('Control+z')
+    await drawn(page, 'undone')
+    await log(page)
+
+    // a list that completes its cards
+    await card(c2).focus()
+    await press('Shift+ArrowRight')
+    now = await drawn(page, 'a card moved into the list that completes its cards')
+    let moved = await rec(page, c2)
+    t.eq([now[4][1], moved.done, typeof moved.doneAt, await log(page), (await K(page, 'card', c2)).done], [[d1, c2, d2], true, 'string', ['local:Move card'], 'true'], 'is marked done in the same transaction (the list\'s rule, applied by the shared action)')
+    await press('Shift+ArrowRight', 'Period')
+    await frames(page)
+    t.eq(await log(page), [], 'Shift+Right and "." in the last list do nothing')
+    await press('Comma')
+    now = await drawn(page, 'and moved out again')
+    moved = await rec(page, c2)
+    t.eq([now[3][1], moved.done, await log(page)], [[c1, c2, c3, c4], undefined, ['local:Move card']], 'it is not done any more, in one transaction')
+
+    // a collapsed list is passed over (its card box is hidden here, as the canvas owner will draw it), an archived one too
+    await inPage(page, (id) => {
+      document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').hidden = true
+    }, E)
+    await card(b1).focus()
+    await press('Shift+ArrowRight')
+    now = await drawn(page, 'a card moved to the right past a collapsed list')
+    t.eq([now[3][1], now[2][1], await log(page)], [[b1, c1, c2, c3, c4], [], ['local:Move card']], 'lands in the next open list, not in the collapsed one')
+    await press('Shift+ArrowLeft')
+    now = await drawn(page, 'and back past it')
+    t.eq([now[1][1][0], await log(page)], [b1, ['local:Move card']], 'in one transaction each way')
+    await inPage(page, (id) => {
+      document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-cards"]').hidden = false
+    }, E)
+    t.eq((await model(page))[1][1], start[1][1], 'the long list is as it was')
+
+    // three presses before the canvas has been repainted once: the place is worked out on the store
+    await card(b1).focus()
+    await K(page, 'holdFrames')
+    await press('Shift+ArrowDown', 'Shift+ArrowDown', 'Shift+ArrowDown')
+    const mid = [(await model(page))[1][1], (await K(page, 'lists'))[1][1], await log(page)]
+    t.eq(mid, [[b2, b3, b4, b1, b5, b6], [b1, b2, b3, b4, b5, b6], ['local:Move card', 'local:Move card', 'local:Move card']], 'three quick presses move the card three places (three transactions) though the canvas still shows the old order')
+    t.ok((await K(page, 'releaseFrames')) > 0, 'the canvas was held back for this')
+    await drawn(page, 'and the canvas catches up')
+    t.eq(await K(page, 'focus'), tile(b1), 'with the focus on the card')
+    // a key held down
+    await page.keyboard.down('Shift')
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.down('ArrowUp')
+    await page.keyboard.up('ArrowUp')
+    await page.keyboard.up('Shift')
+    t.eq([await drawn(page, 'Shift+Up held down (it repeats) keeps moving the card'), await log(page)], [start, ['local:Move card', 'local:Move card', 'local:Move card']], 'one transaction per repeat')
+    await rewind('everything is where it was')
+    t.eq(await K(page, 'toasts').then((x) => x.filter((y) => y[0] === 'error')), [], 'no error toast in all of this')
+  })
+
+  await scenario('Space, and n', async () => {
+    await card(a1).focus()
+    const r0 = await rev(page)
+    await press('Space')
+    await until(page, (id) => window.__k.card(id).done === 'true', a1)
+    let got = await rec(page, a1)
+    t.eq([got.done, typeof got.doneAt, await log(page), await K(page, 'focus')], [true, 'string', ['local:Mark card done'], tile(a1)], 'Space marks the focused card done: one transaction, labelled as the tick labels it, the focus stays')
+    t.eq((await rev(page)) - r0, 1, 'the file was saved once for it')
+    await page.keyboard.down('Space')
+    await page.keyboard.down('Space')
+    await page.keyboard.down('Space')
+    await page.keyboard.up('Space')
+    await until(page, (id) => window.__k.card(id).done === 'false', a1)
+    got = await rec(page, a1)
+    t.eq([got.done, await log(page)], [undefined, ['local:Mark card not done']], 'Space again takes the mark off; held down, it toggles once and does not flicker')
+    await card(a1).locator(q('card-done')).focus()
+    await press('Space')
+    await until(page, (id) => window.__k.card(id).done === 'true', a1)
+    await frames(page)
+    t.eq(await log(page), ['local:Mark card done'], 'Space on the tick inside the card is the tick\'s own: the card is toggled once, not twice')
+    await press('Control+z')
+    await until(page, (id) => window.__k.card(id).done === 'false', a1)
+    await log(page)
+
+    // n
+    await card(b3).focus()
+    await press('n')
+    t.eq([await K(page, 'focus'), await K(page, 'count', 'composer')], [['composer-input', B], 1], 'n opens the composer of the focused card\'s list and puts the focus in it')
+    await page.keyboard.type('n')
+    t.eq(await list(B).locator(q('composer-input')).inputValue(), 'n', 'the n that opened it was not typed into it; the next one is')
+    await list(B).locator(q('composer-input')).fill('')
+    await press('Escape')
+    t.eq(await K(page, 'focus'), foot(B), 'Escape closes it; the focus is on "Add a card" of that list')
+    await press('n')
+    t.eq(await K(page, 'focus'), ['composer-input', B], 'n from "Add a card" opens the composer of that list')
+    await press('Escape')
+    await letGo()
+    await press('n')
+    t.eq(await K(page, 'focus'), ['composer-input', A], 'with nothing focused, n opens the composer of the first list')
+    await press('Escape')
+    await press('N')
+    t.eq(await K(page, 'focus'), ['composer-input', A], 'N with Caps Lock on (no Shift) is the same key')
+    await press('Escape')
+    await press('Shift+N')
+    t.eq(await K(page, 'count', 'composer'), 0, 'Shift+N is not a shortcut')
+    t.eq(await log(page), [], 'opening and closing composers changed nothing')
+  })
+
+  await scenario('the keys that call another module', async () => {
+    // no hooks: nothing happens
+    await card(a2).focus()
+    const v = await version(page)
+    const toasts = (await K(page, 'toasts')).length
+    await press('Enter', 'e', 'l', 'd', 'c', 'Slash', 'f', 'b')
+    await frames(page)
+    t.eq([await K(page, 'calls'), await version(page), await K(page, 'focus'), (await K(page, 'toasts')).length <= toasts, await K(page, 'count', 'popover')], [[], v, tile(a2), true, 0], 'without the other modules\' hooks, Enter, e, l, d, c, /, f and b do nothing at all: no change, no toast, no popover')
+
+    // stand-ins
+    await K(page, 'stand', ALL_HOOKS)
+    const el = { test: 'card-tile', id: a2, shown: true }
+    await press('Enter')
+    t.eq(await K(page, 'calls'), [['openCard', a2, el]], 'Enter calls openCard(cardId, cardEl) once: the canvas answers Enter on a card itself and keys.js leaves a key that was taken alone')
+    t.eq(await inPage(page, () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))), false, '(synthetic: an Enter the canvas never saw, handed to the document) keys.js takes it …')
+    t.eq(await K(page, 'calls'), [['openCard', a2, el]], '… and opens the focused card itself, should the canvas stop doing so')
+    await press('e')
+    t.eq(await K(page, 'calls'), [['cardMenu', a2, el]], 'e calls cardMenu(cardId, cardEl)')
+    await press('l')
+    t.eq(await K(page, 'calls'), [['labelPicker', a2, el]], 'l calls labelPicker(cardId, cardEl)')
+    await press('d')
+    t.eq(await K(page, 'calls'), [['duePicker', a2, el]], 'd calls duePicker(cardId, cardEl)')
+    await press('Slash')
+    t.eq(await K(page, 'calls'), [['focusFilter']], '/ calls focusFilter()')
+    await press('f')
+    t.eq(await K(page, 'calls'), [['focusFilter']], 'f calls focusFilter()')
+    await press('b')
+    const opened = await K(page, 'calls')
+    t.ok(opened.length === 1 && opened[0][0] === 'openBoards' && ['board-picker', 'workspace-name', 'board-name', 'app-menu'].includes(opened[0][1].test) && opened[0][1].shown, 'b calls openBoards(anchorEl) with a control of the top bar that is on screen', JSON.stringify(opened))
+    await card(a2).locator(q('card-done')).focus()
+    await press('e', 'Enter')
+    await until(page, (id) => window.__k.card(id).done === 'true', a2)
+    t.eq([await K(page, 'calls'), await log(page)], [[['cardMenu', a2, el]], ['local:Mark card done']], 'from a button inside the card, e still means that card (anchored on the card), and Enter is the button\'s own: it does not open the card')
+    await press('Control+z')
+    await until(page, (id) => window.__k.card(id).done === 'false', a2)
+    await log(page)
+    // The canvas draws a "card actions" button into a card once there is a card menu to open: the card was just redrawn.
+    await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"] [data-test="card-menu"]'), a2)
+    t.eq(await card(a2).locator(q('card-menu')).count(), 1, 'the card that was redrawn has its "card actions" button, now that a card menu can be opened')
+    await card(a2).locator(q('card-menu')).focus()
+    await press('Space')
+    await frames(page)
+    t.eq([await K(page, 'calls'), await log(page), (await K(page, 'card', a2)).done], [[['cardMenu', a2, { test: 'card-menu', id: null, shown: true }]], [], 'false'], 'Space on that button presses the button (the canvas opens the menu from it): it does not tick the card')
+    await card(a2).focus()
+    await press('ArrowDown')
+    t.eq([await K(page, 'calls'), await K(page, 'focus')], [[['focusCard', a3]], tile(a3)], 'moving the focus calls focusCard(cardId) where the canvas offers it, and the focus is on the card either way (the stand-in focuses nothing)')
+    await press('ArrowUp')
+    await K(page, 'calls')
+    await letGo()
+    await press('e', 'l', 'd', 'c', 'Enter')
+    t.eq(await K(page, 'calls'), [], 'with no card focused, the card keys do nothing')
+    await press('Slash')
+    t.eq(await K(page, 'calls'), [['focusFilter']], 'the board keys work without a focused card')
+
+    // other layouts: the key that types the character, wherever it is (sent through the browser's input pipeline)
+    const cdp = await page.context().newCDPSession(page)
+    const hit = async (key, code, vk, modifiers) => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
+    }
+    await hit('/', 'Digit7', 55, 8)
+    t.eq(await K(page, 'calls'), [['focusFilter']], 'a layout that types / with Shift+7 (German): the key that types "/" filters')
+    await hit('?', 'Minus', 189, 8)
+    await see(page, 'count', ['shortcuts'], 1, 'and the key that types "?" there (Shift+ß) opens the sheet')
+    t.eq(await K(page, 'groups'), ROWS_FULL, 'with the hooks in place, the sheet lists their keys too')
+    t.eq([await K(page, 'caps', 'open'), await K(page, 'caps', 'archive'), await K(page, 'caps', 'filter'), await K(page, 'caps', 'boards')], [['Open the card', ['Enter']], ['Archive the card', ['C']], ['Filter the cards', ['/', 'F']], ['Switch boards', ['B']]], 'each with its description')
+    const lastRow = () => {
+      const r = document.querySelector('[data-test="shortcut-row"][data-key="shortcuts"]').getBoundingClientRect()
+      return r.top >= 0 && r.bottom <= window.innerHeight
+    }
+    const over = await inPage(page, () => document.querySelector('[data-test="shortcuts"]').getBoundingClientRect().bottom - window.innerHeight)
+    await press('End')
+    await until(page, lastRow)
+    t.ok(await inPage(page, lastRow), 'the whole list can be read from the keyboard: where the sheet is taller than the window, End scrolls to its last row (here it ' + (over > 0 ? 'is' : 'is not') + ' taller)')
+    await press('Escape')
+    await card(a2).focus()
+    await hit('e', 'KeyD', 68, 0)
+    t.eq(await K(page, 'calls'), [['cardMenu', a2, el]], 'a layout that has its letters elsewhere (Dvorak types "e" on the key marked D): the letter that is typed counts, not the place of the key')
+    await hit('у', 'KeyE', 69, 0)
+    t.eq(await K(page, 'calls'), [['cardMenu', a2, el]], 'a layout without Latin letters (Russian types "у" on the key marked E) can type none of them: there the key counts by its place')
+    await hit('.', 'Slash', 191, 0)
+    await frames(page)
+    t.eq([await K(page, 'calls'), (await model(page))[1][1].includes(a2)], [[], true], 'while a symbol is always what is typed: the Russian "." (on the key marked /) moves the card to the right, and does not filter')
+    await press('Control+z')
+    await drawn(page, 'undone')
+    await log(page)
+
+    // c archives, and the focus moves on
+    await K(page, 'strip', ['focusCard'])
+    await K(page, 'stand', ['archiveCards'], { archive: true })
+    await card(a2).focus()
+    await page.keyboard.down('c')
+    await page.keyboard.down('c')
+    await page.keyboard.down('c')
+    await page.keyboard.up('c')
+    let now = await drawn(page, 'c archives the focused card (through the stand-in for the archive module)')
+    t.eq([await K(page, 'calls'), now[0][1], await log(page)], [[['archiveCards', [a2]]], [a1, a3], ['local:Archive card']], 'c calls archiveCards([cardId]) once, also when the key is held down')
+    await focusIs(page, tile(a3), 'and the focus moves to the next card of the list')
+    t.eq(await K(page, 'ringed'), true, 'which shows its ring')
+    await press('c')
+    now = await drawn(page, 'c again')
+    await focusIs(page, tile(a1), 'the last card of a list archived: the focus goes to the one before')
+    await press('c')
+    now = await drawn(page, 'and again')
+    t.eq(now[0][1], [], 'the list is empty now')
+    await focusIs(page, foot(A), 'the only card archived: the focus goes to "Add a card" of that list')
+    await K(page, 'calls')
+    await rewind('Ctrl+Z brings the three cards back')
+
+    // one hook missing: its key does nothing and is not listed, the others still are
+    await K(page, 'strip', ['labelPicker', 'focusFilter'])
+    await card(a2).focus()
+    await press('l', 'Slash', 'f', 'd')
+    t.eq(await K(page, 'calls'), [['duePicker', a2, el]], 'a key whose hook is missing does nothing; its neighbours still work')
+    await press('Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, 'the sheet')
+    t.eq((await K(page, 'rows')).filter((key) => ['labels', 'filter', 'due', 'menu'].includes(key)), ['menu', 'due'], 'lists only the keys that are available: not the ones whose hook is missing')
+    await press('Escape')
+    await K(page, 'strip', ALL_HOOKS)
+    t.eq(await K(page, 'toasts').then((x) => x.filter((y) => y[0] === 'error')), [], 'no error toast in all of this')
+  })
+
+  await scenario('the focused card leaves the canvas', async () => {
+    const away = (id, how) =>
+      inPage(page, ([x, h]) => window.planfile.store.tx(h === 'delete' ? 'Deleted elsewhere' : 'Archived elsewhere', (tx) => (h === 'delete' ? tx.remove(x) : tx.update(x, { archived: true }))), [id, how])
+    await letGo()
+    await press('ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown')
+    t.eq(await K(page, 'focus'), tile(b3), 'the keyboard is on a card in the middle of a list')
+    await away(b3, 'archive')
+    await drawn(page, 'the card is archived from elsewhere (a store transaction stands in for another tab)')
+    await focusIs(page, tile(b4), 'the focus goes to the next card of that list, not to the top of the page')
+    await away(b4, 'delete')
+    await drawn(page, 'that card is deleted from elsewhere')
+    await focusIs(page, tile(b5), 'again the next card')
+    await press('End')
+    await away(b6, 'delete')
+    await drawn(page, 'the last card of the list is deleted from elsewhere')
+    await focusIs(page, tile(b5), 'the focus goes to the card before it')
+    // the whole list
+    await inPage(page, (id) => window.planfile.store.tx('Archived elsewhere', (tx) => tx.update(id, { archived: true })), B)
+    await drawn(page, 'the list of the focused card is archived from elsewhere')
+    await focusIs(page, foot(E), 'the focus goes to the list that took its place (an empty one here: its "Add a card")')
+    await rewind('undone')
+
+    // the card goes while a sheet is open over it
+    await card(c2).focus()
+    await press('Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, 'the shortcuts sheet is open over a focused card')
+    await inPage(page, (id) => window.planfile.store.tx('Edited elsewhere', (tx) => tx.update(id, { title: 'Edited elsewhere' })), c1)
+    await until(page, (id) => window.__k.card(id).title === 'Edited elsewhere', c1)
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus'), await K(page, 'groups')], [1, ['shortcuts-close', null], ROWS_BARE], 'rule 2: a change from elsewhere repaints the board underneath; the sheet stays as it is, with the focus in it')
+    await away(c2, 'delete')
+    await drawn(page, 'the card the sheet was opened from is deleted from elsewhere')
+    t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [1, ['shortcuts-close', null]], 'the sheet is still open: nothing takes the focus out of it')
+    await press('Escape')
+    await focusIs(page, tile(c3), 'closed, the focus cannot go back to the card that is gone: it goes to the card that took its place')
+
+    // the pointer: a card that was clicked has the focus too
+    await rewind('undone')
+    await card(c3).locator(q('card-title')).click()
+    t.eq(await K(page, 'focus'), tile(c3), 'a click on a card gives it the focus (with no card dialog in this build, nothing else)')
+    await away(c3, 'archive')
+    await drawn(page, 'archived from elsewhere')
+    await focusIs(page, tile(c4), 'the focus goes to the next card here too')
+    await letGo()
+    await away(c4, 'archive')
+    await drawn(page, 'with the focus let go (a press on the bare board), a card that is archived elsewhere …')
+    t.eq(await K(page, 'focus'), null, '… takes no focus: the keyboard is not pulled onto the board')
+    await rewind('undone')
+    t.eq(await K(page, 'toasts').then((x) => x.filter((y) => y[0] === 'error')), [], 'no error toast in all of this')
+  })
+
+  await scenario('the focus ring, light', async () => {
+    await letGo()
+    await press('ArrowDown')
+    const ring = await K(page, 'ring')
+    t.ok(ring.style === 'solid' && ring.width >= 2 && !ring.clipped, 'light: the focused card has a solid ring of at least 2 px that its list does not clip', JSON.stringify(ring))
+    t.ok(contrast(ring.color, ring.list) >= 3 && contrast(ring.color, ring.card) >= 3, 'light: the ring has a contrast of at least 3:1 against the list it is drawn on (' + contrast(ring.color, ring.list).toFixed(2) + ') and against the card (' + contrast(ring.color, ring.card).toFixed(2) + ')')
+  })
+
+  await scenario('hostile text', async () => {
+    t.eq([(await K(page, 'card', a2)).title, await K(page, 'text', 'board-name')], [HOSTILE, 'Keys <img src=x onerror=alert(1)>'], 'rule 5: a card and a board whose names are markup are shown as text')
+    const made = () => inPage(page, () => [document.querySelectorAll('img, script, iframe').length, document.querySelectorAll('[data-test="shortcuts"] img, [data-test="canvas"] img, [data-test="canvas"] script').length])
+    const before = await made()
+    await card(a2).focus()
+    await press('Shift+ArrowRight', 'Shift+ArrowDown', 'Space', 'Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, 'the sheet over a card with a hostile title')
+    const open = await made()
+    await press('Escape')
+    await frames(page)
+    const after = await made()
+    t.eq([open[0] - before[0], open[1], after[0] - before[0], after[1]], [0, 0, 0, 0], 'moving it, ticking it and opening the sheet from it put no element of its text into the page')
+    t.eq((await log(page)).length, 3, 'the three keys were three transactions')
+    await rewind('undone')
+  })
+
+  await scenario('no board', async () => {
+    // Last on this page: both boards are archived from elsewhere while the sheet is open.
+    await K(page, 'stand', ALL_HOOKS)
+    await card(a1).focus()
+    await press('Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, 'the sheet is open')
+    await inPage(page, () => window.planfile.store.tx('Archived elsewhere', (tx) => window.planfile.store.list('board').forEach((board) => tx.update(board.id, { archived: true }))))
+    await see(page, 'groups', [], [['board', 'Board', ['boards', 'undo', 'redo', 'save', 'shortcuts']]], 'rule 2: with the board gone underneath, the open sheet lists only what is still available')
+    await press('Escape')
+    await see(page, 'count', ['empty-state'], 1, 'the empty state is showing')
+    await K(page, 'calls')
+    await press('ArrowDown', 'ArrowRight', 'n', 'Slash', 'Space', 'Shift+ArrowDown', 'Home')
+    t.eq([await K(page, 'calls'), await K(page, 'count', 'composer')], [[], 0], 'with no board the board\'s keys do nothing')
+    await press('b')
+    t.eq((await K(page, 'calls')).map((c) => c[0]), ['openBoards'], 'b still opens the board switcher')
+    await press('Shift+Slash')
+    await see(page, 'count', ['shortcuts'], 1, 'and ? the sheet')
+    await press('Escape')
+    await K(page, 'strip', ALL_HOOKS)
+  })
+
+  // =================================================================================================================
+  // A filter in force: the cards that are done are hidden.
+  // =================================================================================================================
+  await scenario('a filter in force', async () => {
+    b.server.put('/m8-keys-filter.html', fx.text)
+    const seedFilter = 'localStorage.setItem(' + JSON.stringify('planfile:ui:' + fx.docId) + ', ' + JSON.stringify(JSON.stringify({ boardId: null, filter: { hideDone: true }, theme: 'light' })) + ');'
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-filter.html', { init: seedFilter })
+    const d = drive(p)
+    const shown = await drawn(p, 'with "hide done" in force the canvas leaves the done cards out', true)
+    t.eq([shown[1][1], shown[4][1]], [[b1, b3, b5, b6], []], 'two of the long list are hidden, and the whole of the done list')
+    await d.press('ArrowDown', 'ArrowRight', 'ArrowDown')
+    t.eq(await K(p, 'focus'), tile(b3), 'Down goes to the next card that is shown')
+    await d.press('Shift+ArrowUp')
+    let now = await drawn(p, 'Shift+Up moves the card in front of the card shown above it', true)
+    t.eq([now[1][1], (await model(p))[1][1], await log(p), await K(p, 'focus')], [[b3, b1, b5, b6], [b3, b1, b2, b4, b5, b6], ['local:Move card'], tile(b3)], 'places are counted on the cards that are shown (the shared action does that), one transaction, the focus stays')
+    await d.press('Shift+ArrowDown')
+    now = await drawn(p, 'and Shift+Down behind the one shown below', true)
+    t.eq([now[1][1], await log(p)], [[b1, b3, b5, b6], ['local:Move card']], 'one transaction')
+    await d.card(a3).focus()
+    await d.press('Shift+ArrowRight')
+    now = await drawn(p, 'a third card moved to the right', true)
+    t.eq([now[1][1], await log(p)], [[b1, b3, a3, b5, b6], ['local:Move card']], 'becomes the third of the cards shown there')
+    await d.press('Control+z')
+    await drawn(p, 'undone', true)
+    await log(p)
+
+    // a card that the filter hides once it is done
+    await d.card(b3).focus()
+    await d.press('Space')
+    now = await drawn(p, 'Space marks the card done, and the filter hides it', true)
+    t.eq([now[1][1], await log(p)], [[b1, b5, b6], ['local:Mark card done']], 'one transaction')
+    await focusIs(p, tile(b5), 'the focus goes to the next card of the list')
+    await d.press('End', 'Space')
+    await drawn(p, 'the last card shown is marked done and hidden', true)
+    await focusIs(p, tile(b5), 'the focus goes to the one before')
+    await log(p)
+    // a list whose cards are all hidden, and a card that is hidden by moving it there
+    await d.press('ArrowRight', 'ArrowRight', 'ArrowRight')
+    t.eq(await K(p, 'focus'), foot(D), 'a list whose cards are all hidden counts as empty: Right lands on its "Add a card"')
+    await d.card(c1).focus()
+    await d.press('Shift+ArrowRight')
+    now = await drawn(p, 'a card moved into the list that completes its cards is done, and so hidden', true)
+    t.eq([now[3][1], now[4][1], (await rec(p, c1)).list, await log(p)], [[c2, c3, c4], [], D, ['local:Move card']], 'it is in that list, in one transaction')
+    await focusIs(p, tile(c2), 'the focus goes to the card that took its place in the list it left')
+    t.eq(await K(p, 'toasts').then((x) => x.filter((y) => y[0] === 'error')), [], 'no error toast in all of this')
+  })
+
+  // =================================================================================================================
+  // A read-only workspace: moving around and opening work, nothing that writes is offered.
+  // =================================================================================================================
+  await scenario('read-only', async () => {
+    b.server.put('/m8-keys-newer.html', newerText)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-newer.html')
+    const d = drive(p)
+    await drawn(p, 'a workspace of a newer schema is shown read-only')
+    t.eq([await K(p, 'chip'), await K(p, 'count', 'composer-open')], ['readonly-newer', 0], 'the page is read-only: there is no "Add a card"')
+    await K(p, 'stand', ALL_HOOKS)
+    await d.press('ArrowDown', 'ArrowDown', 'ArrowRight', 'End')
+    t.eq(await K(p, 'focus'), tile(b6), 'the arrows, Home and End move the focus as ever')
+    await d.press('ArrowRight')
+    t.eq((await K(p, 'focus'))[1] !== b6 && (await K(p, 'lists'))[3][1].includes((await K(p, 'focus'))[1]), true, 'an empty list has nothing to land on here (no "Add a card"), so Right passes it over')
+    await d.press('ArrowLeft')
+    await K(p, 'calls')
+    const id = (await K(p, 'focus'))[1]
+    await d.press('Enter')
+    t.eq(await K(p, 'calls'), [['openCard', id, { test: 'card-tile', id, shown: true }]], 'Enter opens the focused card')
+    await d.press('Slash', 'b')
+    t.eq((await K(p, 'calls')).map((c) => c[0]), ['focusFilter', 'openBoards'], 'the filter and the board switcher are reachable')
+    await d.press('Space', 'Shift+ArrowDown', 'Shift+ArrowUp', 'Shift+ArrowLeft', 'Shift+ArrowRight', 'Comma', 'Period', 'n', 'c', 'e', 'l', 'd')
+    await frames(p)
+    t.eq([await K(p, 'calls'), await inPage(p, () => window.__log.slice()), await K(p, 'toasts'), await K(p, 'count', 'composer'), await K(p, 'focus')], [[], [], [], 0, tile(id)], 'the keys that write do nothing: no hook is called, nothing changes, nothing complains')
+    await d.press('Shift+Slash')
+    await see(p, 'groups', [], [['around', 'Moving around', ['up-down', 'left-right', 'home-end', 'escape']], ['card', 'Card actions', ['open']], ['board', 'Board', ['filter', 'boards', 'shortcuts']]], 'and the sheet lists none of them: moving around, opening, the filter, the boards and the sheet itself')
+    await d.press('Escape')
+    await d.T('app-menu').click()
+    t.eq(await K(p, 'count', 'menu-shortcuts'), 1, 'the menu row is there')
+    await d.press('Escape')
+  })
+
+  // =================================================================================================================
+  // Scrolling: a list of 60 cards, thirteen lists.
+  // =================================================================================================================
+  await scenario('a long list and many lists', async () => {
+    const big = fixture({ long: true })
+    b.server.put('/m8-keys-long.html', big.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-long.html')
+    const d = drive(p)
+    const m = await drawn(p, 'a board of thirteen lists, one of them 60 cards long, the one before it 45')
+    const long = m[1][0]
+    t.eq([m.length, m[0][1].length, m[1][1].length], [13, 45, 60], 'thirteen lists, forty-five and sixty cards')
+    const ok = { inBox: true, inCanvas: true, inWindow: true }
+    // The view comes to rest within a frame or two (a card far away is measured again once it is drawn).
+    const rest = () => until(p, () => window.__k.seen() && window.__k.seen().inBox && window.__k.seen().inCanvas && window.__k.seen().inWindow, null, 1500)
+    await d.press('ArrowDown', 'ArrowRight', 'End')
+    await rest()
+    t.eq([await K(p, 'focus'), await K(p, 'seen')], [tile(m[1][1][59]), ok], 'End: the last of 60 cards has the focus and is in view inside its list')
+    t.ok((await K(p, 'scroll', long)).top > 1500, 'the list scrolled for it', JSON.stringify(await K(p, 'scroll', long)))
+    const ring = await K(p, 'ring')
+    t.ok(!ring.clipped, 'its ring is not clipped by the edge of the list', JSON.stringify(ring))
+    await d.press('Home')
+    await rest()
+    t.eq([await K(p, 'focus'), await K(p, 'seen'), (await K(p, 'scroll', long)).top], [tile(m[1][1][0]), ok, 0], 'Home: the first card, in view, the list scrolled back to the top')
+    t.ok(!(await K(p, 'ring')).clipped, 'the ring of the first card is not clipped either')
+    let allSeen = true
+    for (let i = 1; i <= 25; i++) {
+      await d.press('ArrowDown')
+      if (!(await rest())) allSeen = false
+    }
+    t.eq([await K(p, 'focus'), allSeen], [tile(m[1][1][25]), true], 'Down 25 times: every card on the way was in view when it had the focus')
+    await frames(p)
+    const top = (await K(p, 'scroll', long)).top
+    await d.press('ArrowUp', 'ArrowUp')
+    await frames(p)
+    t.eq((await K(p, 'scroll', long)).top, top, 'the list scrolls only as far as it has to: going back up over cards in view does not scroll')
+    // moving a card past the edge of what is seen
+    for (let i = 0; i < 8; i++) await d.press('Shift+ArrowDown')
+    const now = await drawn(p, 'a card moved eight places down a long list')
+    await rest()
+    t.eq([now[1][1].indexOf(m[1][1][23]), await K(p, 'focus'), await K(p, 'seen')], [31, tile(m[1][1][23]), ok], 'keeps the focus and stays in view: the list follows it')
+    // sideways
+    let seenAll = true
+    for (let i = 0; i < 11; i++) {
+      await d.press('ArrowRight')
+      if (!(await rest())) seenAll = false
+    }
+    t.eq([(await K(p, 'focus'))[1], seenAll], [m[12][1][1], true], 'Right eleven times: the last list (its last card: it is shorter); every list on the way was whole inside the canvas when the focus was in it')
+    t.ok((await K(p, 'scroll')).left > 1500, 'the canvas scrolled sideways for it', JSON.stringify(await K(p, 'scroll')))
+    for (let i = 0; i < 12; i++) await d.press('ArrowLeft')
+    await rest()
+    t.eq([(await K(p, 'lists'))[0][1].includes((await K(p, 'focus'))[1]), await K(p, 'seen'), (await K(p, 'scroll')).left], [true, ok, 0], 'Left twelve times: the first list, in view, the canvas scrolled back to the start')
+    // a card moved sideways out of view
+    await d.T('canvas').evaluate((el) => {
+      el.scrollLeft = 0
+    })
+    await d.card(m[3][1][0]).focus()
+    for (let i = 0; i < 6; i++) await d.press('Period')
+    await drawn(p, 'a card moved six lists to the right')
+    await rest()
+    t.eq([await K(p, 'focus'), await K(p, 'seen')], [tile(m[3][1][0]), ok], 'keeps the focus and is in view: the canvas follows it')
+    // a card moved to a place far down a list that is scrolled somewhere else
+    await d.card(m[0][1][0]).focus()
+    await d.press('ArrowRight', 'Home', 'ArrowLeft', 'End')
+    await rest()
+    t.eq([await K(p, 'focus'), (await K(p, 'scroll', long)).top], [tile(m[0][1][44]), 0], 'the last of 45 cards has the focus; the long list next to it is scrolled to its top')
+    await d.press('Shift+ArrowRight')
+    const far = await drawn(p, 'Shift+Right moves it to the 45th place of the long list')
+    await rest()
+    t.eq([far[1][1].indexOf(m[0][1][44]), await K(p, 'focus'), await K(p, 'seen')], [44, tile(m[0][1][44]), ok], 'far below what that list was showing: the list has scrolled to it, and it keeps the focus')
+    t.ok((await K(p, 'scroll', long)).top > 1000, 'the list scrolled a long way for it', JSON.stringify(await K(p, 'scroll', long)))
+    await d.press('Control+z')
+    await drawn(p, 'undone')
+    // n scrolls to the composer
+    await d.card(m[1][1][0]).focus()
+    await d.press('n')
+    t.eq([await K(p, 'focus'), (await K(p, 'seen')).inCanvas, (await K(p, 'seen')).inWindow], [['composer-input', long], true, true], 'n opens the composer of the long list, in view')
+    await d.press('Escape')
+  })
+
+  // =================================================================================================================
+  // A phone: one list fills the screen.
+  // =================================================================================================================
+  await scenario('a phone, dark', async () => {
+    b.server.put('/m8-keys-phone.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, colorScheme: 'dark' }), '/m8-keys-phone.html')
+    const d = drive(p)
+    await drawn(p, '360 x 740: the board is drawn')
+    const ok = { inBox: true, inCanvas: true, inWindow: true }
+    const settled = () => until(p, () => window.__k.seen() && window.__k.seen().inCanvas && window.__k.seen().inWindow, null, 3000)
+    await d.press('ArrowDown')
+    t.eq([await K(p, 'focus'), await K(p, 'seen')], [tile(a1), ok], 'an arrow lands on the first card; its list fills the screen')
+    await d.press('ArrowRight')
+    await settled()
+    t.eq([await K(p, 'focus'), await K(p, 'seen')], [tile(b1), ok], 'Right: the focus is in the neighbouring list, and the canvas has brought that list into view')
+    await p.waitForTimeout(300) // where lists snap, the canvas comes to rest
+    const left = await inPage(p, (id) => Math.round(document.querySelector('[data-test="list-column"][data-id="' + id + '"]').getBoundingClientRect().left), B)
+    t.eq([left, await K(p, 'seen')], [20, ok], 'at rest the list sits where lists snap to (20 px in), still in view')
+    await d.press('ArrowRight', 'ArrowRight')
+    await settled()
+    t.eq([(await K(p, 'lists'))[3][1].includes((await K(p, 'focus'))[1]), await K(p, 'seen')], [true, ok], 'Right twice more (over the empty list): in view')
+    await d.press('ArrowLeft', 'ArrowLeft', 'ArrowLeft')
+    await settled()
+    t.eq([(await K(p, 'lists'))[0][1].includes((await K(p, 'focus'))[1]), await K(p, 'seen')], [true, ok], 'Left three times: the first list is back in view')
+    await d.press('Home', 'Shift+ArrowRight')
+    await drawn(p, 'Shift+Right moves the card to the list that is off screen')
+    await settled()
+    t.eq([await K(p, 'focus'), await K(p, 'seen'), (await rec(p, a1)).list], [tile(a1), ok, B], 'the card keeps the focus, and the canvas has followed it to that list')
+    const ring = await K(p, 'ring')
+    t.ok(ring.style === 'solid' && ring.width >= 2 && !ring.clipped && (await K(p, 'ringed')), 'dark: the focused card has a solid ring of at least 2 px that its list does not clip', JSON.stringify(ring))
+    t.ok(contrast(ring.color, ring.list) >= 3 && contrast(ring.color, ring.card) >= 3, 'dark: the ring has a contrast of at least 3:1 against the list it is drawn on (' + contrast(ring.color, ring.list).toFixed(2) + ') and against the card (' + contrast(ring.color, ring.card).toFixed(2) + ')')
+    await d.press('Shift+Slash')
+    await see(p, 'count', ['shortcuts'], 1, 'the sheet opens on a phone')
+    const box = await d.T('shortcuts').boundingBox()
+    t.ok(box.x === 0 && box.width === 360 && box.height >= 740, 'where it fills the screen', JSON.stringify(box))
+    await d.press('Escape')
+    t.eq(await K(p, 'focus'), tile(a1), 'Escape returns the focus to the card')
+  })
+
+  // =================================================================================================================
+  // Every page: no console error, no listener warning, no browser dialog.
+  // =================================================================================================================
+  for (const [url, p] of pages) {
+    t.eq([p.errors, p.warnings, p.dialogs], [[], [], []], url + ': no console error, no warning from the engine, no browser dialog')
+  }
+} finally {
+  await b.close()
+}
+
+// =====================================================================================================================
+// The sources keep the rules that can be read off the text (docs/BOARD.md rules 1, 5, 6, 10, 13).
+// =====================================================================================================================
+{
+  const src = fs.readFileSync(path.join(ROOT, 'src/app/board/keys.js'), 'utf8')
+  const code = src.split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
+  t.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/.test(code), 'rule 5: no HTML strings in keys.js')
+  t.ok(!/\b(alert|confirm|prompt)\s*\(/.test(code), 'rule 6: no browser dialogs in keys.js')
+  const imports = Array.from(code.matchAll(/^import .* from '([^']+)'$/gm)).map((m) => m[1])
+  t.eq(imports, ['./actions.js', './dom.js', './model.js', './popover.js'], 'rules 1 and 13: keys.js imports the shared modules only')
+  t.ok(!/store\.tx\(|\bt\.(create|update|remove|move)\(/.test(code), 'rule 3: keys.js makes no transaction of its own: it moves and ticks cards through the shared actions')
+  const names = Array.from(code.matchAll(/\btest: '([^']+)'/g)).map((m) => m[1])
+  t.eq(names.sort(), ['menu-shortcuts', 'shortcut-group', 'shortcut-row', 'shortcuts', 'shortcuts-close'], 'rule 10: the data-test names of keys.js, all kebab-case')
+  const workbench = fs.readFileSync(path.join(ROOT, 'src/app/workbench.js'), 'utf8')
+  const theirs = new Set(Array.from(workbench.matchAll(/'data-test',\s*'([^']+)'|test:\s*'([^']+)'|T\('([^']+)'/g)).map((m) => m[1] || m[2] || m[3]))
+  t.eq(names.filter((name) => theirs.has(name)), [], 'and none of them is a name the workbench uses')
+  const css = fs.readFileSync(path.join(ROOT, 'src/css/keys.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const classes = Array.from(css.matchAll(/\.([a-z][a-z0-9-]*)/g)).map((m) => m[1]).filter((name) => !/^\d/.test(name))
+  t.ok(classes.length > 5 && classes.every((name) => name.startsWith('pf-')), 'every class in keys.css is prefixed pf-', classes.filter((name) => !name.startsWith('pf-')).join(' '))
+}
+
+console.log('# m8-keys took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
+t.done()

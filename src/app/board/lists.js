@@ -1,16 +1,25 @@
 // The canvas of the open board (docs/BOARD.md rule 7): list columns, cards, the card composer and "add another
 // list". Elements are kept by record id and reused: a card is redrawn only when its record object, the labels it
-// shows, its checklist or the day changed. Open inputs (a composer, a list being renamed, the new-list field) are
-// elements that paint() never rebuilds, so their text, caret and focus survive every repaint; they close quietly
-// when their list is gone.
+// shows, its checklist, the day or its standing with the filter changed. Open inputs (a composer, a list being
+// renamed, the new-list field) are elements that paint() never rebuilds, so their text, caret and focus survive
+// every repaint; they close quietly when their list is gone.
 //
-// Class names other modules rely on (src/app/board/drag.js): .pf-canvas, .pf-list[data-id], .pf-list-head,
-// .pf-cards, .pf-card[data-id], .pf-newlist.
+// Every card that an open list shows has its tile in the page, in the order of the store: the keyboard walks the
+// tiles in DOM order and a drop can land between any two of them. What keeps a list of thousands of cards quick is
+// the style sheet: it lets the browser skip the drawing of tiles that are out of view (content-visibility in
+// src/css/board.css; tests/browser/m8-scale.test.mjs holds the numbers). A collapsed list is a strip with its name
+// and its count: its tiles stay in the page, put away by the style sheet, so the page always holds what the store
+// holds. In a read-only workspace no list is drawn collapsed: nobody should have cards out of sight behind a change
+// they cannot make.
+//
+// Class names other modules rely on (src/app/board/drag.js): .pf-canvas, .pf-list[data-id] (with data-collapsed
+// while it is a strip), .pf-list-head, .pf-cards, .pf-card[data-id] (with data-kept while only the composer keeps
+// it in view), .pf-newlist.
+import { setListCollapsed } from './actions-canvas.js'
 import { addCards, addList, renameList, setCardDone } from './actions.js'
 import { button, fill, h, icon, isTextField, place, setCaret } from './dom.js'
-import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, titlesFrom } from './model.js'
+import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, titlesFrom } from './model.js'
 import { fieldDef } from '../../core/registry.js'
-
 
 /** A due date in a few characters: "Dec 31", with the year when it is not this one and the time when it has one. */
 function dueText(info, now) {
@@ -24,6 +33,7 @@ function dueText(info, now) {
 }
 
 const DUE_WORDS = { done: 'Done', overdue: 'Overdue', soon: 'Due soon', later: 'Due' }
+const WAKE_SLACK_MS = 50 // the day timer rings this long after midnight, never before it
 
 /** Let a textarea be as tall as its text. */
 function grow(field) {
@@ -32,22 +42,27 @@ function grow(field) {
 }
 
 /**
- * The canvas of one page. `ctx` is the board context of src/app/board/render.js.
+ * The canvas of one page. `ctx` is the board context of src/app/board/render.js. It sets the hook
+ * `ctx.hooks.focusCard(cardId)`: scroll that card into view, in its list and on the canvas, and give its tile the
+ * keyboard focus. Nothing is expanded for it: a card in a collapsed list hands the focus to the strip of that list,
+ * and a card that is not on the canvas (filtered out, archived, on another board, gone) leaves the focus alone.
+ * The canvas itself can take the focus (it is no tab stop): a module whose tile is gone can leave the focus there.
  * → { el, paint(board), touch(event), openComposer(listId), startRename(listId), openNewList(), closeInputs() }
  *   el                     the scrolling canvas element
  *   paint(board)           bring the canvas in line with the store for this board record (null: clear it)
  *   touch(event)           tell the canvas about a change event before the next paint (which cards to redraw)
- *   openComposer(listId)   open "add a card" in that list and focus it
- *   startRename(listId)    turn that list's name into an input
+ *   openComposer(listId)   open "add a card" in that list and focus it (a collapsed list is expanded first)
+ *   startRename(listId)    turn that list's name into an input (a collapsed list is expanded first)
  *   openNewList()          open "add another list" and focus it
  *   closeInputs()          close whatever inline input is open, without saving it
  */
 export function mountLists(ctx) {
   const { store } = ctx
   const cols = new Map() // list id → column
-  const cards = new Map() // card id → { el, rec, sig, seen }
+  const cards = new Map() // card id → { el, rec, sig, seen, flipAt }
   const drafts = new Map() // list id → text left in a composer that was closed
   const touched = new Set() // cards whose checklist changed since the last paint
+  const kept = new Set() // cards made in the composer while a filter was in force: in view until the filter changes
   const ui = { composer: null, renaming: null, adding: false }
   let boardId = null
   let labelsSeen = []
@@ -59,9 +74,22 @@ export function mountLists(ctx) {
   let newListShown = '' // what newListEl holds: '', 'none', 'form', or the label of its button
   let toEnd = false
   let fresh = true // the board was just opened: no list is on the canvas yet
+  let filterKey = '' // the filter the canvas was last painted with, as text
+  let stale = false // the store changed and the canvas has not been painted since
+  let wantFocus = null // the card focusCard() was asked for while the canvas was stale
+  let nextFlip = Infinity // the time at which the next due badge with a time of day turns overdue
+  let wakeAt = 0 // the time the wake-up timer is set for
+  let wakeTimer = 0
+  let keyed = false // the page is being driven with the keyboard: the last input was a key, not a pointer
 
   const newListEl = h('div', { class: 'pf-newlist' })
-  const el = h('div', { class: 'pf-canvas', test: 'canvas' }, newListEl)
+  const el = h('div', { class: 'pf-canvas', test: 'canvas', tabindex: -1 }, newListEl)
+
+  /** What every column is painted with: the time, the day and the filter in force. */
+  function scene() {
+    const now = ctx.now()
+    return { now, day: new Date(now).toDateString(), filter: ctx.filter() }
+  }
 
   // ---- cards ----
 
@@ -70,11 +98,14 @@ export function mountLists(ctx) {
     return h('span', { class: 'pf-chip', test: 'card-label', 'data-color': store.value(label, 'color'), title: name || null }, name)
   }
 
-  /** What a card's look depends on besides its own record: the labels and the day (for the due badge). */
-  const sigOf = (card, day) => (card.labels ? labelEpoch : '') + '|' + (card.due ? day : '')
+  /** Whether the card menu has anything to offer: read-only, all it can do is open the card. */
+  const canMenu = () => !!ctx.hooks.cardMenu && (!ctx.frozen() || !!ctx.hooks.openCard)
 
-  function drawCard(entry, card, day) {
-    const now = ctx.now()
+  /** What a card's look depends on besides its own record: the labels, the day (for the due badge), the filter. */
+  const sigOf = (card, day, odd) => (card.labels ? labelEpoch : '') + '|' + (card.due ? day : '') + (odd ? '|kept' : '')
+
+  /** Draw a card. `odd`: the filter in force would hide it, and it is in view because it was just made here. */
+  function drawCard(entry, card, sig, now, odd) {
     const done = store.value(card, 'done') === true
     const labels = labelsOf(store, card)
     const due = dueInfo(store.value(card, 'due'), done, now)
@@ -84,10 +115,12 @@ export function mountLists(ctx) {
     const frozen = ctx.frozen()
     if (!entry.el) entry.el = h('article', { class: 'pf-card', test: 'card-tile', id: card.id, tabindex: 0 })
     entry.el.setAttribute('data-done', String(done))
+    entry.el.toggleAttribute('data-kept', odd)
     const badges = [
       due && h('span', { class: 'pf-badge', test: 'card-due', 'data-due': due.state, title: DUE_WORDS[due.state] }, icon('clock'), dueText(due, now)),
       store.value(card, 'desc') && h('span', { class: 'pf-badge', test: 'card-desc', title: 'This card has a description' }, icon('text')),
       checks.total > 0 && h('span', { class: 'pf-badge', test: 'card-checks', 'data-all': String(checks.done === checks.total), title: 'Checklist' }, icon('checks'), checks.done + '/' + checks.total),
+      odd && h('span', { class: 'pf-badge', test: 'card-kept', title: 'It stays in view until the filter changes' }, icon('eyeoff'), 'Not in the filter'),
     ].filter(Boolean)
     fill(
       entry.el,
@@ -98,15 +131,37 @@ export function mountLists(ctx) {
         button('', { class: 'pf-tick', test: 'card-done', icon: 'check', label: done ? 'Mark as not done' : 'Mark as done', 'aria-pressed': String(done), disabled: frozen }),
         h('span', { class: 'pf-card-title', test: 'card-title' }, title),
         num !== null && h('span', { class: 'pf-num', test: 'card-num' }, '#' + num),
-        ctx.hooks.cardMenu && !frozen && button('', { class: 'pf-icon-btn pf-card-edit', test: 'card-menu', icon: 'pen', label: 'Card actions' }),
+        canMenu() && button('', { class: 'pf-icon-btn pf-card-edit', test: 'card-menu', icon: 'pen', label: 'Card actions' }),
       ),
       badges.length > 0 && h('div', { class: 'pf-card-meta' }, badges),
     )
     entry.rec = card
-    entry.sig = sigOf(card, day)
+    entry.sig = sig
+    // A due date with a time of day turns overdue at that time, not at midnight.
+    entry.flipAt = due && due.timed && !done && due.date.getTime() > now ? due.date.getTime() : 0
+  }
+
+  /**
+   * Bring a whole column into view sideways. The browser does that for the control that takes the focus only when
+   * none of it was in view, so a list that hangs over the edge of the canvas would stay cut off, and the focus ring
+   * with it. Called where typing starts, and for the keyboard's focus; never under a press.
+   */
+  function whole(part) {
+    const frame = el.getBoundingClientRect()
+    const r = part.getBoundingClientRect()
+    if (r.left < frame.left || r.right > frame.right) part.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   // ---- the composer at the foot of a list ----
+
+  /** Scroll a list to its end. Tiles that were never drawn have an estimated height, so look again once they are. */
+  function toFoot(col, again = 2) {
+    col.box.scrollTop = col.box.scrollHeight
+    if (again < 1) return
+    requestAnimationFrame(() => {
+      if (col.el.isConnected && col.box.scrollTop + col.box.clientHeight < col.box.scrollHeight - 1) toFoot(col, again - 1)
+    })
+  }
 
   function closeComposer(refocus) {
     const col = cols.get(ui.composer)
@@ -115,17 +170,34 @@ export function mountLists(ctx) {
     if (col.composer && col.composer.input.value.trim()) drafts.set(col.id, col.composer.input.value)
     else drafts.delete(col.id)
     paintFoot(col)
-    if (refocus && col.foot.firstChild) col.foot.firstChild.focus()
+    if (refocus) (col.foot.firstChild || col.nameBtn).focus()
+  }
+
+  /**
+   * The inputs of a list need the list open: a collapsed one is expanded first, in one transaction, and drawn at
+   * once so that the input is there to take the focus. → false when the list is gone or could not be expanded
+   */
+  function unfold(col) {
+    const here = () => {
+      const rec = store.get(col.id)
+      return rec && rec.type === 'list' && store.value(rec, 'board') === boardId && store.value(rec, 'archived') !== true ? rec : null
+    }
+    if (here() && store.value(here(), 'collapsed') === true) ctx.act('Expand list', () => setListCollapsed(store, col.id, false)) // a failure is said in a toast
+    const rec = here()
+    if (!rec || store.value(rec, 'collapsed') === true) return false
+    if (col.shut || col.rec !== rec) paintColumn(col, rec, scene())
+    return true
   }
 
   function openComposer(listId) {
-    if (ctx.frozen() || !cols.has(listId)) return
+    const col = cols.get(listId)
+    if (ctx.frozen() || !col || !unfold(col)) return
     if (ui.composer && ui.composer !== listId) closeComposer(false)
     ui.composer = listId
-    const col = cols.get(listId)
     paintFoot(col)
     col.composer.input.focus()
-    col.box.scrollTop = col.box.scrollHeight
+    toFoot(col)
+    whole(col.el)
   }
 
   /** Add the titles as cards, in one transaction; the composer stays open for the next one. */
@@ -137,7 +209,12 @@ export function mountLists(ctx) {
     grow(input)
     col.toBottom = true
     ctx
-      .act(titles.length === 1 ? 'Add card' : 'Add cards', () => addCards(store, col.id, titles, { now: ctx.now }))
+      .act(titles.length === 1 ? 'Add card' : 'Add cards', () => {
+        const ids = addCards(store, col.id, titles, { now: ctx.now })
+        // Under a filter, a card that was just typed must not vanish: it stays in view until the filter changes.
+        if (ctx.filter()) for (const id of ids) kept.add(id)
+        return ids
+      })
       .then((ok) => {
         if (!ok && col.composer && col.composer.input === input && !input.value) {
           input.value = before // nothing was added: give the text back
@@ -199,7 +276,7 @@ export function mountLists(ctx) {
   }
 
   function paintFoot(col) {
-    const want = ctx.frozen() ? 'none' : ui.composer === col.id ? 'composer' : 'button'
+    const want = ctx.frozen() || col.shut ? 'none' : ui.composer === col.id ? 'composer' : 'button'
     if (col.footShown === want) return
     col.footShown = want
     col.composer = null
@@ -212,7 +289,15 @@ export function mountLists(ctx) {
     }
   }
 
-  // ---- the list header ----
+  // ---- the list header, and the strip of a collapsed list ----
+
+  /** Whether the list is drawn as a strip: it is collapsed in the store, and the workspace can be written to. */
+  const folded = (col) => !ctx.frozen() && store.value(col.rec, 'collapsed') === true
+
+  /** Collapse or expand a list: one transaction. */
+  function fold(col, shut) {
+    if (!ctx.frozen()) ctx.act(shut ? 'Collapse list' : 'Expand list', () => setListCollapsed(store, col.id, shut))
+  }
 
   function endRename(col, save) {
     if (ui.renaming !== col.id) return
@@ -226,11 +311,12 @@ export function mountLists(ctx) {
 
   function startRename(listId) {
     const col = cols.get(listId)
-    if (!col || ctx.frozen()) return
+    if (!col || ctx.frozen() || !unfold(col)) return
     ui.renaming = listId
     paintHead(col)
     col.nameInput.focus()
     col.nameInput.select()
+    whole(col.el)
   }
 
   function paintHead(col) {
@@ -265,48 +351,86 @@ export function mountLists(ctx) {
     }
     col.nameInput = null
     col.nameBtn.textContent = name || 'Untitled list'
-    col.nameBtn.title = name
+    col.nameBtn.title = col.shut ? (name || 'Untitled list') + ' (collapsed: press to expand)' : name
+    // On a strip the name is the control that expands the list; on an open list it renames.
+    if (col.shut) col.nameBtn.setAttribute('aria-expanded', 'false')
+    else col.nameBtn.removeAttribute('aria-expanded')
     if (col.title.firstChild !== col.nameBtn) fill(col.title, col.nameBtn)
   }
 
   function makeColumn(list) {
-    const col = { id: list.id, rec: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: -1 }
-    col.nameBtn = h('button', { type: 'button', class: 'pf-list-name', test: 'list-name', onclick: () => startRename(col.id) })
+    const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null }
+    col.nameBtn = h('button', { type: 'button', class: 'pf-list-name', test: 'list-name', onclick: () => (col.shut ? fold(col, false) : startRename(col.id)) })
     col.title = h('h2', { class: 'pf-list-title' }, col.nameBtn)
     col.countEl = h('span', { class: 'pf-count', test: 'list-count' })
-    col.menuBtn = ctx.hooks.listMenu && button('', { class: 'pf-icon-btn', test: 'list-menu', icon: 'more', label: 'List actions', 'aria-haspopup': 'menu', onclick: () => ctx.hooks.listMenu(col.id, col.menuBtn) })
-    col.head = h('header', { class: 'pf-list-head' }, col.title, col.countEl, col.menuBtn)
+    col.foldBtn = !ctx.frozen() && button('', { class: 'pf-icon-btn pf-list-fold', test: 'list-collapse', icon: 'collapse', label: 'Collapse list', onclick: () => fold(col, true) })
+    col.menuBtn = ctx.hooks.listMenu && button('', { class: 'pf-icon-btn pf-list-menu', test: 'list-menu', icon: 'more', label: 'List actions', 'aria-haspopup': 'menu', onclick: () => ctx.hooks.listMenu(col.id, col.menuBtn) })
+    // A strip is one target: a press anywhere on it but on its menu button expands the list.
+    const onStrip = (event) => {
+      if (col.shut && !event.target.closest('button, input')) fold(col, false)
+    }
+    col.head = h('header', { class: 'pf-list-head', onclick: onStrip }, col.title, h('span', { class: 'pf-list-open', 'aria-hidden': 'true' }, icon('expand')), col.countEl, col.foldBtn, col.menuBtn)
     col.box = h('div', { class: 'pf-cards', test: 'list-cards' })
+    col.note = h('p', { class: 'pf-list-note', test: 'list-note', hidden: true }, 'No matching cards')
     col.foot = h('footer', { class: 'pf-list-foot' })
-    col.el = h('section', { class: 'pf-list', test: 'list-column', id: list.id }, col.head, col.box, col.foot)
+    col.el = h('section', { class: 'pf-list', test: 'list-column', id: list.id }, col.head, col.box, col.note, col.foot)
     cols.set(list.id, col)
     return col
   }
 
-  function paintColumn(col, list, day) {
-    if (col.rec !== list) {
-      col.rec = list
-      paintHead(col)
+  /** Bring one column in line with the store. `view` is the scene() it is painted in. */
+  function paintColumn(col, list, view) {
+    const renamed = col.rec !== list
+    if (col.rec && store.value(col.rec, 'collapsed') !== true && store.value(list, 'collapsed') === true) {
+      // The list was collapsed just now, here or elsewhere: its open inputs go with it. What was typed into the
+      // composer is kept for the next time it opens; a half-typed name is dropped.
+      if (ui.composer === col.id) {
+        ui.composer = null
+        if (col.composer && col.composer.input.value.trim()) drafts.set(col.id, col.composer.input.value)
+      }
+      if (ui.renaming === col.id) ui.renaming = null
     }
-    const shown = cardsOf(store, list.id, ctx.filter(), ctx.now())
-    let at = 0
-    for (const card of shown) {
+    col.rec = list
+    const shut = folded(col)
+    if (renamed || shut !== col.shut) {
+      const inside = shut && col.shut === false && col.el.contains(document.activeElement) ? document.activeElement : null
+      col.shut = shut
+      col.el.toggleAttribute('data-collapsed', shut)
+      paintHead(col)
+      // What had the focus in a list that turns into a strip and is not part of the strip (a card, "Collapse list",
+      // the composer) hands the focus to the name on the strip; the menu button keeps it.
+      if (inside && (!inside.isConnected || inside.getClientRects().length === 0)) col.nameBtn.focus({ preventScroll: true })
+    }
+    const all = cardsOf(store, list.id, null, view.now)
+    let shown = 0
+    let at = col.box.firstElementChild
+    for (const card of all) {
+      let odd = false
+      if (view.filter && !matches(store, card, view.filter, view.now)) {
+        if (!kept.has(card.id)) continue
+        odd = true
+      }
+      shown++
       let entry = cards.get(card.id)
-      if (!entry) cards.set(card.id, (entry = { el: null, rec: null, sig: '', seen: 0 }))
-      if (entry.rec !== card || touched.has(card.id) || entry.sig !== sigOf(card, day)) drawCard(entry, card, day)
+      if (!entry) cards.set(card.id, (entry = { el: null, rec: null, sig: '', seen: 0, flipAt: 0 }))
+      const sig = sigOf(card, view.day, odd)
+      if (entry.rec !== card || entry.sig !== sig || touched.has(card.id) || (entry.flipAt && entry.flipAt <= view.now)) drawCard(entry, card, sig, view.now, odd)
       entry.seen = round
-      const here = col.box.children[at]
-      if (here !== entry.el) place(col.box, entry.el, here || null)
-      at++
+      if (entry.flipAt && entry.flipAt < nextFlip) nextFlip = entry.flipAt
+      if (at === entry.el) at = at.nextElementSibling
+      else place(col.box, entry.el, at)
     }
     const limit = store.value(list, 'wip')
-    const count = limit ? shown.length + '/' + limit : String(shown.length)
+    const count = view.filter ? shown + ' of ' + all.length : limit ? all.length + '/' + limit : String(all.length)
     if (col.count !== count) {
       col.count = count
       col.countEl.textContent = count
-      col.countEl.title = shown.length === 1 ? '1 card' : shown.length + ' cards' + (limit ? ', limit ' + limit : '')
+      col.countEl.title = (view.filter ? shown + ' of ' + all.length + (all.length === 1 ? ' card' : ' cards') + ' shown by the filter' : all.length === 1 ? '1 card' : all.length + ' cards') + (limit ? ', limit ' + limit : '')
+      col.countEl.toggleAttribute('data-long', count.length > 4)
     }
-    col.countEl.setAttribute('data-over', String(!!limit && shown.length > limit))
+    col.countEl.setAttribute('data-over', String(!!limit && all.length > limit))
+    const none = !!view.filter && !shut && shown === 0 && all.length > 0
+    if (col.note.hidden === none) col.note.hidden = !none
     paintFoot(col)
   }
 
@@ -323,6 +447,7 @@ export function mountLists(ctx) {
     ui.adding = true
     paintNewList()
     newList.input.focus()
+    whole(newListEl)
   }
 
   function submitList() {
@@ -389,6 +514,7 @@ export function mountLists(ctx) {
     cols.clear()
     cards.clear()
     drafts.clear()
+    kept.clear()
     ui.composer = null
     ui.renaming = null
     ui.adding = false
@@ -396,6 +522,7 @@ export function mountLists(ctx) {
   }
 
   function touch(event) {
+    stale = true
     for (const change of event.changes) {
       if (change.type !== 'check') continue
       const rec = change.after || change.before
@@ -403,10 +530,60 @@ export function mountLists(ctx) {
     }
   }
 
+  /**
+   * Due badges read differently once the local day has changed or a due time has passed: wake up then and repaint.
+   * A machine that slept through the moment is caught when the page is shown again (below).
+   */
+  function arm(now) {
+    const midnight = new Date(now)
+    midnight.setHours(24, 0, 0, 0)
+    const at = Math.min(midnight.getTime(), nextFlip)
+    if (at === wakeAt) return
+    wakeAt = at
+    clearTimeout(wakeTimer)
+    wakeTimer = setTimeout(() => {
+      wakeAt = 0
+      ctx.schedule()
+    }, Math.max(0, at - now) + WAKE_SLACK_MS)
+  }
+
+  /** Scroll a card into view, in its list and on the canvas, and focus its tile (see mountLists). */
+  function reveal(cardId) {
+    const card = store.get(cardId)
+    const col = card ? cols.get(store.value(card, 'list')) : null
+    const entry = cards.get(cardId)
+    if (!col || !col.el.isConnected) return
+    if (col.shut) {
+      col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      col.nameBtn.focus({ preventScroll: true })
+      return
+    }
+    if (!entry || !entry.el.isConnected) return
+    const show = () => {
+      col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      entry.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    show()
+    entry.el.focus({ preventScroll: true })
+    // Far down a long list the way there was measured on estimated heights: look again once the tiles are drawn.
+    requestAnimationFrame(() => {
+      if (entry.el.isConnected && document.activeElement === entry.el) show()
+    })
+  }
+
+  ctx.hooks.focusCard = (cardId) => {
+    if (stale) {
+      wantFocus = cardId // the card may not have its tile, or its place, yet: after the repaint
+      ctx.schedule()
+    } else reveal(cardId)
+  }
+
   function paint(board) {
     if (!board) {
       reset()
       boardId = null
+      stale = false
+      wantFocus = null
       return
     }
     painting++
@@ -426,8 +603,14 @@ export function mountLists(ctx) {
         labelsSeen = labels
         labelEpoch++
       }
-      const day = new Date(ctx.now()).toDateString()
+      const view = scene()
+      const key = view.filter ? JSON.stringify(view.filter) : ''
+      if (key !== filterKey) {
+        filterKey = key
+        kept.clear()
+      }
       round++
+      nextFlip = Infinity
 
       const lists = listsOf(store, board.id)
       listCount = lists.length
@@ -440,21 +623,20 @@ export function mountLists(ctx) {
         col.el.remove()
         cols.delete(col.id)
       }
-      let at = 0
+      let at = el.firstElementChild
       for (const list of lists) {
         const col = cols.get(list.id) || makeColumn(list)
-        paintColumn(col, list, day)
-        const here = el.children[at]
-        if (here !== col.el) {
+        paintColumn(col, list, view)
+        if (at === col.el) at = at.nextElementSibling
+        else {
           const top = col.box.scrollTop
-          place(el, col.el, here || null)
+          place(el, col.el, at)
           if (col.box.scrollTop !== top) col.box.scrollTop = top
         }
         if (col.toBottom) {
           col.toBottom = false
-          col.box.scrollTop = col.box.scrollHeight
+          if (!col.shut) toFoot(col)
         }
-        at++
       }
       for (const [id, entry] of cards) {
         if (entry.seen === round) continue
@@ -472,13 +654,26 @@ export function mountLists(ctx) {
       } else if (toEnd) el.scrollLeft = el.scrollWidth
       toEnd = false
 
-      if (active && active.isConnected && document.activeElement !== active) {
-        active.focus({ preventScroll: true })
-        if (caret) setCaret(active, caret[0], caret[1])
-      } else if (active && !active.isConnected && trail && trail[1]) {
-        const again = el.querySelector('[data-id="' + trail[0] + '"] [data-test="' + trail[1] + '"]')
-        if (again && !again.disabled) again.focus({ preventScroll: true })
+      // The focus goes back to what had it, unless the paint itself has handed it on inside the canvas.
+      const now = document.activeElement
+      if (active && now !== active && !(now && el.contains(now))) {
+        if (active.isConnected) {
+          active.focus({ preventScroll: true })
+          if (caret) setCaret(active, caret[0], caret[1])
+        } else if (trail && trail[1]) {
+          const where = '[data-id="' + trail[0] + '"]'
+          const what = '[data-test="' + trail[1] + '"]'
+          const again = el.querySelector(where + what + ', ' + where + ' ' + what)
+          if (again && !again.disabled) again.focus({ preventScroll: true })
+        }
       }
+      stale = false
+      if (wantFocus) {
+        const id = wantFocus
+        wantFocus = null
+        reveal(id)
+      }
+      arm(view.now)
     } finally {
       painting--
     }
@@ -504,6 +699,37 @@ export function mountLists(ctx) {
     if (event.key !== 'Enter' || !event.target.classList || !event.target.classList.contains('pf-card') || !ctx.hooks.openCard) return
     event.preventDefault()
     ctx.hooks.openCard(event.target.getAttribute('data-id'), event.target)
+  })
+  // The right mouse button and the context-menu key (the browser makes one event of both) open the menu of the card
+  // or of the list under them, where another module offers one. Otherwise, and in a text field, the browser's own
+  // menu shows. A finger held down picks a card up instead (src/app/board/drag.js).
+  el.addEventListener('contextmenu', (event) => {
+    if (event.pointerType === 'touch' || isTextField(event.target) || (ctx.drag && ctx.drag.active())) return
+    const cardEl = event.target.closest('.pf-card')
+    if (cardEl) {
+      const id = cardEl.getAttribute('data-id')
+      if (!canMenu() || !store.get(id)) return
+      event.preventDefault()
+      ctx.hooks.cardMenu(id, cardEl)
+      return
+    }
+    const head = event.target.closest('.pf-list-head')
+    const col = head && cols.get(head.parentNode.getAttribute('data-id'))
+    if (!col || !ctx.hooks.listMenu) return
+    event.preventDefault()
+    ctx.hooks.listMenu(col.id, col.menuBtn || col.nameBtn)
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) ctx.schedule() // the day may have changed while the page was out of sight
+  })
+  // With the keyboard, the column of the control that takes the focus comes into view whole. (Not with a pointer:
+  // the canvas must not move under a press.)
+  document.addEventListener('keydown', () => (keyed = true), true)
+  document.addEventListener('pointerdown', () => (keyed = false), true)
+  el.addEventListener('focusin', (event) => {
+    if (!keyed || painting) return
+    const part = event.target.closest('.pf-list, .pf-newlist')
+    if (part && part.parentNode === el) whole(part)
   })
 
   return { el, paint, touch, openComposer, startRename, openNewList, closeInputs }

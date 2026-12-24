@@ -1,45 +1,35 @@
 // The file bar (docs/BOARD.md, "the file is the product's special trait"): a chip in the top bar that always says
-// whether the work is in the file, and banners under the top bar when something about the file needs a decision.
-// It shows what the engine says (planfile.file.status, planfile.file.draft, the events) and calls the file methods
-// from inside the click, as pickers and permission requests demand. It never touches the file itself.
+// whether the work is in the file and opens the file menu, and banners under the top bar when something about the
+// file needs a decision. It shows what the engine says (planfile.file.status, planfile.file.draft, the events) and
+// calls the file methods from inside the click, as pickers and permission requests demand. It never touches the
+// file itself. Every sentence comes from src/app/board/filewords.js.
+//
+// The engine's events are listened to from the moment the bar is mounted, which is before the engine hands out the
+// events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
+// draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
+import { chipWords, count, errorWords, fitNotices, notices } from './filewords.js'
+import { stampTime } from '../../core/clock.js'
 
-/** What went wrong with a chosen file, in words for the person who chose it. */
-const PICK_ERRORS = {
-  E_DIFFERENT_DOC: 'That file holds a different workspace. Pick the file this page was opened from.',
-  E_NOT_PLANFILE: 'That file is not a Planfile file. Pick the file this page was opened from.',
-  E_NEWER_SCHEMA: 'That file was saved by a newer Planfile than this page runs.',
-  E_MIGRATION: 'That file was saved by a Planfile too old for this page to read.',
-}
+/** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
+const MAX_BANNERS = 2
 
-function when(iso) {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const sameDay = date.toDateString() === new Date().toDateString()
-  return sameDay ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
+const BARS = new WeakMap() // board context → what its file bar offers the file menu
 
-/** The chip: [icon, label, tooltip] for a status. */
-function chipOf(st) {
-  const name = st.fileName || 'the file'
-  switch (st.state) {
-    case 'linked':
-      if (st.saving) return ['sync', 'Saving…', 'Saving into ' + name]
-      if (st.dirty) return ['dot', 'Unsaved changes', 'Changes are about to be saved into ' + name]
-      return ['saved', 'Saved', 'Everything is saved in ' + name + (st.lastSavedAt ? ' (last saved ' + when(st.lastSavedAt) + ')' : '')]
-    case 'needs-permission':
-      return ['lock', 'Saving paused', 'The browser needs your permission to save into ' + name]
-    case 'error':
-      return ['warn', 'Could not save', 'The last save into ' + name + ' failed']
-    case 'conflict':
-      return ['warn', 'Not saving', name + ' cannot be used right now']
-    case 'readonly-newer':
-      return ['lock', 'Read-only', 'This file was saved by a newer Planfile']
-    case 'unsupported':
-      return ['warn', 'Not saved to file', 'This browser cannot save into the file']
-    default:
-      return ['file', 'Not saved to file', 'This page is not connected to its file yet']
-  }
+/**
+ * The file bar of the board `ctx`, for the file menu (src/app/board/filemenu.js):
+ * { env(), run(key, name), watch(fn), buttons, openers }
+ *   env()           the file state as src/app/board/filewords.js takes it
+ *   run(key, name)  do what the banner button `key` does (connect, allow, retry, download, restore, discard,
+ *                   reload, details, dismiss; `name` is the notice a dismiss puts away)
+ *   watch(fn)       call fn() whenever anything a notice or the menu shows may have changed
+ *   buttons         key → the label of that button
+ *   openers         { journal }: set by the file menu, so that a toast of the bar can open the journal
+ *   journalShown(on) the conflict journal opened or closed: while it is open no toast points at it
+ *   appInFile(b)    remember that the app in the file is now the build `b`
+ */
+export function fileBar(ctx) {
+  return BARS.get(ctx) || null
 }
 
 /**
@@ -48,102 +38,176 @@ function chipOf(st) {
  * engine (it is called on every status, change and file event; a banner that has not changed keeps its elements).
  */
 export function mountFilebar(ctx) {
-  const { planfile } = ctx
+  const { planfile, store } = ctx
   const file = planfile.file
   const drawn = new Map() // banner name → { el, sig }
+  const put = new Set() // the notices put away for this visit
+  const watchers = []
+  const openers = { journal: null }
   let reload = null // why a reload is asked for: 'app-updated', 'newer-schema' or 'app-changed'
+  let storageOff = false
+  let skew = null // { stamp, at, time } of the last clock-skew event
+  let fileBuild = null // the build the file is known to carry, when it is not this page's
+  let countedAt = -1
+  let bad = 0
+  let lost = 0
+  let replaced = 0 // journal entries since the last toast about them
+  let replacedTimer = 0
+  let journalOpen = false // the conflict journal is on screen: no toast points at it
+  let journalToast = null
 
+  const openMenu = () => {
+    if (ctx.hooks.openFileMenu) ctx.hooks.openFileMenu(chip)
+  }
   const chipIcon = h('span', { class: 'pf-file-icon' })
   const chipText = h('span', { class: 'pf-file-text', test: 'file-status' })
   const chipName = h('span', { class: 'pf-file-name', test: 'file-name' })
-  const chip = h('div', { class: 'pf-file', test: 'file-chip' }, chipIcon, chipText, chipName)
+  const chip = h('button', { type: 'button', class: 'pf-file', test: 'file-chip', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: openMenu }, chipIcon, chipText, chipName, h('span', { class: 'pf-file-caret' }, icon('down')))
   const banners = h('div', { class: 'pf-banners', test: 'banners' })
 
-  const pickError = (err) => (err && PICK_ERRORS[err.code]) || undefined
-  const ACTIONS = {
-    connect: ['file-connect', 'Connect file', () => ctx.act('Connect file', () => file.pickAndLink(), pickError)],
-    allow: ['file-allow', 'Allow saving', () => ctx.act('Allow saving', () => file.reconnect(), pickError)],
-    retry: ['file-retry', 'Try again', () => ctx.act('Save', () => file.saveNow())],
-    download: ['file-download', 'Download a copy', () => ctx.act('Download a copy', () => void file.downloadCopy())],
-    restore: ['draft-restore', 'Restore', () => ctx.act('Restore unsaved changes', () => file.restoreDraft())],
-    discard: ['draft-discard', 'Discard', () => ctx.act('Discard unsaved changes', () => file.discardDraft())],
-    reload: ['reload-now', 'Reload', () => window.location.reload()],
+  function env() {
+    const st = file.status
+    if (store.version !== countedAt) {
+      countedAt = store.version
+      bad = store.problems.length
+      lost = store.orphans().length
+    }
+    const dismissed = Array.from(put)
+    if (bad + lost > 0 && ctx.state.get('fileProblemsSeen') === bad + lost) dismissed.push('problems')
+    return {
+      state: st.state,
+      dirty: st.dirty,
+      saving: st.saving,
+      fileName: st.fileName,
+      lastSavedAt: st.lastSavedAt,
+      error: st.error,
+      frozen: store.readonly === true,
+      draft: file.draft,
+      canPick: typeof window.showOpenFilePicker === 'function',
+      canSavePick: typeof window.showSaveFilePicker === 'function',
+      reload,
+      storageOff,
+      skew,
+      problems: bad,
+      orphans: lost,
+      journal: planfile.journal.length,
+      dismissed,
+      diagnostics: typeof ctx.showDiagnostics === 'function',
+      now: ctx.now(),
+      build: planfile.build,
+      fileBuild,
+    }
   }
 
-  /** The banners the engine's state calls for, most pressing first: [name, kind, icon, title, text, actions]. */
-  function wanted(st) {
-    const out = []
-    const name = st.fileName || 'the file'
-    const frozen = planfile.store.readonly === true
-    // One reload banner at most: a file that became newer outranks an app that was merely replaced.
-    const newer = (st.state === 'readonly-newer' && !frozen) || reload === 'newer-schema'
-    if (newer) out.push(['reload', 'warn', 'warn', 'A newer Planfile changed this file.', 'Saving has stopped. Reload to carry on; your latest changes are kept in this browser.', ['reload']])
-    else if (reload) out.push(['reload', 'info', 'sync', 'The app in this file was updated.', 'Reload to use the new version.', ['reload']])
-    if (st.state === 'readonly-newer') {
-      if (frozen) out.push(['readonly', 'warn', 'lock', 'Read-only.', 'This file was saved by a newer Planfile. You can look around, but changes need the newer app.', []])
-    } else if (st.state === 'unlinked') {
-      out.push(['connect', 'info', 'file', 'Connect this page to its file.', 'Then every change is saved into it. Until then, changes stay in this browser.', ['connect']])
-    } else if (st.state === 'needs-permission') {
-      out.push(['permission', 'warn', 'lock', 'Saving is paused.', 'The browser needs your OK to save into ' + name + '.', ['allow']])
-    } else if (st.state === 'error') {
-      out.push(['error', 'warn', 'warn', 'Could not save into ' + name + '.', 'Your changes are kept in this browser, and Planfile keeps trying.' + (st.error && st.error.message ? ' (' + st.error.message + ')' : ''), ['retry']])
-    } else if (st.state === 'conflict') {
-      const other = st.error && st.error.code === 'E_DIFFERENT_DOC'
-      out.push(['conflict', 'warn', 'warn', other ? name + ' now holds a different workspace.' : name + ' cannot be read right now.', 'Nothing is saved into it. Your changes are kept in this browser.', ['download']])
-    } else if (st.state === 'unsupported') {
-      out.push(['unsupported', 'warn', 'warn', 'This browser cannot save into the file.', 'Download a copy to keep your changes, or open the file in Chrome or Edge.', ['download']])
-    }
-    const draft = file.draft
-    if (draft && !frozen) {
-      const at = when(draft.at)
-      out.push(['draft', 'info', 'history', 'Unsaved changes from an earlier session', (at ? 'were found (' + at + ').' : 'were found.') + (draft.baseMatches ? '' : ' They were made on another version of this file.'), ['restore', 'discard']])
-    }
-    return out
+  const explain = (op) => (err) => errorWords(err, op) || undefined
+  const say = (text, key) => ctx.layers.toast(text, { key })
+
+  /** After a click that asked the engine to save: a save that failed again is said, since nothing else changes. */
+  function afterSave(st) {
+    if (!st || st.state !== 'error') return
+    const why = errorWords(st.error, 'status') || (st.error && st.error.message) || ''
+    ctx.layers.toast('That did not work either' + (why ? ': ' + why : '.') + (storageOff ? '' : ' Your changes are still kept in this browser.'), { kind: 'error', key: 'file-save' })
   }
 
-  function bannerEl([name, kind, glyph, title, text, actions]) {
+  const RUN = {
+    connect: () => ctx.act('Connect file', () => file.pickAndLink(), explain('connect')),
+    allow: () =>
+      ctx.act(
+        'Allow saving',
+        async () => {
+          const st = await file.reconnect()
+          // The browser said no without an error: the engine answers with the unchanged status.
+          if (st && st.state === 'needs-permission') ctx.layers.toast('Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow.', { kind: 'error', key: 'file-allow' })
+        },
+        explain('allow'),
+      ),
+    retry: () => ctx.act('Save', async () => afterSave(await file.saveNow()), explain('save')),
+    download: () => ctx.act('Download a copy', () => void file.downloadCopy(), explain('download')),
+    restore: () =>
+      ctx.act(
+        'Restore unsaved changes',
+        async () => {
+          const done = await file.restoreDraft()
+          const n = (done && done.changes) || 0
+          const lostNow = (done && done.conflicts) || 0
+          say((n ? 'Unsaved changes restored: ' + count(n, 'item') + ' changed.' : 'The unsaved changes held nothing that is not here already.') + (lostNow ? ' ' + count(lostNow, 'value') + ' here ' + (lostNow === 1 ? 'was' : 'were') + ' replaced; the conflict journal in the file menu lists ' + (lostNow === 1 ? 'it' : 'them') + '.' : ''), 'draft')
+        },
+        explain('draft'),
+      ),
+    discard: () => ctx.act('Discard unsaved changes', () => file.discardDraft(), explain('draft')),
+    reload: () => window.location.reload(),
+    options: openMenu,
+    details: () => {
+      if (typeof ctx.showDiagnostics === 'function') ctx.showDiagnostics(true)
+    },
+    dismiss: (name) => {
+      if (name === 'problems') ctx.state.set({ fileProblemsSeen: bad + lost })
+      else put.add(name)
+      paint()
+    },
+  }
+
+  /** The buttons of a banner: key → [data-test, label]. */
+  const BUTTONS = {
+    connect: ['file-connect', 'Connect file'],
+    allow: ['file-allow', 'Allow saving'],
+    retry: ['file-retry', 'Try again'],
+    download: ['file-download', 'Download a copy'],
+    restore: ['draft-restore', 'Restore'],
+    discard: ['draft-discard', 'Discard'],
+    reload: ['reload-now', 'Reload'],
+    options: ['banner-options', 'Other ways out'],
+    details: ['banner-details', 'Show details'],
+    dismiss: ['banner-dismiss', 'Got it'],
+  }
+
+  function bannerEl(notice, left) {
+    const actions = notice.actions.map((key, i) => button(BUTTONS[key][1], { class: 'pf-btn ' + (i === 0 && key !== 'dismiss' ? 'pf-primary' : 'pf-quiet'), test: BUTTONS[key][0], onclick: () => RUN[key](notice.name) }))
+    if (left > 0) actions.push(button(left + ' more', { class: 'pf-btn pf-quiet', test: 'banner-more', title: count(left, 'more notice') + ' about this file. Open the file menu to read ' + (left === 1 ? 'it' : 'them') + '.', onclick: openMenu }))
     return h(
       'div',
-      { class: 'pf-banner', test: 'banner-' + name, 'data-kind': kind, role: kind === 'warn' ? 'alert' : 'status' },
-      h('div', { class: 'pf-banner-main' }, icon(glyph), h('p', { class: 'pf-banner-text' }, h('strong', null, title), ' ', text)),
-      actions.length > 0 && h('div', { class: 'pf-banner-actions' }, actions.map((key, i) => button(ACTIONS[key][1], { class: 'pf-btn ' + (i === 0 ? 'pf-primary' : 'pf-quiet'), test: ACTIONS[key][0], onclick: ACTIONS[key][2] }))),
+      { class: 'pf-banner', test: 'banner-' + notice.name, 'data-kind': notice.kind, role: notice.kind === 'warn' ? 'alert' : 'status' },
+      h('div', { class: 'pf-banner-main' }, icon(notice.icon), h('p', { class: 'pf-banner-text' }, h('strong', null, notice.title), ' ', notice.text)),
+      actions.length > 0 && h('div', { class: 'pf-banner-actions' }, actions),
     )
   }
 
   function paint() {
-    const st = file.status
-    const [glyph, label, tip] = chipOf(st)
-    const save = st.state !== 'linked' ? '' : st.saving ? 'saving' : st.dirty ? 'dirty' : 'saved'
+    const now = env()
+    const [glyph, label, tip] = chipWords(now, now.now)
+    const save = now.state !== 'linked' ? '' : now.saving ? 'saving' : now.dirty ? 'dirty' : 'saved'
     if (chip.getAttribute('data-icon') !== glyph) {
       chip.setAttribute('data-icon', glyph)
       fill(chipIcon, icon(glyph))
     }
-    chip.setAttribute('data-state', st.state)
+    chip.setAttribute('data-state', now.state)
     chip.setAttribute('data-save', save)
-    chip.setAttribute('title', tip)
-    chip.setAttribute('aria-label', label + '. ' + tip)
+    chip.setAttribute('title', tip + '. Click for everything about the file.')
+    chip.setAttribute('aria-label', label + '. ' + tip + '. File menu.')
     if (chipText.textContent !== label) chipText.textContent = label
-    const shownName = st.state === 'linked' || st.state === 'error' || st.state === 'needs-permission' ? st.fileName || '' : ''
+    const shownName = now.state === 'linked' || now.state === 'error' || now.state === 'needs-permission' ? now.fileName || '' : ''
     if (chipName.textContent !== shownName) chipName.textContent = shownName
 
-    const list = wanted(st)
-    const names = new Set(list.map((b) => b[0]))
+    const { shown, left } = fitNotices(notices(now), MAX_BANNERS)
+    const names = new Set(shown.map((n) => n.name))
     for (const [name, entry] of drawn) {
       if (names.has(name)) continue
       entry.el.remove()
       drawn.delete(name)
     }
-    list.forEach((spec, at) => {
-      const sig = JSON.stringify(spec)
-      let entry = drawn.get(spec[0])
+    shown.forEach((notice, at) => {
+      const more = at === shown.length - 1 ? left : 0
+      const sig = JSON.stringify([notice, more])
+      let entry = drawn.get(notice.name)
       if (!entry || entry.sig !== sig) {
-        const el = bannerEl(spec)
+        const el = bannerEl(notice, more)
         if (entry) entry.el.replaceWith(el)
         entry = { el, sig }
-        drawn.set(spec[0], entry)
+        drawn.set(notice.name, entry)
       }
       if (banners.children[at] !== entry.el) banners.insertBefore(entry.el, banners.children[at] || null)
     })
+    for (const fn of watchers) fn()
   }
 
   planfile.on('status', paint)
@@ -152,17 +216,66 @@ export function mountFilebar(ctx) {
     reload = (e && e.reason) || 'newer-schema'
     paint()
   })
-  planfile.on('app-changed', () => {
+  planfile.on('app-changed', (e) => {
     if (!reload) reload = 'app-changed'
+    if (e && typeof e.build === 'string') fileBuild = e.build
     paint()
   })
   // A failed write is told by the state it leaves behind (a banner). What no banner tells goes into a toast.
   planfile.on('error', (e) => {
     const state = file.status.state
     if (state === 'error' || state === 'conflict' || state === 'needs-permission' || state === 'readonly-newer') return paint()
-    return ctx.layers.toast('The file could not be checked: ' + ((e && e.message) || 'unknown error'), { kind: 'error', key: 'file-error' })
+    return ctx.layers.toast('The file could not be checked: ' + (errorWords(e, 'watch') || (e && e.message) || 'unknown error'), { kind: 'error', key: 'file-error' })
   })
-  planfile.on('storage-unavailable', () => ctx.layers.toast('This browser is not letting Planfile keep unsaved changes between visits. Connect the file to be safe.', { kind: 'error', key: 'storage' }))
+  planfile.on('storage-unavailable', () => {
+    storageOff = true
+    paint()
+  })
+  planfile.on('clock-skew', (e) => {
+    const stamp = e && typeof e.stamp === 'string' ? e.stamp : ''
+    const time = stamp ? stampTime(stamp) : NaN
+    skew = { stamp, at: (e && e.at) || '', time: Number.isFinite(time) ? time : 0 }
+    put.delete('skew')
+    paint()
+  })
+  // A merge with the file replaced something this page held: said once per merge, with the way to the journal.
+  // (A merge the person asked for from the file menu, and a restored draft, report their own losses.)
+  planfile.on('conflict', (entry) => {
+    if (!entry || entry.source === 'merge' || entry.source === 'draft') return
+    if (journalOpen) return // the open journal shows the new entry itself
+    replaced++
+    clearTimeout(replacedTimer)
+    replacedTimer = setTimeout(() => {
+      const n = replaced
+      replaced = 0
+      if (journalOpen || n === 0) return
+      journalToast = ctx.layers.toast(count(n, 'change') + ' of yours ' + (n === 1 ? 'was' : 'were') + ' replaced by ' + (n === 1 ? 'a later one' : 'later ones') + ' from the file.', { key: 'file-journal', action: openers.journal ? 'Show' : undefined, onAction: () => openers.journal && openers.journal() })
+    }, 50)
+  })
+  planfile.on('change', (event) => {
+    // A workspace that was replaced (another file was opened) starts with a clean slate of notices.
+    if (event && event.origin === 'load') {
+      put.clear()
+      fileBuild = null
+    }
+    countedAt = -1
+  })
+
+  BARS.set(ctx, {
+    env,
+    run: (key, name) => RUN[key](name),
+    watch: (fn) => void watchers.push(fn),
+    buttons: Object.fromEntries(Object.keys(BUTTONS).map((key) => [key, BUTTONS[key][1]])),
+    openers,
+    journalShown(on) {
+      journalOpen = !!on
+      if (on && journalToast) journalToast.close()
+      if (on) journalToast = null
+    },
+    appInFile(build) {
+      fileBuild = build
+    },
+  })
 
   return { chip, banners, paint }
 }

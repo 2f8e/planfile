@@ -199,8 +199,17 @@ export function createLayers() {
       if (before && before.isConnected && typeof before.focus === 'function') before.focus()
     }
     const offEscape = onEscape(shut)
+    // A press on the backdrop closes the sheet when it is let go there: closing on the way down would hand the
+    // focus back to the opener and lose it again to the rest of the same press. A press that began inside the sheet
+    // (selecting text, say) or that closed a popover does not count.
+    let pressed = false
     wrap.addEventListener('pointerdown', (event) => {
-      if (event.target === wrap && event.timeStamp !== popShutAt) shut()
+      pressed = event.target === wrap && event.timeStamp !== popShutAt
+    })
+    wrap.addEventListener('click', (event) => {
+      const close = pressed && event.target === wrap
+      pressed = false
+      if (close) shut()
     })
     body.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return
@@ -223,7 +232,7 @@ export function createLayers() {
     build(body, shut)
     if (entry.open) {
       const first = (opts.focus && body.querySelector(opts.focus)) || body
-      first.focus()
+      first.focus({ preventScroll: true }) // a sheet taller than the window opens at its top
     }
     return { el: body, body, close: shut, isOpen: () => entry.open }
   }

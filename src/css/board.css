@@ -70,8 +70,8 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-banner .pf-btn.pf-quiet:hover { background: var(--pf-press); }
 
 /* ---- canvas and lists ---- */
-.pf-canvas { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--pf-scroll-board) transparent; }
-.pf-list { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); max-height: 100%; display: flex; flex-direction: column; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); color: var(--pf-text); }
+.pf-canvas { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--pf-scroll-board) transparent; user-select: none; -webkit-user-select: none; }
+.pf-list { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); max-height: 100%; display: flex; flex-direction: column; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); color: var(--pf-text); scroll-margin: 0 16px; }
 .pf-list-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 8px 2px 4px; cursor: grab; user-select: none; -webkit-user-select: none; }
 .pf-list-title { flex: 1; display: flex; min-width: 0; margin: 0; font: inherit; }
 .pf-list-name { max-width: 100%; padding: 6px 8px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 600 14px/20px var(--pf-font); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
@@ -79,20 +79,49 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-list-name-input { height: 32px; padding: 0 8px; font-weight: 600; }
 .pf-count { flex: none; min-width: 24px; height: 20px; margin-right: 4px; padding: 0 6px; border-radius: 10px; background: var(--pf-hover); color: var(--pf-muted); font: 600 12px/20px var(--pf-font); font-variant-numeric: tabular-nums; text-align: center; }
 .pf-count[data-over="true"] { background: var(--pf-danger-soft); color: var(--pf-danger); }
+.pf-list-fold, .pf-list-menu { color: var(--pf-muted); }
+.pf-list-fold:hover, .pf-list-menu:hover { color: var(--pf-text); }
+.pf-list-open { display: none; color: var(--pf-muted); }
+.pf-list-note { flex: none; margin: 0; padding: 2px 16px 6px; color: var(--pf-muted); font-size: 13px; }
 .pf-cards { flex: 1 1 auto; min-height: 4px; display: flex; flex-direction: column; gap: 8px; padding: 2px 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; scrollbar-color: var(--pf-line-strong) transparent; }
 .pf-list-foot { flex: none; padding: 8px; }
-.pf-newlist { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); }
+.pf-newlist { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); scroll-margin: 0 16px; }
 .pf-newlist:empty { flex-basis: 0; width: 0; margin-left: -12px; }
 /* The row of lists starts at the left edge and grows to the right, as boards do; past the edge it scrolls. */
 .pf-newlist-form { padding: 8px; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
 .pf-composer { display: flex; flex-direction: column; gap: 8px; }
 .pf-composer-input { border-radius: var(--pf-r-card); background: var(--pf-card); box-shadow: var(--pf-shadow-card); }
 
+/* ---- a collapsed list: its header is all there is. A strip with the name written top to bottom; on a small
+   screen (below) a short bar. A press anywhere on it but on its menu button expands the list; a card dragged over
+   it lands at its end. ---- */
+.pf-list[data-collapsed] { cursor: pointer; transition: background-color 0.12s ease, box-shadow 0.12s ease; }
+.pf-list[data-collapsed] > .pf-cards, .pf-list[data-collapsed] > .pf-list-foot, .pf-list[data-collapsed] .pf-list-fold { display: none; }
+.pf-list[data-collapsed] > .pf-list-head { flex: 1 1 auto; min-height: 0; cursor: pointer; }
+.pf-list[data-collapsed] .pf-list-open { display: grid; flex: none; }
+.pf-list[data-collapsed] .pf-count { margin: 0; }
+.pf-list[data-collapsed]:hover .pf-list-open, .pf-list[data-collapsed]:hover .pf-list-name { color: var(--pf-text); }
+.pf-list[data-collapsed] .pf-list-name:hover { background: none; }
+.pf-list[data-drop] { background: var(--pf-surface); box-shadow: 0 0 0 2px var(--pf-on-board), var(--pf-shadow-raised); }
+@media (min-width: 601px) {
+  .pf-list[data-collapsed] { flex-basis: 44px; width: 44px; min-height: 96px; }
+  .pf-list[data-collapsed] > .pf-list-head { flex-direction: column; gap: 8px; padding: 12px 4px 6px; }
+  .pf-list[data-collapsed] .pf-list-open { order: -1; }
+  .pf-list[data-collapsed] .pf-list-title { flex: 0 1 auto; flex-direction: column; min-height: 0; }
+  .pf-list[data-collapsed] .pf-list-name { min-height: 0; padding: 8px 6px; writing-mode: vertical-rl; }
+  .pf-list[data-collapsed] .pf-count { min-width: 28px; }
+  .pf-list[data-collapsed] .pf-count[data-long] { min-width: 0; height: auto; padding: 6px 0; line-height: 20px; writing-mode: vertical-rl; }
+}
+
 /* ---- cards ---- */
-.pf-card { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 6px; border-radius: var(--pf-r-card); background: var(--pf-card); box-shadow: var(--pf-shadow-card); overflow-wrap: anywhere; cursor: grab; user-select: none; -webkit-user-select: none; transition: box-shadow 0.12s ease; }
+/* A list of thousands of cards keeps every tile in the page, in order, for the keyboard and for drops; the browser
+   skips the inside of the tiles that are out of view and remembers how tall each one was (rule 7; the numbers are
+   in tests/browser/m8-scale.test.mjs). The ring of a control inside a tile has to stay inside the tile. */
+.pf-card { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 6px; border-radius: var(--pf-r-card); background: var(--pf-card); box-shadow: var(--pf-shadow-card); overflow-wrap: anywhere; cursor: grab; user-select: none; -webkit-user-select: none; transition: box-shadow 0.12s ease; content-visibility: auto; contain-intrinsic-block-size: auto 64px; scroll-margin: 8px 0; }
 .pf-card:hover { box-shadow: var(--pf-shadow-card-hover); }
 .pf-app .pf-card:focus-visible { outline-offset: 0; }
 .pf-canvas[data-can-open] .pf-card { cursor: pointer; }
+.pf-app .pf-canvas:focus { outline: 0; }
 .pf-chips { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 4px; }
 .pf-chip { min-width: 40px; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 4px; background: var(--pf-gray); color: var(--pf-on-gray); font: 600 12px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-chip:empty { height: 8px; }
@@ -115,6 +144,10 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-tick:disabled { cursor: default; }
 .pf-card-edit { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; background: var(--pf-card); opacity: 0; }
 .pf-card:hover .pf-card-edit, .pf-card-edit:focus-visible { opacity: 1; }
+/* Where nothing hovers (a touch screen) the quick-edit button is always there, in the row of the title. */
+@media (hover: none) {
+  .pf-card-edit { position: static; margin: -4px -6px -4px 0; background: none; color: var(--pf-muted); opacity: 1; }
+}
 .pf-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 26px; color: var(--pf-muted); font-size: 12px; line-height: 16px; }
 .pf-badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 5px 0 3px; border-radius: 4px; font-variant-numeric: tabular-nums; }
 .pf-badge .pf-i { width: 14px; height: 14px; }
@@ -125,10 +158,12 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 /* ---- drag and drop: the element picked up stays as the gap, a tilted copy follows the pointer ---- */
 .pf-canvas[data-drag], .pf-canvas[data-drag] * { cursor: grabbing !important; }
 .pf-canvas[data-drag] { scroll-snap-type: none; }
+.pf-canvas[data-drag], .pf-canvas[data-drag] .pf-cards { overflow-anchor: none; }
 .pf-card[data-dragging], .pf-card[data-dragging]:hover { background: var(--pf-slot); box-shadow: none; }
 .pf-list[data-dragging] { background: var(--pf-slot-board); box-shadow: none; }
 .pf-card[data-dragging] > *, .pf-list[data-dragging] > * { visibility: hidden; }
 .pf-layers > .pf-ghost { position: fixed; left: 0; top: 0; z-index: 3; margin: 0; pointer-events: none; box-shadow: var(--pf-shadow-raised); will-change: transform; }
+.pf-layers > .pf-ghost, .pf-ghost .pf-card { content-visibility: visible; }
 
 /* ---- layers: popovers, menus, toasts ---- */
 .pf-layers { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
@@ -149,6 +184,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-toast .pf-btn { height: 28px; background: rgba(128, 140, 155, 0.28); color: inherit; font-weight: 600; }
 .pf-toast .pf-btn:hover, .pf-toast .pf-icon-btn:hover:not(:disabled) { background: rgba(128, 140, 155, 0.44); }
 .pf-toast .pf-icon-btn { width: 28px; height: 28px; }
+.pf-app .pf-toast :focus-visible { outline-color: var(--pf-on-toast); }
 
 /* ---- empty state ---- */
 .pf-empty { flex: 1; display: grid; place-items: center; padding: 24px 16px 12vh; overflow: auto; }
@@ -179,13 +215,27 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-banner { padding: 8px 12px; }
   .pf-canvas { gap: 8px; padding: 12px 0 8px; scroll-snap-type: x mandatory; }
   .pf-canvas::before, .pf-canvas::after { content: ""; flex: 0 0 12px; }
-  .pf-list, .pf-newlist { flex-basis: calc(100vw - 40px); width: calc(100vw - 40px); scroll-snap-align: center; scroll-snap-stop: always; }
+  .pf-list, .pf-newlist { flex-basis: calc(100vw - 40px); width: calc(100vw - 40px); scroll-snap-align: center; scroll-snap-stop: always; scroll-margin: 0; }
+  .pf-list[data-collapsed] > .pf-list-head { min-height: 48px; padding: 4px 12px 4px 4px; gap: 8px; }
   .pf-layers > .pf-toasts { bottom: 8px; width: calc(100vw - 16px); }
 }
+/* A finger needs 40 px to land on. */
 @media (pointer: coarse) {
   .pf-icon-btn { width: 40px; height: 40px; }
   .pf-btn, .pf-menu-item { height: 40px; }
-  .pf-tick { width: 32px; height: 32px; margin: -6px -2px -6px -4px; }
+  .pf-list-name { min-width: 40px; min-height: 40px; padding: 10px 8px; }
+  .pf-list-name-input, .pf-newlist .pf-input { height: 40px; }
+  .pf-card { min-height: 44px; padding: 12px 10px 12px 8px; }
+  .pf-tick { width: 40px; height: 40px; margin: -10px -8px; }
+  .pf-app .pf-tick:focus-visible { outline-offset: -9px; }
+  .pf-card-meta { padding-left: 28px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .pf-card-edit { margin: -10px -8px -10px 0; }
+  .pf-app .pf-card-edit:focus-visible { outline-offset: -5px; }
+}
+@media (pointer: coarse) and (min-width: 601px) {
+  .pf-list[data-collapsed] > .pf-list-head { padding: 12px 2px 2px; }
 }
 
 /* ---- motion ---- */
@@ -203,7 +253,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 @keyframes pf-fade { from { opacity: 0; } }
 @keyframes pf-slide { from { transform: translateX(24px); opacity: 0; } }
 @media (max-width: 600px) {
-  .pf-scrim { padding: 0; align-items: stretch; }
+  .pf-scrim { padding: 0; }
   .pf-sheet, .pf-sheet[data-size="small"], .pf-sheet[data-size="wide"] { width: 100%; min-height: 100%; border-radius: 0; }
 }
 @keyframes pf-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }

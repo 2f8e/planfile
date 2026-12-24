@@ -118,7 +118,13 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `openShortcuts()`: show the list of keyboard shortcuts. `focusCard(cardId)`: move the keyboard focus to that card on the canvas.
 
 Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
-`ctx.menu` (functions `(close) => element` that head the "⋯" menu), `ctx.onPaint(fn)`, `ctx.act(label, fn)`,
+`ctx.menu` (functions `(close) => element` that add a row to the "⋯" menu. The menu has groups: Workspace, This
+board, Appearance, Help. A row goes to the group in `fn.group` (`'workspace'`, `'board'` or `'help'`); without it, by
+its `data-test`: `menu-labels`, `menu-file`, `menu-import` go to Workspace, `menu-archive` to This board,
+`menu-shortcuts` to Help, anything else to This board. A row with one of these five names replaces the plain row
+`render.js` makes from the hook. Returning nothing means no row), `ctx.emptySlot` (an element under the form of the
+empty state; `boards.js` lists the archived boards there), `ctx.workspace()` (the workspace name, "Planfile" when it
+has none), `ctx.onPaint(fn)`, `ctx.act(label, fn)`,
 `ctx.layers` (`open` for popovers, `sheet` for dialogs and drawers, `toast`, `onEscape`, `modalOpen`).
 
 ### Working in parallel

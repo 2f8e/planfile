@@ -24,7 +24,7 @@ const PURGE_DAYS = [30, 90, 365]
 
 // Where an offidia file keeps its document, and how a Planfile file is told apart. The closing tag and the
 // Planfile marker are written in two pieces: neither may appear whole in a module.
-const DOC_ATTR = ' id="offidia-doc"'
+const DOC_ATTR = ' id="offidia' + '-doc"' // in two halves: a built Planfile file must not carry the marker itself
 const BLOCK_END = '</scr' + 'ipt>'
 const PLANFILE_ATTR = ' id="planfile' + '-data"'
 
