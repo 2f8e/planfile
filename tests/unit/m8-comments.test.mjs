@@ -121,6 +121,7 @@ const bodies = (store, cardId) => commentsOf(store, cardId).map((rec) => rec.bod
   pass(5000)
   store.undo()
   t.eq([store.get(id).body, fresh()], ['before', ['undo:Edit comment']], 'X3: one undo takes the edit back')
+  t.eq(commentTimes(store.get(id)), { made: START + 5000, edited: START + 5000 + 3 * MIN + 5000 }, 'an Undo of an edit writes the text again: the comment still counts as edited, at the time of the Undo (docs/BOARD.md says so: a decision, not an accident)')
   t.throws(() => editComment(store, id, 'x'.repeat(TEXT_MAX + 1)), 'E_VALIDATION', 'a text that is too long is refused by the store, not cut')
   t.eq(store.get(id).body, 'before', 'and nothing changed')
 }

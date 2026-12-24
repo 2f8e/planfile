@@ -453,6 +453,11 @@ tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m
 comment is posted (`author`) and shows a comment's author by the member record; with no `me`, a comment has no
 author and shows none. Neither module imports the other.
 
+**"edited" on a comment** means that its text was written again after the comment was made, an Undo of an edit
+included: the old text is back and the comment still says "edited", with the time of the Undo (`commentTimes` in
+`actions-comments.js` reads the stamps, and the record holds nothing that tells the two apart). Left so by
+decision; both `m8-comments` tests pin it.
+
 #### Tile and list parts as built (`lists.js`)
 
 - **Where it stands.** The built-in pieces count: label chips 10 (zone `flag`); due badge 20, description mark 30,

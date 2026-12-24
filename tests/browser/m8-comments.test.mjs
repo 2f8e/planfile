@@ -574,6 +574,10 @@ try {
     await page.keyboard.press('Control+z')
     await until(page, () => !window.__b.rows()[0].body.includes('keys'))
     t.eq([await log(page), await bodiesIn(page, id), (await B(page, 'row', ids.e2)).body], [['undo:Edit comment'], ['Changed with the **button**', 'The older one'], 'Changed with the button'], 'X3: one Undo takes one edit back, in the store and under the card')
+    await page.keyboard.press('Control+z')
+    await until(page, () => window.__b.rows()[0].body.includes('care'))
+    shown = await B(page, 'row', ids.e2)
+    t.eq([await log(page), (await bodiesIn(page, id))[0], shown.edited && shown.edited[0]], [['undo:Edit comment'], 'Written with *care*', 'edited'], 'a second Undo takes the first edit back too: the comment has the text it was made with and still says "edited", because an Undo writes the text again (docs/BOARD.md says so: a decision, not an accident)')
     await reset()
   })
 
