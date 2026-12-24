@@ -624,7 +624,7 @@ async function lookParts(width, height, theme, plain) {
 
   // ---- parts that show nothing leave no trace ----
   const quiet = await still(page)
-  t.ok(mounted[0] >= 10 && mounted[1] === 2 && quiet.picture.equals(plain.picture), at + ': with ' + mounted[0] + ' tile parts and ' + mounted[1] + ' list parts mounted that show nothing, the board is the picture it is without any part, pixel for pixel', mounted + '; the two pictures have ' + plain.picture.length + ' and ' + quiet.picture.length + ' bytes')
+  t.ok(mounted[0] >= 10 && mounted[1] === 3 && quiet.picture.equals(plain.picture), at + ': with ' + mounted[0] + ' tile parts and ' + mounted[1] + ' list parts mounted that show nothing, the board is the picture it is without any part, pixel for pixel', mounted + '; the two pictures have ' + plain.picture.length + ' and ' + quiet.picture.length + ' bytes')
   t.ok(quiet.canvas === plain.canvas && quiet.measures === plain.measures, at + ': and it is made of the same elements and has the same measures: no zone that is empty leaves a wrapper behind', quiet.measures === plain.measures ? 'the canvas differs from character ' + Array.from(quiet.canvas).findIndex((ch, i) => ch !== plain.canvas[i]) + ': ' + quiet.canvas.slice(Math.max(0, Array.from(quiet.canvas).findIndex((ch, i) => ch !== plain.canvas[i]) - 80)).slice(0, 240) : quiet.measures)
 
   // ---- parts in every zone ----

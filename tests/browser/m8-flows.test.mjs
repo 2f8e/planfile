@@ -498,7 +498,7 @@ const ERRANDS =
   'ipt>\n</body>\n</html>\n'
 
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
-const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-done', 'card-menu-archive']
+const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive']
 
 try {
   // =================================================================================================================
@@ -639,7 +639,7 @@ try {
     await d.walkTo(m1)
     await d.press('e')
     await see(p, 'pop', [], 'card-menu-pop', 'E on a card opens its menu')
-    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
+    t.eq([await F(p, 'rows'), await F(p, 'focus')], [['card-menu-open', 'card-menu-labels', 'card-menu-due', 'card-menu-move', 'card-menu-top!', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-done', 'card-menu-archive'], ['card-menu-open', null]], 'the same rows (the first card cannot go further up), the keyboard on the first')
     await d.press('Enter')
     await see(p, 'sheets', [], ['card-dialog'], 'Enter on "Open card" opens the dialog')
     t.eq([(await F(p, 'dlg')).id, await F(p, 'focus')], [m1, ['card-dialog', m1]], 'of that card, with the focus inside')

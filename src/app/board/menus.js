@@ -16,7 +16,7 @@
 import { duplicateCard, moveCard, moveList, setCardDone } from './actions.js'
 import { SORTS, copyList, moveAllCards, setDoneRule, setListCollapsed, setListLimit, sortList } from './actions-list.js'
 import { button, fill, h, icon } from './dom.js'
-import { boardsOf, cardsOf, listsOf } from './model.js'
+import { boardsOf, cardsOf, completedOf, listsOf } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
 
 const SORT_ROWS = { due: 'Due date, soonest first', title: 'Title, A to Z', newest: 'Newest first', oldest: 'Oldest first' }
@@ -268,7 +268,8 @@ export function mountMenus(ctx) {
       if (document.activeElement !== limit) limit.value = wip === null ? '' : String(wip)
       const doneRule = is('doneRule')
       const collapsed = is('collapsed')
-      const ids = (done) => cardsOf(store, listId).filter((card) => !done || store.value(card, 'done') === true).map((card) => card.id)
+      // The done cards of the list as every bulk archive of done cards takes them: a template is left where it is.
+      const ids = (done) => (done ? completedOf(store, listId) : cardsOf(store, listId)).map((card) => card.id)
       // Reordering lists without a pointer: what a drag of the list does, one place at a time. The focus stays on
       // the "⋯" of the list, so the row can be used again at once.
       const row = listsOf(store, store.value(rec, 'board'))

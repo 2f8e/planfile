@@ -6,7 +6,7 @@
 //
 // The reads at the foot (what the archive holds, in which order, under which search) are here too, so that the
 // drawer in src/app/board/archive.js only draws.
-import { archiveOf, listsOf } from './model.js'
+import { archiveOf, completedOf, listsOf } from './model.js'
 import { DAY_MS, isStamp, stampTime } from '../../core/clock.js'
 import { stampOf } from '../../core/record.js'
 
@@ -46,12 +46,13 @@ export function archiveCards(store, cardIds, { now = Date.now } = {}) {
   return out
 }
 
-/** The cards of a board that are done and on the canvas: not archived, in a list that is not archived. */
+/**
+ * The completed cards of a board: done and on the canvas (not archived, in a list that is not archived), and no
+ * template. `completedOf` of model.js says which cards a bulk archive of done cards takes.
+ */
 export function completedCards(store, boardId) {
   const out = []
-  for (const list of listsOf(store, boardId)) {
-    for (const card of store.children(list.id, 'card')) if (store.value(card, 'done') === true && !away(store, card)) out.push(card.id)
-  }
+  for (const list of listsOf(store, boardId)) for (const card of completedOf(store, list.id)) out.push(card.id)
   return out
 }
 

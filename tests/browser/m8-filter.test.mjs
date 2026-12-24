@@ -305,7 +305,7 @@ const docId = /"docId":"([^"]+)"/.exec(fix.text)[1]
 const remembered = (state) => 'localStorage.setItem(' + JSON.stringify('planfile:ui:' + docId) + ', ' + JSON.stringify(JSON.stringify(state)) + ');'
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } })
 const OFF = ['', false, null, ['false', 'false', 'false']]
-const MENU = ['filter-label ' + ids.bug, 'filter-label ' + ids.design, 'filter-label ' + ids.plain, 'filter-due-overdue', 'filter-due-week', 'filter-due-none', 'filter-hide-done', 'filter-clear']
+const MENU = ['filter-label ' + ids.bug, 'filter-label ' + ids.design, 'filter-label ' + ids.plain, 'filter-due-overdue', 'filter-due-week', 'filter-due-none', 'filter-option-templates yes', 'filter-option-templates no', 'filter-hide-done', 'filter-clear']
 /** These rows with some of them ticked; "Clear filter" can be pressed when anything is on. */
 const marked = (rows, ticked, on = ticked.length > 0) => rows.map((row) => (ticked.some((name) => row === name || row.endsWith(' ' + name)) ? row + '+' : row === 'filter-clear' && !on ? row + '!' : row))
 const menu = (ticked, on) => marked(MENU, ticked, on)
@@ -314,7 +314,7 @@ const menuWith = (more) => MENU.flatMap((row) => [row].concat(more[row] || []))
 /** Which made-up facets a page gets, and when (see installParts). */
 const mount = (want) => 'window.__mount = ' + JSON.stringify(want) + ';'
 /** What the filter menu is made of when no module has handed it a facet: as it was before there were facets. */
-const PLAIN = ['div', 'button filter-label', 'button filter-label', 'button filter-label', 'div', 'button filter-due', 'button filter-due', 'button filter-due', 'hr', 'button filter-hide-done', 'hr', 'button filter-clear']
+const PLAIN = ['div', 'button filter-label', 'button filter-label', 'button filter-label', 'div', 'button filter-due', 'button filter-due', 'button filter-due', 'div filter-facet', 'button filter-option-templates', 'button filter-option-templates', 'hr', 'button filter-hide-done', 'hr', 'button filter-clear']
 
 try {
   // =================================================================================================================
@@ -431,7 +431,7 @@ try {
     await d.T('filter-button').click()
     await see(p, 'rows', [], menu([]), 'the Filter button opens a menu: the labels of the workspace, three due choices, "Hide completed cards", and "Clear filter" (not to be pressed while nothing is on)')
     t.eq([await B(p, 'labels'), (await B(p, 'box', 'filter-pop')).inside], [[['bug', 'red', null], ['design', 'blue', null], ['', 'green', 'A green label without a name']], true], 'the labels are shown in their colours; one without a name is named for a screen reader')
-    t.eq([await B(p, 'made'), await B(p, 'heads'), await inPage(p, () => [window.__ctx.parts.filter.map((x) => x.key), window.__ctx.parts.text.map((x) => x.key)])], [PLAIN, ['Labels', 'Due date'], [[], ['comments']]], 'with no part handed in but the text of the comments, which the product mounts and no menu shows, the menu is made of what it was made of before there were parts: two headings, their rows, a line, "Hide completed cards", a line, "Clear filter"')
+    t.eq([await B(p, 'made'), await B(p, 'heads'), await inPage(p, () => [window.__ctx.parts.filter.map((x) => x.key), window.__ctx.parts.text.map((x) => x.key)])], [PLAIN, ['Labels', 'Due date', 'Templates'], [['templates'], ['comments']]], 'with no part handed in but what the product mounts (the text of the comments, which no menu shows, and the facet "Templates" with its two options, after "Due date"), the menu is made of what it was made of before there were parts: two headings, their rows, a line, "Hide completed cards", a line, "Clear filter"')
 
     await d.label(ids.design).click()
     await see(p, 'shown', [], [ids.c1, ids.c3, ids.c6], 'a label ticked: the cards that carry it')
@@ -545,7 +545,7 @@ try {
     await outside(p, (tx, a) => tx.remove(a.design), ids)
     await see(p, 'filter', [], null, 'the last ticked label is deleted outside: no filter is left')
     await see(p, 'shown', [], ALL, 'every card is shown again')
-    t.eq([await B(p, 'control'), (await B(p, 'rows')).length], [OFF, 7], 'nothing is marked as on, and the menu is still open')
+    t.eq([await B(p, 'control'), (await B(p, 'rows')).length], [OFF, 9], 'nothing is marked as on, and the menu is still open')
     await outside(p, (tx, a) => {
       tx.remove(a.plain)
       tx.remove(a.made)
@@ -660,10 +660,10 @@ try {
     const STAR = 'filter-option-starred yes'
     const ROWS = menuWith({ 'filter-due-none': HOME.concat(EVEN, ODD), 'filter-hide-done': [STAR] })
     await see(p, 'shown', [], ALL, 'facets: with nothing picked every card is shown')
-    t.eq([await B(p, 'control'), await B(p, 'filter'), await inPage(p, () => [window.__ctx.parts.filter.length, window.__ctx.parts.text.map((x) => x.key)])], [OFF, undefined, [6, ['notes', 'comments']]], 'six facets and a text part were pushed onto ctx.parts.filter and ctx.parts.text while the modules were mounted, where the product puts the text of the comments; nothing is on')
+    t.eq([await B(p, 'control'), await B(p, 'filter'), await inPage(p, () => [window.__ctx.parts.filter.length, window.__ctx.parts.text.map((x) => x.key)])], [OFF, undefined, [7, ['notes', 'comments']]], 'six facets and a text part were pushed onto ctx.parts.filter and ctx.parts.text while the modules were mounted, where the product puts the text of the comments and the one facet that is built in ("Templates"); nothing is on')
     await d.T('filter-button').click()
     await see(p, 'rows', [], marked(ROWS, []), 'the menu has a section for each facet, placed by its order among Labels (10), Due date (20) and "Hide completed cards" (90): the lists (25) and the numbers (40) after Due date, the stars (a facet that names no order) after that row; "Clear filter" stays last')
-    t.eq(await B(p, 'heads'), ['Labels', 'Due date', 'List', 'Number', 'Starred'], 'each section under its title. A facet that offers nothing (an empty array, no array at all) has no section, and of two facets with one key the first that was added is the one shown')
+    t.eq(await B(p, 'heads'), ['Labels', 'Due date', 'List', 'Number', 'Templates', 'Starred'], 'each section under its title. A facet that offers nothing (an empty array, no array at all) has no section, and of two facets with one key the first that was added is the one shown')
     t.eq([await B(p, 'opts', 'parity'), await B(p, 'opts', 'home')], [[['even', 'Even', false, null, true, 'menuitemcheckbox'], ['odd', 'Odd', false, 'purple', false, 'menuitemcheckbox']], [[ids.todo, 'Todo', false, null, false, 'menuitemcheckbox'], [ids.doing, 'Doing', false, null, false, 'menuitemcheckbox'], [ids.done, 'Done', false, null, false, 'menuitemcheckbox']]], 'an option shows its label: with its icon in front, as a chip in its colour, or plain; each is a tick box of its own; the options of the second facet are the lists of the store')
     t.eq((await B(p, 'box', 'filter-pop')).inside, true, 'the menu lies inside the window')
 
@@ -776,7 +776,7 @@ try {
     await inPage(p, () => window.__ctx.parts.filter.push(window.__facets.tone))
     await d.press('Escape')
     await d.T('filter-button').click()
-    await see(p, 'heads', [], ['Labels', 'Tone', 'Due date', 'List', 'Number', 'Starred'], 'a facet added after the first paint is there the next time the menu opens; its order 15 puts it between Labels and Due date')
+    await see(p, 'heads', [], ['Labels', 'Tone', 'Due date', 'List', 'Number', 'Templates', 'Starred'], 'a facet added after the first paint is there the next time the menu opens; its order 15 puts it between Labels and Due date')
     t.eq(await B(p, 'opts', 'tone'), [['warm', 'Warm', false, 'orange', false, 'menuitemcheckbox'], ['cold', 'Cold', false, 'blue', false, 'menuitemcheckbox']], 'with its options as chips in their colours')
     await d.option('tone', 'warm').click()
     await see(p, 'shown', [], [ids.c2, ids.c4], 'and it filters like the others: the warm even cards')
@@ -928,7 +928,7 @@ try {
     const e = evil.ids
     await see(p, 'shown', [], [e.c1, e.c2, e.c3, e.c4, e.c5, e.c6, e.c7, e.c8], 'hostile: every card is shown')
     await d.T('filter-button').click()
-    await see(p, 'heads', [], ['Labels', 'Due date', 'Number', EVIL], 'a facet title with markup in it is shown as the text it is')
+    await see(p, 'heads', [], ['Labels', 'Due date', 'Number', EVIL, 'Templates'], 'a facet title with markup in it is shown as the text it is')
     t.eq(await B(p, 'opts', 'evil'), [['x', EVIL, false, 'red', false, 'menuitemcheckbox'], ['y', LONG + LONG, false, null, true, 'menuitemcheckbox'], ['', EVIL, false, null, false, 'menuitemcheckbox']], 'and so are its options: markup, a word of 120 letters, and one with no label and the empty text for a value, which is named after its facet instead of being a row without a name')
     await until(p, () => window.__b.still())
     const fit = await inPage(p, () => {
@@ -954,7 +954,7 @@ try {
     const fits = () => inPage(p, () => [document.querySelector('.pf-top').getBoundingClientRect().right <= window.innerWidth, document.documentElement.scrollWidth <= window.innerWidth])
     await d.T('filter-open').tap()
     await d.T('filter-button').tap()
-    await see(p, 'heads', [], ['Labels', 'Due date', 'List', 'Number', 'Members'], 'a tap on the Filter button opens the menu with its three facets')
+    await see(p, 'heads', [], ['Labels', 'Due date', 'List', 'Number', 'Members', 'Templates'], 'a tap on the Filter button opens the menu with its three facets, and the one that is built in')
     await until(p, () => window.__b.still())
     t.eq([(await B(p, 'pop')).slice(2), await B(p, 'fold', 'crew'), (await B(p, 'opts', 'crew')).length], [[true, true], ['Show 34 more', 'false'], 6], 'it lies inside the screen, under the field and its button; the forty members are folded to six')
     await d.fold('crew').scrollIntoViewIfNeeded()
@@ -967,7 +967,7 @@ try {
       const rows = Array.from(box.querySelectorAll('button'))
       return [box.getBoundingClientRect().width <= window.innerWidth - 16, box.getBoundingClientRect().height <= window.innerHeight - 16, Math.min(...rows.map((row) => row.getBoundingClientRect().height)) >= 40, rows.length]
     })
-    t.eq([(await B(p, 'pop')).slice(1), sizes], [[true, true, true], [true, true, true, 54]], 'with all forty in it the menu still fits the phone: it scrolls inside the screen, under the field and its button, and each of its 54 rows is 40 px tall for a finger')
+    t.eq([(await B(p, 'pop')).slice(1), sizes], [[true, true, true], [true, true, true, 56]], 'with all forty in it the menu still fits the phone: it scrolls inside the screen, under the field and its button, and each of its 56 rows (two of them the options of "Templates") is 40 px tall for a finger')
     await d.option('crew', 'm7').tap()
     await see(p, 'shown', [], [ids.c7], 'a member far down is ticked with a tap: the card of member 7')
     await d.option('home', ids.doing).tap()

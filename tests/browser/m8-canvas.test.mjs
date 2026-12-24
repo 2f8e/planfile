@@ -502,21 +502,21 @@ try {
     // the focus order is the order of the page
     await T('list-name').first().focus()
     const order = []
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 27; i++) {
       await page.keyboard.press('Tab')
       order.push(await B(page, 'focus'))
     }
     const want = [['list-collapse', alpha], ['list-menu', alpha]]
     for (const id of fx.ids.a) want.push(['card-tile', id], ['card-done', id], ['card-menu', id])
-    want.push(['composer-open', alpha], ['list-name', beta], ['list-collapse', beta], ['list-menu', beta], ['card-tile', b1], ['card-done', b1])
-    t.eq(order, want, 'Tab walks a list in the order of the page: its name, "Collapse", its menu, then every card (the tile, its tick, its quick-edit button), "Add a card", and on to the next list')
+    want.push(['composer-open', alpha], ['template-open', alpha], ['list-name', beta], ['list-collapse', beta], ['list-menu', beta], ['card-tile', b1], ['card-done', b1])
+    t.eq(order, want, 'Tab walks a list in the order of the page: its name, "Collapse", its menu, then every card (the tile, its tick, its quick-edit button), "Add a card", the button of the card templates next to it, and on to the next list')
     await card(b3).focus()
     const strip = []
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       await page.keyboard.press('Tab')
       strip.push(await B(page, 'focus'))
     }
-    t.eq(strip, [['card-done', b3], ['card-menu', b3], ['composer-open', beta], ['list-name', gamma], ['list-menu', gamma], ['list-name', delta]], 'a collapsed list is two stops: its name and its menu; its cards and "Add a card" are not in the page')
+    t.eq(strip, [['card-done', b3], ['card-menu', b3], ['composer-open', beta], ['template-open', beta], ['list-name', gamma], ['list-menu', gamma], ['list-name', delta]], 'a collapsed list is two stops: its name and its menu; its cards and "Add a card" are not in the page')
     // the canvas itself can be given the focus (the card dialog leaves it there when its tile is gone); it is no stop
     const park = await inPage(page, () => {
       const canvas = document.querySelector('[data-test="canvas"]')
@@ -1609,7 +1609,7 @@ try {
     t.eq((await B(p, 'tile', a4)).badges, ['part-early', 'part-late', 'card-checks', 'part-twice', 'card-faces'], 'and one that is taken out of the array is gone from every tile')
 
     // ---- the parts of a list ----
-    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await B(p, 'listParts', delta)], [[['6 in 6'], ['0 done']], [['3 in 3'], ['B', '0 done']], [['0 in 0'], ['0 done']]], 'a list shows its parts next to the count and next to "Add a card", in their order; a part that gave null for a list shows nothing there')
+    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await B(p, 'listParts', delta)], [[['6 in 6'], ['0 done', '']], [['3 in 3'], ['B', '0 done', '']], [['0 in 0'], ['0 done', '']]], 'a list shows its parts next to the count and next to "Add a card", in their order (the last one, without text, is the icon button of the card templates); a part that gave null for a list shows nothing there')
     const places = await inPage(p, (id) => {
       const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
       const r = (name) => col.querySelector('[data-test="' + name + '"]').getBoundingClientRect()
@@ -1629,10 +1629,10 @@ try {
     before = await n()
     await d.card(a1).locator(q('card-done')).click()
     await until(p, (id) => window.__b.listParts(id)[1][0] === '1 done', alpha)
-    t.eq([await B(p, 'listParts', alpha), await since(before, ['done.sig', 'done.paint', 'seen.paint', 'twice.paint']), await log(p)], [[['6 in 6'], ['1 done']], [1, 1, 1, 1], ['local:Mark card done']], 'a card is ticked done: the parts of its list are asked once and, as one of them says something new, painted again; one tile is drawn again; one transaction')
+    t.eq([await B(p, 'listParts', alpha), await since(before, ['done.sig', 'done.paint', 'seen.paint', 'twice.paint']), await log(p)], [[['6 in 6'], ['1 done', '']], [1, 1, 1, 1], ['local:Mark card done']], 'a card is ticked done: the parts of its list are asked once and, as one of them says something new, painted again; one tile is drawn again; one transaction')
     await setFilter(p, { text: 'red' })
     await until(p, (id) => window.__b.listParts(id)[0][0] === '3 in 6', alpha)
-    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', gamma)], [[['3 in 6'], ['1 done']], [['1 in 2'], ['0 done']]], 'under a filter a list part is handed the cards in view and all the cards of the list')
+    t.eq([await B(p, 'listParts', alpha), await B(p, 'listParts', gamma)], [[['3 in 6'], ['1 done', '']], [['1 in 2'], ['0 done', '']]], 'under a filter a list part is handed the cards in view and all the cards of the list')
     await setFilter(p, null)
     await until(p, (id) => window.__b.listParts(id)[0][0] === '6 in 6', alpha)
     await d.list(alpha).locator(q('composer-open')).click()
@@ -1661,7 +1661,7 @@ try {
     })
     await p.mouse.up()
     await until(p, (id) => window.__b.listParts(id)[0][0] === '4 in 4', beta)
-    t.eq([flying, (await drawn(p, 'a card with a cover, flags and a face is dropped into another list'))[1][2][0], await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await log(p)], [[5, 0], a4, [['5 in 5'], ['1 done']], [['4 in 4'], ['B', '0 done']], ['local:Move card']], 'the copy in flight shows the parts of the tile and holds nothing a test could find; after the drop both lists show their new counts; one transaction')
+    t.eq([flying, (await drawn(p, 'a card with a cover, flags and a face is dropped into another list'))[1][2][0], await B(p, 'listParts', alpha), await B(p, 'listParts', beta), await log(p)], [[5, 0], a4, [['5 in 5'], ['1 done', '']], [['4 in 4'], ['B', '0 done', '']], ['local:Move card']], 'the copy in flight shows the parts of the tile and holds nothing a test could find; after the drop both lists show their new counts; one transaction')
     await p.keyboard.press('Control+z')
     await until(p, (id) => window.__b.listParts(id)[0][0] === '6 in 6', alpha)
     t.eq([(await drawn(p, 'one Undo takes the move back'))[0][2].includes(a4), await log(p)], [true, ['undo:Move card']], 'and the parts of both lists follow')

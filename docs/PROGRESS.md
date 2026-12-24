@@ -182,7 +182,7 @@ Ticked by the same rule as the boxes above.
 - [x] X3 comments on a card: add, edit, delete; count on the tile; found by the filter text — `tests/browser/m8-comments.test.mjs` (66 assertions named `X3:`), `tests/unit/m8-comments.test.mjs`
 - [ ] X4 card covers: a colour as a band or the whole tile
 - [ ] X5 estimates: a number per card, totals per list
-- [ ] X6 card templates: make from a card, create a card from one, manage
+- [x] X6 card templates: make from a card, create a card from one, manage — `tests/browser/m8-templates.test.mjs` (45 assertions named `X6:`), `tests/unit/m8-templates.test.mjs`
 - [ ] X7 start dates: a span with the due date on the tile and in the dialog
 - [ ] X8 recurring cards: a rule on a card makes the next one when it is done
 - [ ] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it
