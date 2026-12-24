@@ -146,19 +146,35 @@ export function setCardMember(store, cardId, memberId, on) {
 }
 
 /**
- * Inside a transaction of somebody else (a card dropped into the lane of a member): the card's members become that
- * one member, or nobody for `memberId` null. The card is read from the transaction, so one that was made in it can
- * be put too. → whether there was a card to write to; a member that has gone changes nothing.
+ * Inside a transaction of somebody else (a card dropped into the lane of a member, a card made in one): the card
+ * is made to show under that member, and no more is changed than that takes. A card shows under the first of its
+ * members in the order of the workspace's members, which is the order of their ids and so of the set itself. It
+ * loses the member it was shown under and every member of its own that stands before the new one, and gains the new
+ * one; the members after the new one stay. For `memberId` null (the lane of the cards that have nobody) it loses
+ * them all. The card is read from the transaction, so one that was made in it can be put too.
+ *
+ * → false, and nothing written, for a card or a member that is not there. Otherwise the ids of the members that
+ * came off besides the one the card was shown under, in their order: `[]` when only that one did, when none did,
+ * and when the card was under the new member already (then nothing is written). An id in the set that names no
+ * member is never counted; it is left where it is, and goes with the others when all are taken off.
  */
-export function putCardMember(t, cardId, memberId) {
-  const card = t.get(cardId)
+export function putCardMember(t, store, cardId, memberId) {
+  const card = typeof cardId === 'string' ? t.get(cardId) : undefined
   if (!card || card.type !== 'card') return false
-  if (memberId === null) {
-    t.update(cardId, { assignees: [] })
-    return true
+  const isMember = (id) => {
+    const rec = t.get(id)
+    return !!rec && rec.type === 'member'
   }
-  const member = typeof memberId === 'string' ? t.get(memberId) : undefined
-  if (!member || member.type !== 'member') return false
-  t.update(cardId, { assignees: [memberId] })
-  return true
+  if (memberId !== null && !(typeof memberId === 'string' && isMember(memberId))) return false
+  const all = store.value(card, 'assignees')
+  const mine = all.filter(isMember)
+  const under = mine.length ? mine[0] : null
+  if (memberId === null) {
+    if (all.length) t.update(cardId, { assignees: [] })
+    return mine.slice(1)
+  }
+  if (under === memberId) return []
+  const off = mine.filter((id) => id === under || id < memberId)
+  t.update(cardId, { assignees: all.filter((id) => !off.includes(id)).concat(all.includes(memberId) ? [] : [memberId]) })
+  return off.slice(1)
 }

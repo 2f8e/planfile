@@ -32,8 +32,16 @@ const TABBABLE = 'button:not(:disabled), input:not(:disabled)'
 
 /** "Green" for `green`: the colours are named by the registry. */
 const colorName = (color) => color.charAt(0).toUpperCase() + color.slice(1)
-/** A name as a toast or a message quotes it: cut where it gets long, never through half a character. */
-const quoted = (name) => '“' + (name.length > 40 ? name.slice(0, 39).replace(/[\uD800-\uDBFF]$/, '') + '…' : name) + '”'
+/** A name cut where it gets longer than `max`, never through half a character. */
+const cut = (name, max) => (name.length > max ? name.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : name)
+/** A name as a toast or a message quotes it. */
+const quoted = (name) => '“' + cut(name, 40) + '”'
+/** Names as a sentence lists them: "Ann", "Ann and Bob", "Ann, Bob and Cy"; of more than three, two and how many others. */
+function listed(names) {
+  const all = names.map((name) => cut(name, 30))
+  if (all.length > 3) return all[0] + ', ' + all[1] + ' and ' + (all.length - 2) + ' others'
+  return all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all[all.length - 1]
+}
 const seen = (el) => !!el && !el.hidden && el.getClientRects().length > 0
 
 /** Called once with the board context, after the screen is built and before its first paint. */
@@ -43,6 +51,8 @@ export function mountMembers(ctx) {
   let sheet = null // the open "Members" sheet
   let pick = null // the open picker
   let lost = null // the member "me" was when it went: { id, doc }
+  let put = null // while a transaction puts cards into lanes: the names each card lost besides the member it was shown under, by card id
+  let steps = 0 // the changes made here so far (an action, an undo, a redo): what an Undo toast can be about
 
   const memberOf = (id) => {
     const rec = typeof id === 'string' ? store.get(id) : undefined
@@ -710,6 +720,44 @@ export function mountMembers(ctx) {
   // Lanes: one for each member, then "No members" (docs/BOARD.md, the part `lanes`). A card with several members is
   // in the lane of the first of them. The canvas asks `of` for every card at every paint: it reads the card's own
   // set and looks nothing up but the members it names.
+  //
+  // A card that is put into another lane keeps the members that do not stand in the way (`putCardMember`). When it
+  // lost more than the one it was shown under, nobody saw that happen: it is said in a toast with Undo, once the
+  // step is made (`sayPut`).
+
+  /** Remember, until the transaction that is open is over, what a card lost besides the member it was shown under. */
+  function notePut(cardId, names) {
+    if (!put) {
+      const mine = (put = new Map())
+      // A transaction is over before anything else runs: one that failed, or changed nothing, tells nobody, and
+      // what was noted in it must not be said of a later step.
+      queueMicrotask(() => {
+        if (put === mine) put = null
+      })
+    }
+    put.set(cardId, (put.get(cardId) || []).concat(names))
+  }
+
+  /** After a step made here: say what the cards that were put into lanes in it lost besides the member each was shown under. */
+  function sayPut(event) {
+    const noted = put
+    put = null
+    if (!noted || event.origin !== 'local') return
+    const changed = new Set()
+    for (const change of event.changes) if (change.type === 'card' && (change.kind === 'create' || change.fields.includes('assignees'))) changed.add(change.id)
+    const told = Array.from(noted).filter(([cardId, names]) => names.length > 0 && changed.has(cardId))
+    if (!told.length) return
+    // The names when the step was about one card; a count of the cards when it put several, whichever of them lost some.
+    const text = noted.size === 1 ? 'Also removed ' + listed(told[0][1]) + ' from this card.' : 'Also removed other members from ' + (told.length === 1 ? '1 card' : told.length + ' cards') + '.'
+    // Said a frame later, as the dates module says the next card of a repeating one (src/app/board/due.js): by then
+    // whoever made the step has said its own, and there is one Undo toast at a time, the last that was said. Should
+    // another change have been made here by then, Undo would no longer mean this step: then nothing is said.
+    const step = steps
+    requestAnimationFrame(() => {
+      if (steps === step) ctx.sayUndo(text, 'members-put')
+    })
+  }
+
   ctx.parts.lanes.push({
     key: 'member',
     order: 20,
@@ -722,14 +770,23 @@ export function mountMembers(ctx) {
       }
       return NO_LANE
     },
-    // Inside the transaction of a drop into another lane, or of a card made in a lane: the card's members become
-    // the member of that lane, or nobody. → false, and nothing written, for a card or a lane that is not there.
-    put: (t, cardId, laneId) => typeof laneId === 'string' && putCardMember(t, cardId, laneId === NO_LANE ? null : laneId),
+    // Inside the transaction of a drop into another lane, or of a card made in a lane: the card is shown under the
+    // member of that lane, or has nobody. → false, and nothing written, for a card or a lane that is not there.
+    put(t, cardId, laneId) {
+      const also = typeof laneId === 'string' && putCardMember(t, store, cardId, laneId === NO_LANE ? null : laneId)
+      if (!also) return false
+      notePut(cardId, also.map((id) => called(t.get(id))))
+      return true
+    },
   })
 
   // ---- staying true ----
 
-  ctx.planfile.on('change', tidyMe)
+  ctx.planfile.on('change', (event) => {
+    if (event.origin === 'local' || event.origin === 'undo' || event.origin === 'redo') steps += 1
+    tidyMe()
+    sayPut(event)
+  })
   state.subscribe((keys) => {
     tidyMe()
     if (keys.includes('me')) paintSheet()

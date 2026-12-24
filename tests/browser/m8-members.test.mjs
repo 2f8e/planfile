@@ -12,6 +12,8 @@
 // the canvas) belongs to a module that is built next to this one. The product has no test seam.
 //
 // `store.tx` from the page stands in for another tab where a scenario needs a change from outside.
+// An assertion whose name starts with "X9:" is about a card put into the lane of a member: the step is made from the
+// page, as the canvas of the lanes will make it, and what the name says follows a real click.
 // With M8_SHOTS=<folder> the test also takes pictures of every claim at three sizes.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -1060,22 +1062,102 @@ try {
     const part = (fn, arg) => inPage(p, ([source, a]) => new Function('return (' + source + ')')()(window.__ctx.parts.lanes.find((one) => one.key === 'member'), window.planfile.store, a), [fn.toString(), arg])
     t.eq(await part((lanes) => lanes.lanes()), [{ id: f.ann, title: 'Ann Bell', color: 'green' }, { id: f.bob, title: 'Bob Stone', color: 'blue' }, { id: f.hostile, title: HOSTILE, color: 'red' }, { id: f.long, title: LONG, color: 'teal' }, { id: f.fox, title: '🦊', color: 'orange' }, { id: 'none', title: 'No members' }], 'lanes(): one lane for each member, in the order of the workspace, with its name and colour; "No members" is the last')
     t.eq(await part((lanes, store, cards) => cards.map((id) => lanes.of(store.get(id))), [f.a, f.b, f.c, f.d, f.e]), [f.ann, f.bob, f.ann, 'none', 'none'], 'of(card): the lane of the first of its members in that order; a card without members, or with only a member that is gone, is in "No members"')
-    // put(t, cardId, laneId), as docs/BOARD.md fixes it: called inside the transaction of a drop, with that transaction
+    // put(t, cardId, laneId), as docs/BOARD.md fixes it: called inside the transaction of a drop, with that
+    // transaction. It changes as little as shows the card in the lane; and when a card lost more than the member it
+    // was shown under, the module says so a frame later, in one toast with Undo. The steps are made from the page,
+    // as the canvas will make them; where a name starts with "X9:" the outcome follows a real click.
+    const d = on(p)
     const laneOf = (card) => part((lanes, store, id) => lanes.of(store.get(id)), card)
+    /** One step, as the canvas makes it: every `[card, lane]` put inside one transaction. → what each put answered. */
+    const put = (pairs, label = 'Move card') => part((lanes, store, [all, name]) => store.tx(name, (tx) => all.map(([card, to]) => lanes.put(tx, card, to))), [pairs, label])
+    /** Give cards the members a scene needs: a change of its own, made here like any other. */
+    const scene = (sets) => elsewhere(p, (tx, store, all) => all.forEach(([card, ids]) => tx.update(card, { assignees: ids })), sets)
+    /** The toasts once the frames have passed in which one would have been raised. */
+    const said = async () => {
+      await frames(p, 3)
+      return M(p, 'toasts')
+    }
+    const toastIs = (text) => until(p, (want) => Array.from(document.querySelectorAll('[data-test="toast-text"]')).some((el) => el.textContent === want), text)
+    const HOSTILE_CUT = '<img src=x onerror="window.__…' // thirty characters of a name are said
+    const LONG_CUT = 'W'.repeat(29) + '…'
     await log(p)
-    t.eq(await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.a, f.bob]), true, 'put(t, cardId, laneId) inside the transaction of a drop answers true')
-    t.eq([await rawOn(p, f.a), await laneOf(f.a), await log(p)], [[f.bob], f.bob, ['local:Move card']], 'the members of the card are that one member now, so of(card) is the lane it was put in; under the label of the drop: one transaction')
+    t.eq([await put([[f.a, f.bob]]), await rawOn(p, f.a), await laneOf(f.a), await log(p)], [[true], [f.bob], f.bob, ['local:Move card']], 'put(t, cardId, laneId) inside the transaction of a drop: a card of Ann and Bob put into Bob\'s lane loses Ann, whom it was shown under. It answers true, of(card) is that lane, and it is one transaction under the label of the drop')
     await see(p, 'faces', [f.a], { faces: [['blue', 'BS', 'Bob Stone']], more: null, title: 'Bob Stone', label: 'Member: Bob Stone', role: 'img' }, 'and the tile shows it')
-    t.eq([await part((lanes, store, [card]) => store.tx('Move card', (tx) => lanes.put(tx, card, 'none')), [f.a]), await rawOn(p, f.a), await laneOf(f.a)], [true, [], 'none'], 'put into "No members": the card has nobody, and of(card) is that lane')
-    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.c, f.fox]), await rawOn(p, f.c), await laneOf(f.c)], [true, [f.fox], f.fox], 'a card with five members put into the lane of its last one: that one alone is left, or the card would still be shown in the lane of the first')
-    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => lanes.put(tx, card, to)), [f.e, f.ann]), await rawOn(p, f.e), await laneOf(f.e)], [true, [f.ann], f.ann], 'a card that named only a member that is gone: put leaves of(card) === laneId true for it too')
+    t.eq(await said(), [], 'only the member it was shown under came off: nothing is said (three frames later there is no toast)')
+
+    // A card of five put into the lane of the fourth: three come off, two of them unseen.
+    const late = await part(async (lanes, store, [card, to]) => {
+      const count = () => document.querySelectorAll('[data-test="toast"]').length
+      const out = [store.tx('Move card', (tx) => lanes.put(tx, card, to)), count()]
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      return out.concat(count())
+    }, [f.c, f.long])
+    t.eq([late, await rawOn(p, f.c), await laneOf(f.c)], [[true, 0, 1], [f.long, f.fox], f.long], 'a card of five members put into the lane of the fourth: the three before it come off and the one behind it stays, so of(card) is that lane. No toast when the step is made, one a frame later')
+    t.eq([await M(p, 'toasts'), await M(p, 'pwned')], [[['info', 'Also removed Bob Stone and ' + HOSTILE_CUT + ' from this card.', 'Undo']], [true, 0]], 'the toast names who came off besides the member the card was shown under, and offers Undo; a long name is cut, a hostile one is text')
+    await d.T('toast-action').click()
+    await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 5, f.c)
+    t.eq([await rawOn(p, f.c), await laneOf(f.c), await log(p), await said()], [[f.ann, f.bob, f.hostile, f.long, f.fox], f.ann, ['local:Move card', 'undo:Move card'], []], 'X9: a click on Undo in the toast "Also removed … from this card." takes the whole step back: the card has its five members again and is in the lane of the first. One undo, and the toast is gone')
+    await see(p, 'faces', [f.c], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone'], ['red', 'IO', HOSTILE]], more: ['+2', LONG + ', 🦊'], title: ['Ann Bell', 'Bob Stone', HOSTILE, LONG, '🦊'].join(', '), label: 'Members: ' + ['Ann Bell', 'Bob Stone', HOSTILE, LONG, '🦊'].join(', '), role: 'img' }, 'and the tile shows all of them again')
+
+    // Nothing is said when Undo would no longer mean the step, or when the step was never made.
+    t.eq([await part((lanes, store, [card, to, other]) => [store.tx('Move card', (tx) => lanes.put(tx, card, to)), store.tx('Rename card', (tx) => tx.update(other, { title: 'Delta, renamed' })) === undefined], [f.c, f.long, f.d]), await said(), await rawOn(p, f.c)], [[true, true], [], [f.long, f.fox]], 'another change made here before the frame has passed: Undo would take back that one, so nothing is said')
+    const failed = await part((lanes, store, card) => {
+      const before = store.version
+      try {
+        store.tx('Move card', (tx) => {
+          lanes.put(tx, card, 'none')
+          throw new Error('the drop failed')
+        })
+      } catch (err) {
+        return [err.message, store.version === before]
+      }
+      return null
+    }, f.c)
+    t.eq([failed, await said(), await rawOn(p, f.c)], [['the drop failed', true], [], [f.long, f.fox]], 'a transaction that fails after put (the card of two would have lost both): nothing was written and nothing is said')
+    await scene([[f.c, [f.long]]])
+    t.eq([await said(), await rawOn(p, f.c)], [[], [f.long]], 'and nothing is said of it at a later step that changes the members of the same card')
+    await scene([[f.c, [f.ann, f.bob, f.fox]]])
+    t.eq([await part((lanes, store, [card, other]) => {
+      try {
+        store.tx('Move card', (tx) => {
+          lanes.put(tx, card, 'none')
+          throw new Error('the drop failed')
+        })
+      } catch (err) {
+        store.tx('Rename card', (tx) => tx.update(other, { title: 'Delta' }))
+        return err.message
+      }
+      return null
+    }, [f.c, f.d]), await said()], ['the drop failed', []], 'nor at a step that follows the failed one at once')
+
+    // The lane of the cards that have nobody: all come off.
+    await scene([[f.c, [f.ann, f.hostile, f.long, f.fox]]])
+    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed ' + HOSTILE_CUT + ', ' + LONG_CUT + ' and 🦊 from this card.'), await rawOn(p, f.c), await laneOf(f.c)], [[true], true, [], 'none'], 'put into "No members": the card has nobody and of(card) is that lane. Three came off besides the one it was shown under: three names, the last after "and"')
+    await scene([[f.c, [f.ann, f.bob, f.hostile, f.long, f.fox]]])
+    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed Bob Stone, ' + HOSTILE_CUT + ' and 2 others from this card.'), await M(p, 'toasts')], [[true], true, [['info', 'Also removed Bob Stone, ' + HOSTILE_CUT + ' and 2 others from this card.', 'Undo']]], 'more than three: two names and how many others. It is the one toast on show: the one before it went with the next change')
+    t.eq([await put([[f.b, 'none']]), await said(), await rawOn(p, f.b)], [[true], [], []], 'a card of one member put into "No members" loses that one, and nothing is said')
+
+    // Several cards in one step: one toast that counts the cards.
+    await scene([[f.a, [f.ann, f.bob, f.fox]], [f.b, [f.ann, f.hostile]], [f.c, [f.bob, f.long, f.fox]], [f.d, []]])
+    await log(p)
+    const five = [f.a, f.b, f.c, f.d, f.e]
+    t.eq([await put(five.map((card) => [card, f.long]), 'Move 5 cards'), await toastIs('Also removed other members from 2 cards.'), await M(p, 'toasts'), await log(p)], [[true, true, true, true, true], true, [['info', 'Also removed other members from 2 cards.', 'Undo']], ['local:Move 5 cards']], 'five cards put into one lane in ONE transaction, two of which lost a member besides the one they were shown under: one toast, which counts them')
+    t.eq([await rawOn(p, f.a), await rawOn(p, f.b), await rawOn(p, f.c), await rawOn(p, f.d), (await rawOn(p, f.e)).slice().sort(), await Promise.all(five.map(laneOf))], [[f.long, f.fox], [f.long], [f.long, f.fox], [f.long], [f.long, f.ghost].sort(), [f.long, f.long, f.long, f.long, f.long]], 'each lost what stood before the lane and kept what stands behind it; the card that had the member already kept it, the card of nobody got it, and the id of a member that is gone was left where it is. of(card) is the lane for all five')
+    await d.T('toast-action').click()
+    await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 3, f.a)
+    t.eq([await rawOn(p, f.a), await rawOn(p, f.b), await rawOn(p, f.c), await rawOn(p, f.d), await rawOn(p, f.e), await log(p), await said()], [[f.ann, f.bob, f.fox], [f.ann, f.hostile], [f.bob, f.long, f.fox], [], [f.ghost], ['undo:Move 5 cards'], []], 'X9: a click on Undo in the toast "Also removed other members from 2 cards." takes the whole step back: all five cards have the members they had. One undo')
+    t.eq([await inPage(p, () => window.planfile.store.redo().skipped), await said(), await rawOn(p, f.a), await log(p)], [0, [], [f.long, f.fox], ['redo:Move 5 cards']], 'the step made again by a redo says nothing')
+    t.eq([await part((lanes, store, card) => store.tx('From a file', (tx) => lanes.put(tx, card, 'none'), { origin: 'external' }), f.a), await said(), await rawOn(p, f.a)], [true, [], []], 'a put inside a change that did not start here (the card of two lost both) says nothing: Undo here would not take it back')
+    await scene([[f.a, [f.ann, f.bob, f.fox]], [f.d, []]])
+    t.eq([await put([[f.a, f.long], [f.d, f.long]], 'Move 2 cards'), await toastIs('Also removed other members from 1 card.')], [[true, true], true], 'two cards in one step, one of which lost a member besides: the toast counts the one card, for "this card" would not say which')
+
     const made = await part((lanes, store, [list, to]) => store.tx('Add card', (tx) => {
       const id = tx.create('card', { list, title: 'Made in a lane' })
       return [id, store.get(id) === undefined, lanes.put(tx, id, to), store.value(tx.get(id), 'assignees').join()]
     }), [f.list, f.fox])
-    t.eq([made.slice(1), await laneOf(made[0]), await log(p).then((all) => all.pop())], [[true, true, f.fox], f.fox, 'local:Add card'], 'a card that is made in the same transaction is put too: put reads it with t.get, for the store does not have it yet')
+    t.eq([made.slice(1), await laneOf(made[0]), await log(p).then((all) => all.pop()), await said()], [[true, true, f.fox], f.fox, 'local:Add card', []], 'a card that is made in the same transaction is put too: put reads it with t.get, for the store does not have it yet. Nothing is said: it lost nobody')
     const before = await inPage(p, () => window.planfile.store.version)
-    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => [lanes.put(tx, card, 'u_nope'), lanes.put(tx, 'c_nope', to), lanes.put(tx, card, undefined), lanes.put(tx, undefined, to), lanes.put(tx, to, to), lanes.put(tx)]), [f.a, f.bob]), await rawOn(p, f.a), (await inPage(p, () => window.planfile.store.version)) === before, p.errors], [[false, false, false, false, false, false], [], true, []], 'a lane, a member or a card that is not there: put answers false, throws nothing and writes nothing, so the drop is not lost to it')
+    t.eq([await part((lanes, store, [card, to]) => store.tx('Move card', (tx) => [lanes.put(tx, card, 'u_nope'), lanes.put(tx, 'c_nope', to), lanes.put(tx, card, undefined), lanes.put(tx, undefined, to), lanes.put(tx, to, to), lanes.put(tx)]), [f.a, f.bob]), await rawOn(p, f.a), (await inPage(p, () => window.planfile.store.version)) === before, await said(), p.errors], [[false, false, false, false, false, false], [f.long, f.fox], true, [], []], 'a lane, a member or a card that is not there: put answers false, throws nothing, writes nothing and says nothing, so the drop is not lost to it')
     t.eq([await part((lanes, store, [card, to]) => store.tx('Delete card', (tx) => (tx.remove(card), lanes.put(tx, card, to))), [made[0], f.bob]), p.errors], [false, []], 'a card that went earlier in the same transaction: false, and nothing is thrown')
     // The canvas asks of() for every card at every paint, and lanes() once a paint.
     t.eq(await part((lanes, store, cards) => {
@@ -1265,7 +1347,12 @@ try {
         await d.T('filter-button').click()
         await d.option(f.bob).click()
         await pic('filter')
+        await d.option(f.bob).click()
         await d.press('Escape')
+        // A card put into another lane, as the canvas of the lanes will do it: the toast that says who else came off.
+        await inPage(p, ([card, to]) => window.planfile.store.tx('Move card', (tx) => window.__ctx.parts.lanes.find((one) => one.key === 'member').put(tx, card, to)), [f.c, f.fox])
+        await until(p, () => Array.from(document.querySelectorAll('[data-test="toast-text"]')).some((el) => el.textContent.startsWith('Also removed')))
+        await shot(p, 'x9-lane-toast-' + name)
       })
     }
   }

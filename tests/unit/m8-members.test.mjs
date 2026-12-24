@@ -211,28 +211,71 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
 // ---- a lane's put: inside the transaction of a drop ----
 {
   const { store, fresh, cards, todo, doing } = open()
-  const [one, two] = cards
-  const ann = createMember(store, { name: 'Ann' })
-  const bob = createMember(store, { name: 'Bob' })
-  setCardMember(store, one, ann, true)
-  setCardMember(store, one, bob, true)
+  const [one, two, three] = cards
+  for (const name of ['Ann', 'Bob', 'Cat', 'Dan', 'Eve']) createMember(store, { name })
+  // The order of the lanes is the order of the workspace's members: by id, as a card's own set is kept.
+  const [ann, bob, cat, dan, eve] = store.list('member').map((m) => m.id)
+  const set = (card, ids) => store.tx('Set up', (tx) => tx.update(card, { assignees: ids }))
+  /** Put `card` under `to` in a transaction of its own, from the members `from`. → [what put answered, the set after, the events, how often it wrote]. */
+  const put = (card, from, to) => {
+    set(card, from)
+    fresh()
+    let writes = 0
+    const out = store.tx('Move card', (tx) => putCardMember({ get: (id) => tx.get(id), update: (id, patch) => (writes++, tx.update(id, patch)) }, store, card, to))
+    return [out, raw(store, card), fresh(), writes]
+  }
+  const moved = ['local:Move card']
+  t.eq(store.list('member').map((m) => store.value(m, 'name')), ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'], 'five members, in the order they were added')
+  t.eq(put(one, [ann, dan], bob), [[], [bob, dan], moved, 1], 'a card of Ann and Dan put under Bob is Bob\'s and Dan\'s: it loses the member it was shown under and keeps the one behind the new lane. Nothing came off besides Ann: []')
+  t.eq(put(one, [ann, bob, dan], cat), [[bob], [cat, dan], moved, 1], 'Ann, Bob and Dan under Cat: Ann, whom it was shown under, and Bob, who stands before Cat, come off; Dan stays. Bob is what came off besides: [bob]')
+  t.eq(put(one, [ann, bob, dan], eve), [[bob, dan], [eve], moved, 1], 'under the last member, Eve: all three stand before her and come off')
+  t.eq(put(one, [cat, dan], ann), [[], [ann, dan], moved, 1], 'under a member that stands before the one it was shown under (Cat and Dan under Ann): Cat comes off, or the card would be no less Cat\'s than it was; Dan stays')
+  t.eq(put(one, [cat, dan, eve], bob), [[], [bob, dan, eve], moved, 1], 'nobody stands before Bob on a card of Cat, Dan and Eve: only Cat comes off')
+  t.eq(put(one, [ann, bob, dan], bob), [[], [bob, dan], moved, 1], 'under a member the card has already, behind another: Ann comes off, Bob is not added twice')
+  t.eq(put(one, [ann, bob, dan], dan), [[bob], [dan], moved, 1], 'under the last of its own: the two before come off')
+  t.eq(put(one, [bob, dan], bob), [[], [bob, dan], [], 0], 'a card that is under that member already: nothing is written, no event, and the answer is still a yes ([])')
+  t.eq(put(one, [dan], dan), [[], [dan], [], 0], 'and so for the only member it has')
+  t.eq(put(one, [], cat), [[], [cat], moved, 1], 'a card of nobody gets the member and loses nothing')
+  t.eq(put(one, [ann, bob, dan], null), [[bob, dan], [], moved, 1], 'into the lane of nobody (null): all come off; besides Ann, that is Bob and Dan')
+  t.eq(put(one, [cat], null), [[], [], moved, 1], 'the only member comes off: nothing besides')
+  t.eq(put(one, [], null), [[], [], [], 0], 'a card of nobody put with nobody: nothing is written')
+  t.eq([put(one, [ann, dan], bob)[1], (store.undo(), raw(store, one)), fresh()], [[bob, dan], [ann, dan], ['undo:Move card']], 'one undo gives the card the members it had')
+
+  // what is not there
+  set(one, [bob, dan])
   fresh()
-  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, bob)), raw(store, one), fresh()], [true, [bob], ['local:Move card']], 'putCardMember(t, card, member): the card\'s members become that one member, in the transaction it is called in and under its label')
-  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, null)), raw(store, one), fresh()], [true, [], ['local:Move card']], 'putCardMember(t, card, null): nobody')
-  t.eq([store.tx('Move card', (tx) => putCardMember(tx, one, null)), fresh()], [true, []], 'a card that is as asked already is written to and nothing changes: no event')
-  t.eq([store.tx('Move card', (tx) => [putCardMember(tx, 'c_nope', ann), putCardMember(tx, one, 'u_nope'), putCardMember(tx, one, two), putCardMember(tx, ann, ann), putCardMember(tx, undefined, undefined)]), raw(store, one), fresh()], [[false, false, false, false, false], [], []], 'a card or a member that is not there fails no transaction and changes nothing: the drop itself must not be lost to it')
-  const moved = moveCards(store, [one, two], doing, null, { each: (tx, id) => putCardMember(tx, id, ann) })
-  t.eq([moved, raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[one, two], [ann], [ann], doing, ['local:Move 2 cards']], 'as the canvas calls it: moveCards of actions.js with `each` moves the cards and puts them in ONE transaction')
+  t.eq([store.tx('Move card', (tx) => [putCardMember(tx, store, 'c_nope', bob), putCardMember(tx, store, one, 'u_nope'), putCardMember(tx, store, one, two), putCardMember(tx, store, bob, bob), putCardMember(tx, store, undefined, undefined), putCardMember(tx, store, one, undefined), putCardMember(tx, store, null, null)]), raw(store, one), fresh()], [[false, false, false, false, false, false, false], [bob, dan], []], 'a card or a member that is not there fails no transaction and changes nothing: the drop itself must not be lost to it')
+
+  // as the canvas calls it
+  set(one, [bob, cat, eve])
+  set(two, [])
+  fresh()
+  const seen = []
+  const both = moveCards(store, [one, two], doing, null, { each: (tx, id) => seen.push(putCardMember(tx, store, id, dan)) })
+  t.eq([both, seen, raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[one, two], [[cat], []], [dan, eve], [dan], doing, ['local:Move 2 cards']], 'moveCards of actions.js with `each` moves the cards and puts them in ONE transaction')
   store.undo()
-  t.eq([raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[], [], todo, ['undo:Move 2 cards']], 'and one undo takes back the move and the members')
+  t.eq([raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[bob, cat, eve], [], todo, ['undo:Move 2 cards']], 'and one undo takes back the move and gives back the members')
   const made = store.tx('Add card', (tx) => {
     const id = tx.create('card', { list: todo, title: 'Made in a lane' })
-    return [id, putCardMember(tx, id, bob)]
+    return [id, putCardMember(tx, store, id, bob)]
   })
-  t.eq([made[1], raw(store, made[0]), fresh()], [true, [bob], ['local:Add card']], 'a card made in the same transaction is put too: it is read from the transaction')
+  t.eq([made[1], raw(store, made[0]), fresh()], [[], [bob], ['local:Add card']], 'a card made in the same transaction is put too: it is read from the transaction')
+  store.tx('Two puts', (tx) => {
+    t.eq([putCardMember(tx, store, one, cat), putCardMember(tx, store, one, eve), store.value(tx.get(one), 'assignees')], [[], [], [eve]], 'put twice in one transaction: the second reads what the first wrote (Bob, Cat and Eve under Cat is Cat and Eve; under Eve it is Eve)')
+  })
+  // a member that is gone but still named by a card (a merge, a file edited by hand)
+  store.tx('Set up', (tx) => tx.update(two, { assignees: [ann, bob, cat, dan] }))
+  store.tx('From elsewhere', (tx) => (tx.remove(ann), tx.remove(cat)), { origin: 'external' })
+  fresh()
+  t.eq([raw(store, two), names(store, two)], [[ann, bob, cat, dan], ['Bob', 'Dan']], 'a card that still names Ann and Cat, who are gone: it is shown under Bob')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, eve)), raw(store, two), fresh()], [[dan], [ann, cat, eve], moved], 'put under Eve: Bob and Dan come off, and only Dan besides the one it was shown under. An id that names nobody is not counted and is left where it is')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, eve)), fresh()], [[], []], 'and it is under Eve now, whatever stands before her in the set: nothing to write')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, null)), raw(store, two), fresh()], [[], [], moved], 'into the lane of nobody: every id goes, and nothing is counted besides Eve')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, three, ann)), raw(store, three), fresh()], [false, [], []], 'a member that is gone is no lane to put a card in: false')
+
   store.tx('Delete member', (tx) => {
     tx.remove(bob)
-    t.eq(putCardMember(tx, one, bob), false, 'a member deleted earlier in the same transaction is not put')
+    t.eq([putCardMember(tx, store, one, bob), putCardMember(tx, store, made[0], dan), store.value(tx.get(made[0]), 'assignees')], [false, [], [bob, dan]], 'a member deleted earlier in the same transaction is not put, and is no longer counted among the members of a card')
   })
 }
 
