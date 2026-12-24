@@ -420,7 +420,8 @@ function storeWarnings(store, plan, name, now) {
       if (old > high) high = old
     }
     if (!same) {
-      out.push('The cards get new numbers, #' + (base + 1) + ' to #' + (base + cards.length) + ', in the order of their old ones' + (high > 0 ? ' (#' + low + ' to #' + high + ')' : '') + '. The old numbers are not kept: a card has room for one number.')
+      if (cards.length === 1) out.push('The card gets a new number, #' + (base + 1) + (high > 0 ? ' (it was #' + high + ')' : '') + '. The old number is not kept: a card has room for one number.')
+      else out.push('The cards get new numbers, #' + (base + 1) + ' to #' + (base + cards.length) + ', in the order of their old ones' + (high > 0 ? ' (#' + low + ' to #' + high + ')' : '') + '. The old numbers are not kept: a card has room for one number.')
     }
   }
   const ws = store.get('ws')

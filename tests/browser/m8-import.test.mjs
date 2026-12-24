@@ -219,7 +219,7 @@ const noBoards = offidiaFile(docOf([page('p-1', 'Start', [{ id: 'b-1', type: 'p'
 
 const ROADMAP_COUNTS = '2 lists, 3 cards, 1 archived card, 2 checklist items, 2 labels'
 const NUMBERS = 'The cards get new numbers, #' + (fx.top + 1) + ' to #' + (fx.top + 4) + ', in the order of their old ones (#1 to #4). The old numbers are not kept: a card has room for one number.'
-const CHORES_NUMBERS = 'The cards get new numbers, #' + (fx.top + 1) + ' to #' + (fx.top + 1) + ', in the order of their old ones (#1 to #1). The old numbers are not kept: a card has room for one number.'
+const CHORES_NUMBERS = 'The card gets a new number, #' + (fx.top + 1) + ' (it was #1). The old number is not kept: a card has room for one number.'
 const clash = (name) => 'A board named \u201c' + name + '\u201d is already in this workspace. An imported board has nothing that ties it to an earlier import, so importing makes one more board next to it.'
 
 const fake = (name, text) => 'window.__fake = window.__makeFakeHandle(' + JSON.stringify(name) + ', ' + JSON.stringify(text) + ');'

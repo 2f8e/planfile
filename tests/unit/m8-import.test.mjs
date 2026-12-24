@@ -808,7 +808,7 @@ function listOrNull(data) {
   )
   const w = world({ data })
   const plan = planImport(small('x'), { store: w.store })
-  t.eq(mentions(plan.warnings, 'new numbers, #10 to #10'), 1, 'numbers: the plan counts from the largest number any card holds, a deleted card\u2019s too')
+  t.eq(mentions(plan.warnings, 'The card gets a new number, #10 (it was #'), 1, 'numbers: the plan counts from the largest number any card holds, a deleted card\u2019s too')
   const res = applyImport(w.store, plan)
   t.eq([res.numbers, w.store.value(w.store.get('ws'), 'cardSeq')], [{ first: 10, last: 10 }, 10], 'numbers: a counter that is behind its cards is not trusted')
   healthy(w, 'counter behind')
