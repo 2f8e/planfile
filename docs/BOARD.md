@@ -287,6 +287,70 @@ Selecting several cards is state of its own, kept by `select.js` and offered as 
 keeps a selection. A module that acts on "the card" from the keyboard or a menu acts on that card only; the bar
 that `select.js` shows is what acts on all of them.
 
+#### Where the extras meet (step B)
+
+Seven modules are built at the same time and meet only when they are put together. What one needs of another is
+written here, and nowhere else; a module works whether or not the other one is there.
+
+**Names.** Every part gives an `order` (the defaults differ from surface to surface). The keys are given out:
+
+| Module | Part keys | Shortcut rows (id: key) | Hooks, state |
+| --- | --- | --- | --- |
+| members | tile `members` (zone `face`), dialog `members` (box and action), cardMenu `members`, filter `members`, text `members`, lanes `member` | `members`: `m` | `openMembers()`, `memberPicker(cardId, anchorEl)`; `ctx.state` key `me`: the id of the member this browser is, or null |
+| comments | dialog `comments` (zone `main`), tile `comments` (zone `badge`), text `comments` | | reads `me` |
+| covers | tile `cover` (zone `cover`), dialog `cover` (band and action), cardMenu `cover` | | `coverPicker(cardId, anchorEl)` |
+| estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`) | | `ws.settings.estimateUnit` |
+| templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
+| dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates" |
+| lanes | lanes `label` | | `ctx.state` key `lanes`; the "Group" button |
+| select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a` | `ctx.selection` |
+
+No other module takes a shortcut key this round. A test that makes up parts or rows uses keys and ids that begin
+with `made-`.
+
+**One rule for done, one for a move** (`actions.js`, the coordinator's; unit tests in `tests/unit/m8-many.test.mjs`):
+
+- `markDone(t, store, cardId, done, { now, was })`, inside a transaction, is the ONE place a card becomes done or
+  not done. The dates module fills in there what follows from it (the next card of a repeating one, made with
+  `cardPlan` and `makeCard`), and so every way of finishing a card behaves the same without any module knowing:
+  the tick, the menus and Space (`setCardDone`), a move into a list that completes its cards (`placeCard`), and
+  several cards at once. `was` is where the card lay before the transaction moved it (`placeOf`: `{ list, before }`),
+  or null when it was not moved: the next card of a repeating one goes there.
+- `placeCard(t, store, cardId, drop, { now, was })`, inside a transaction, is the ONE place a card enters or leaves a
+  list: it moves the card and applies the done rule of the two lists through `markDone`.
+- `setCardsDone(store, ids, done, { now })`: "Mark 3 cards done", one transaction. The bar of `select.js` calls it.
+- `moveCards(store, ids, listId, beforeId, { filter, now, each })`: "Move 3 cards", one transaction; the cards land
+  together in the order of `ids`, in front of the visible card `beforeId` (null: the end). The bar of `select.js`
+  calls it ("Move…"), and so does the canvas when several selected cards are dragged; `each(t, id)` is how the
+  canvas calls a lane's `put` in the same transaction. Nobody writes a second one.
+- A module that marks or moves cards in a transaction of its own (archive, a list's "Move all cards") calls
+  `markDone` and `placeCard` there too, never `t.update(id, { done })` by hand.
+- A card made from another card is made with `cardPlan` and `makeCard`. What a copy must not take over is said by
+  the one who copies, in `over`: a card made from a template is no template, not done, has no dates and no repeat
+  rule; the next card of a repeating one keeps the rule, which the done one loses. A template never repeats:
+  `markDone` makes no next card for a card whose `template` is true.
+
+**The selection** is `ctx.selection = { ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, made by
+`select.js` when it is mounted; `ids()` answers in board order (lists left to right, cards top to bottom), and holds
+only cards that are on the open board, on the canvas and in view.
+
+- The canvas reads it and never writes it: when the card that is picked up `has()` and `ids().length > 1`, all of
+  `ids()` travel (the ghost shows the count) and land through `moveCards`. After the drop they are still selected.
+- `select.js` marks tiles after each paint (`ctx.onPaint`): `data-selected="true"` on the tile. It hears a click
+  with Ctrl, Cmd or Shift on `ctx.lists.el` in the capture phase and stops it there, so the canvas never opens the
+  card for such a click; a plain click is the canvas's and opens the card.
+- Touch: a long press picks a card up (350 ms; that is the canvas's and stays so). Selecting on touch starts from
+  the card menu, with the row "Select" (`cardMenu` part `select`); while anything is selected, a tap on a card
+  toggles it and does not open it.
+- For several cards the bar of `select.js` has pickers of its own, built from the store's records: "Labels…",
+  "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`) and
+  "Due date…" (a day and a time for all of them, or none; start dates and repeat rules are left as each card has
+  them). It never drives a single-card picker.
+
+**Who this browser is** (`me`) is interface state, set in the Members sheet. The comments module reads it when a
+comment is posted (`author`) and shows a comment's author by the member record; with no `me`, a comment has no
+author and shows none. Neither module imports the other.
+
 #### Tile and list parts as built (`lists.js`)
 
 - **Where it stands.** The built-in pieces count: label chips 10 (zone `flag`); due badge 20, description mark 30,

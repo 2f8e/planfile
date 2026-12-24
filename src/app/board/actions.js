@@ -4,7 +4,7 @@
 //
 // The functions that can find nothing to do (a rename to the same name, a drop where the card already lies) make no
 // transaction then and answer false.
-import { cardDrop, listDrop } from './model.js'
+import { cardDrop, cardsOf, listDrop } from './model.js'
 import { refFields } from '../../core/registry.js'
 
 /** The lists a first board can start with; the last one completes the cards dropped into it. */
@@ -65,12 +65,74 @@ export function addCards(store, listId, titles, { now = Date.now } = {}) {
   })
 }
 
+/**
+ * Where a card lies: `{ list, before }`, `before` being the id of the card on the canvas (not archived) that it
+ * stands in front of, or null when it is the last. Cards whose ids are in `skip` do not count as neighbours.
+ * → null for a card that is gone.
+ */
+export function placeOf(store, cardId, skip = null) {
+  const card = live(store, cardId, 'card')
+  if (!card) return null
+  const list = store.value(card, 'list')
+  const cards = cardsOf(store, list, null, 0)
+  let at = cards.findIndex((rec) => rec.id === cardId)
+  if (at < 0) return { list, before: null }
+  do at++
+  while (at < cards.length && skip && skip.has(cards[at].id))
+  return { list, before: at < cards.length ? cards[at].id : null }
+}
+
+/**
+ * Inside a transaction: the card becomes done, or not done, and with that happens whatever follows from it (the
+ * next card of a repeating one: the dates module fills that in HERE and nowhere else). Every way a card becomes done
+ * or not done comes through this function: the tick, the menus and the keys (`setCardDone`), a move into or out of
+ * a list that completes its cards (`placeCard`), several cards at once (`setCardsDone`, `moveCards`). `was` is where
+ * the card lay before this transaction moved it, as `placeOf` gives it; null when the transaction has not moved it.
+ * → whether the card changed.
+ */
+export function markDone(t, store, cardId, done, { now = Date.now, was = null } = {}) {
+  const card = t.get(cardId)
+  if (card && (store.value(card, 'done') === true) === !!done) return false
+  t.update(cardId, done ? { done: true, doneAt: instant(now) } : { done: false, doneAt: null })
+  void was
+  return true
+}
+
+/**
+ * Inside a transaction: the card goes where `drop` says (`{ parent, before, from, to }`, as `cardDrop` of model.js
+ * answers), and a list that completes its cards marks it done on the way in and not done on the way out. `was`:
+ * where the card lay before, when the caller knows better than `placeOf` (it is moving the neighbours too).
+ */
+export function placeCard(t, store, cardId, drop, { now = Date.now, was = undefined } = {}) {
+  const moved = !(drop.from && drop.from.id === drop.to.id)
+  const lay = moved ? (was === undefined ? placeOf(store, cardId) : was) : null
+  t.move(cardId, drop.before === null ? { parent: drop.parent } : { before: drop.before })
+  if (!moved) return
+  if (store.value(drop.to, 'doneRule') === true) markDone(t, store, cardId, true, { now, was: lay })
+  else if (drop.from && store.value(drop.from, 'doneRule') === true) markDone(t, store, cardId, false, { now })
+}
+
 /** "Mark card done" or "Mark card not done"; `doneAt` follows. → false when the card already is as asked. */
 export function setCardDone(store, cardId, done, { now = Date.now } = {}) {
-  const patch = done ? { done: true, doneAt: instant(now) } : { done: false, doneAt: null }
   const card = store.get(cardId)
   if (card && (store.value(card, 'done') === true) === !!done) return false
-  return changed(store, () => store.tx(done ? 'Mark card done' : 'Mark card not done', (t) => t.update(cardId, patch)))
+  return changed(store, () => store.tx(done ? 'Mark card done' : 'Mark card not done', (t) => void markDone(t, store, cardId, done, { now })))
+}
+
+/**
+ * "Mark 3 cards done" or "Mark 3 cards not done" (for one card: the label of `setCardDone`): one transaction for
+ * all of them. → the ids of the cards that changed, in the order given; [] when every card already is as asked.
+ */
+export function setCardsDone(store, ids, done, { now = Date.now } = {}) {
+  const todo = [...new Set(ids)].filter((id) => {
+    const card = live(store, id, 'card')
+    return !!card && (store.value(card, 'done') === true) !== !!done
+  })
+  if (!todo.length) return []
+  store.tx('Mark ' + (todo.length === 1 ? 'card' : todo.length + ' cards') + (done ? ' done' : ' not done'), (t) => {
+    for (const id of todo) markDone(t, store, id, done, { now })
+  })
+  return todo
 }
 
 /**
@@ -82,18 +144,45 @@ export function setCardDone(store, cardId, done, { now = Date.now } = {}) {
 export function moveCard(store, cardId, listId, beforeId, { filter = null, now = Date.now } = {}) {
   const drop = cardDrop(store, cardId, listId, beforeId, filter, now())
   if (!drop) return false
-  return changed(store, () =>
-    store.tx('Move card', (t) => {
-      t.move(cardId, drop.before === null ? { parent: drop.parent } : { before: drop.before })
-      if (drop.from && drop.from.id === drop.to.id) return
-      const done = store.value(t.get(cardId), 'done') === true
-      if (store.value(drop.to, 'doneRule') === true) {
-        if (!done) t.update(cardId, { done: true, doneAt: instant(now) })
-      } else if (drop.from && store.value(drop.from, 'doneRule') === true && done) {
-        t.update(cardId, { done: false, doneAt: null })
-      }
-    }),
-  )
+  return changed(store, () => store.tx('Move card', (t) => placeCard(t, store, cardId, drop, { now })))
+}
+
+/**
+ * "Move 3 cards" (for one card: "Move card"): the cards `ids` go into list `listId` together, in the order given,
+ * in front of the visible card `beforeId` (null: to the end), in one transaction, each with the done rule of the
+ * lists it leaves and enters. A `beforeId` that is one of the cards means: in front of the next visible card that
+ * is not one of them. `each(t, id)`, when given, is called for every card inside the transaction, after its move
+ * (a lane puts the card where it belongs); the transaction is then made even when no card changes its place.
+ * → the ids that were moved, in order; [] when the cards already lie there in that order, or nothing is left of
+ * them or of the list.
+ */
+export function moveCards(store, ids, listId, beforeId, { filter = null, now = Date.now, each = null } = {}) {
+  const to = live(store, listId, 'list')
+  const cards = [...new Set(ids)].filter((id) => live(store, id, 'card'))
+  if (!to || !cards.length) return []
+  const picked = new Set(cards)
+  const visible = cardsOf(store, listId, filter, now()).map((rec) => rec.id)
+  let at = beforeId === null || beforeId === undefined ? -1 : visible.indexOf(beforeId)
+  while (at >= 0 && at < visible.length && picked.has(visible[at])) at++
+  const before = at >= 0 && at < visible.length ? visible[at] : null
+  if (!each && cards.every((id) => store.value(store.get(id), 'list') === listId)) {
+    const after = []
+    for (const id of visible) {
+      if (id === before) after.push(...cards)
+      if (!picked.has(id)) after.push(id)
+    }
+    if (before === null) after.push(...cards)
+    if (after.length === visible.length && after.every((id, i) => id === visible[i])) return []
+  }
+  const lay = new Map(cards.map((id) => [id, placeOf(store, id, picked)]))
+  const from = new Map(cards.map((id) => [id, live(store, store.value(store.get(id), 'list'), 'list')]))
+  store.tx(cards.length === 1 ? 'Move card' : 'Move ' + cards.length + ' cards', (t) => {
+    for (const id of cards) {
+      placeCard(t, store, id, { parent: listId, before, from: from.get(id), to }, { now, was: lay.get(id) })
+      if (each) each(t, id)
+    }
+  })
+  return cards
 }
 
 /** "Move list": the list goes in front of the visible list `beforeId` of its board (null: to the end). → false when it already lies there. */

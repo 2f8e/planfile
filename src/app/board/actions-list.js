@@ -5,7 +5,7 @@
 // Nothing here throws for a record that has gone: the action answers false (null, 0) and makes no transaction, as
 // it does when there is nothing to do. "The cards of a list" are the ones on the canvas with no filter on: archived
 // cards stay where they are, in the archive of their list.
-import { cardPlan, makeCard } from './actions.js'
+import { cardPlan, makeCard, placeCard } from './actions.js'
 import { cardsOf, dueInfo } from './model.js'
 import { RESERVED, fieldDef } from '../../core/registry.js'
 
@@ -16,7 +16,6 @@ export const LIMIT_MAX = 999
 export const SORTS = Object.freeze({ due: 'due date', title: 'title', newest: 'newest first', oldest: 'oldest first' })
 
 const COPY = ' (copy)'
-const instant = (now) => new Date(now()).toISOString()
 
 const live = (store, id, type) => {
   const rec = typeof id === 'string' ? store.get(id) : undefined
@@ -68,16 +67,12 @@ export function moveAllCards(store, fromId, toId, { now = Date.now } = {}) {
   if (!from || !to || from === to) return 0
   const cards = cardsOf(store, fromId)
   if (!cards.length) return 0
-  const finish = store.value(to, 'doneRule') === true
-  const reopen = !finish && store.value(from, 'doneRule') === true
+  // (one reading of the clock for all of them, and none when no card is marked: they were finished together)
+  let at = null
+  const once = () => (at === null ? (at = now()) : at)
+  const was = { list: fromId, before: null } // every card on the canvas leaves: what follows a card goes to the end
   store.tx(cards.length === 1 ? 'Move 1 card' : 'Move ' + cards.length + ' cards', (t) => {
-    const stamp = finish ? instant(now) : null
-    for (const card of cards) {
-      t.move(card.id, { parent: toId })
-      const done = store.value(card, 'done') === true
-      if (finish && !done) t.update(card.id, { done: true, doneAt: stamp })
-      else if (reopen && done) t.update(card.id, { done: false, doneAt: null })
-    }
+    for (const card of cards) placeCard(t, store, card.id, { parent: toId, before: null, from, to }, { now: once, was })
   })
   return cards.length
 }
