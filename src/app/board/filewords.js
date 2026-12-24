@@ -302,25 +302,37 @@ export function saveFailure(error) {
 // ---- the status block of the file menu ----
 
 /**
- * Ctrl+S where a key cannot save: what a note says to do first. '' where "Save now" of the file menu is offered
- * (a connected file, also after a save that failed), since there the key does what that row does.
+ * What Ctrl+S does: the one step that stands between the page and a saved file, where one step is all that is
+ * missing. → the key of the file bar's own action: 'retry' ("Save now": a connected file, also after a save that
+ * failed), 'connect' ("Connect file": no file yet, as any program answers Save with "Save as" then), 'allow'
+ * ("Allow saving": the browser wants its OK); '' where a key can do nothing, and saveKeyWords() says why.
  */
-export function saveKeyWords(env) {
-  if (env.frozen) return 'This workspace is read-only here, so there is nothing to save'
+export function saveKeyDoes(env) {
+  if (env.frozen) return ''
   switch (env.state) {
     case 'linked':
     case 'error':
-      return ''
+      return 'retry'
+    case 'unlinked':
+      return 'connect'
     case 'needs-permission':
-      return 'Saving is paused. Choose \u201cAllow saving\u201d first.'
-    case 'conflict':
-      return 'Nothing can be saved into the file right now. The file menu says why.'
+      return 'allow'
+    default:
+      return ''
+  }
+}
+
+/** Ctrl+S where a key can do nothing: what a note says to do. '' where saveKeyDoes() names an action. */
+export function saveKeyWords(env) {
+  if (saveKeyDoes(env)) return ''
+  if (env.frozen) return 'This workspace is read-only here, so there is nothing to save'
+  switch (env.state) {
     case 'readonly-newer':
       return 'Saving has stopped. Reload to carry on with the newer app.'
     case 'unsupported':
       return 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.'
-    default:
-      return 'Connect the file first, then every change is saved into it'
+    default: // a file that holds another workspace, and whatever state may be added later
+      return 'Nothing can be saved into the file right now. The file menu says why.'
   }
 }
 

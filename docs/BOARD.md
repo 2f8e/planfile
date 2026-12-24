@@ -115,8 +115,9 @@ What the hooks do (all take effect at once and report failures as toasts; none r
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
 - `openImport()`: start the import of a board from an offidia file.
-- `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it): "Save now" of the file menu where the menu
-  has that row; in every other state a note says what to do first.
+- `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:
+  "Save now" for a connected file, "Connect file" where there is no file yet, "Allow saving" where the browser wants
+  its OK; in every other state a note says what to do.
 - `openShortcuts()`: show the list of keyboard shortcuts. `focusCard(cardId)`: move the keyboard focus to that card on the canvas.
 
 Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
@@ -253,7 +254,11 @@ For the author of a part of the card dialog (`ctx.parts.dialog`):
   may share one, as `labels` and `due` do); a second part of that key is left out.
 - **`replaces`** names a piece of the part's own zone. A part that gives no zone stands in for the action of that
   key if it has `run`, for the box or section if it has `build`. The piece is then not in the page at all, so the
-  part may carry its `data-test` names. The first part in the array that names a piece gets it.
+  part may carry its `data-test` names. An action cannot, because the dialog makes its button: so the button of an
+  action that stands in has the name of the action it replaces (`dialog-act-due` for `replaces: 'due'`, whatever
+  the part's key, which is its `data-key`), and what presses the built-in action presses the part. No other button
+  can have that name: the key of a piece stays taken in its zone while a part stands in for it. The first part in
+  the array that names a piece gets it.
 - **`api`**: `cardId`; `card()`, the record as the store has it now, or `null`; `frozen()`, whether the workspace
   is read-only; `close()`, which closes the dialog (and does nothing once the dialog shows another card).
 - **What stands around `el`.** Zone `meta`: `div.pf-dlg-field`, the part's `title` as its quiet heading. Zone
@@ -261,7 +266,7 @@ For the author of a part of the card dialog (`ctx.parts.dialog`):
   give `tools`, a node or nodes for the right end of the head (buttons of class `pf-btn pf-quiet pf-dlg-small`).
   Zone `top`: `div.pf-dlg-band`, edge to edge above the title, cut to the round corners of the sheet. Each of the
   three carries `data-test="dialog-part"`, `data-zone` and `data-key`; an action is the button
-  `dialog-act-<key>`. A part hides its box by setting `el.hidden`; the row of boxes, the band and the Actions
+  `dialog-act-<key>` (one that stands in: see `replaces`). A part hides its box by setting `el.hidden`; the row of boxes, the band and the Actions
   column go when nothing in them shows.
 - **Classes for `el`** (`dialog.css`). In a box: `pf-dlg-value` on a `button` that shows what the card has there,
   as chips (`pf-chip`) or inside a `pf-badge`, and opens what changes it, with `data-empty="true"` for the quiet

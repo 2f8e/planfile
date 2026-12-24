@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { asToast, chipWords, count, errorWords, fitNotices, notices, saveKeyWords } from './filewords.js'
+import { asToast, chipWords, count, errorWords, fitNotices, notices, saveKeyDoes, saveKeyWords } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -266,13 +266,15 @@ export function mountFilebar(ctx) {
     countedAt = -1
   })
 
-  // Ctrl+S (render.js takes the key and calls this hook): what "Save now" of the file menu does where the menu has
-  // that row, with its words when the save fails again. In every other state a key cannot save, and a note says what
-  // to do first.
+  // Ctrl+S (render.js takes the key and calls this hook) does the one step that is missing, exactly as its button
+  // does: "Save now" for a connected file (with its words when the save fails again), "Connect file" where there is
+  // no file yet, "Allow saving" where the browser wants its OK (a key press is a gesture of the user, so the browser
+  // lets the page ask). In every other state a key can do nothing, and a note says what to do.
   ctx.hooks.saveNow = () => {
-    const why = saveKeyWords(env())
-    if (!why) return RUN.retry()
-    ctx.layers.toast(why, { kind: 'note', key: 'save-hint' })
+    const e = env()
+    const does = saveKeyDoes(e)
+    if (does) return RUN[does]()
+    ctx.layers.toast(saveKeyWords(e), { kind: 'note', key: 'save-hint' })
     return Promise.resolve(false)
   }
 

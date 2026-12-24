@@ -565,27 +565,84 @@ try {
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'U10: Ctrl+S once the disk works again: saved at once, without waiting for the page to try again by itself')
     t.eq([(await d.writes()) - w0, (await inFile()).find((r) => r.id === cards[1]).done, await B(page, 'banners')], [1, true, []], 'U10: the file was written once and holds the change, and the banner is gone')
 
-    // no file connected: the file menu has no "Save now" there, and the key says what to do first
-    b.server.put('/f-key-none.html', fx.text)
-    const lone = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-key-none.html', { init: PICKERS + WATCH })
-    const dl = drive(lone)
-    await see(lone, 'chip', [], ['unlinked', '', 'Not saved to file'], 'U10: a page that is not connected to a file')
-    await dl.card(cards[0]).locator(q('card-done')).click()
-    await lone.keyboard.press('ArrowDown')
-    await lone.keyboard.press('Control+s')
-    await seeToast(lone, 'Connect the file first, then every change is saved into it', 'U10: Ctrl+S with no file connected: a note says what to do first', 'note')
-    await dl.menu()
-    t.eq([(await B(lone, 'menu')).split(' ')[0], (await B(lone, 'menu')).split(' ').includes('save'), await inPage(lone, () => [window.__picks + window.__saves, window.__keys]), (await B(lone, 'chip'))[0]], ['connect', false, [0, [true]], 'unlinked'], 'U10: which is what the file menu offers there: "Connect file\u2026" heads it, and it has no "Save now"; no picker was opened by the key, and the browser\u2019s own "save page" did not start')
-    await lone.keyboard.press('Escape')
+    // ---- where one step is all that is missing, the key takes it, exactly as the button of that step does ----
+    // Each case is played twice, on two pages that start alike: once with Ctrl+S, once with a click on the button.
+    // ASKED: was the browser asked inside a gesture of the user? (It shows a picker, or asks for its OK, only then.)
+    const ASKED = 'window.__asked = []; { const pick = window.showOpenFilePicker; window.showOpenFilePicker = (...a) => { window.__asked.push(navigator.userActivation.isActive); return pick(...a) } };'
+    const frame = (p) => inPage(p, () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const holds = (p, id) => inPage(p, (x) => !!(window.__t.dataOf(window.__fake.text).records.find((r) => r.id === x) || {}).done, id)
+    const key = async (p) => {
+      await p.keyboard.press('ArrowDown') // (the keyboard on a card)
+      await p.keyboard.press('Control+s')
+    }
 
-    // saving is paused: the key cannot give the browser's permission, and says where to give it
-    b.server.put('/f-key-perm.html', fx.text)
-    const paused = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-key-perm.html', { init: fake('f-key-perm.html', fx.text, { permission: 'prompt' }) + REMEMBERED + PICKERS })
-    await see(paused, 'chip', [], ['needs-permission', '', 'Saving paused'], 'U10: a page whose file needs the browser\u2019s OK')
-    await drive(paused).card(cards[0]).locator(q('card-done')).click()
-    await paused.keyboard.press('Control+s')
-    await seeToast(paused, 'Saving is paused. Choose \u201cAllow saving\u201d first.', 'U10: Ctrl+S while saving is paused: a note says what to do first', 'note')
-    t.eq([await inPage(paused, () => window.__fake.writes), (await B(paused, 'chip'))[0]], [0, 'needs-permission'], 'U10: and nothing was written')
+    // no file connected: "Connect file", as any program answers Save with "Save as" when there is no file yet
+    const connecting = async (name, go) => {
+      b.server.put('/' + name, fx.text)
+      const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/' + name, { init: fake(name, fx.text) + PICKERS + ASKED + WATCH })
+      await until(p, () => window.__b.chip()[0] === 'unlinked' && window.__b.banners().includes('banner-connect'))
+      const start = [await B(p, 'chip'), await B(p, 'banners')]
+      await drive(p).card(cards[0]).locator(q('card-done')).click()
+      await log(p)
+      // the picker is closed without a choice
+      await go(p)
+      await until(p, () => window.__picks === 1)
+      await frame(p)
+      const gaveUp = [await inPage(p, () => window.__picks), await B(p, 'toasts'), await B(p, 'chip'), await B(p, 'banners'), await holds(p, cards[0]), await log(p)]
+      // the page's own file is chosen
+      await inPage(p, () => {
+        window.__pick = window.__fake
+      })
+      await go(p)
+      await until(p, () => window.__b.chip()[1] === 'saved')
+      await frame(p)
+      const chosen = [await inPage(p, () => window.__picks), await B(p, 'toasts'), await B(p, 'chip'), await B(p, 'banners'), await holds(p, cards[0]), await log(p)]
+      return { p, start, gaveUp, chosen }
+    }
+    const byKey = await connecting('f-key-none.html', key)
+    const byButton = await connecting('f-key-none-button.html', (p) => p.locator(q('file-connect')).click())
+    t.eq(byKey.start, [['unlinked', '', 'Not saved to file'], ['banner-connect']], 'U10: a page that is not connected to a file: the banner offers "Connect file"')
+    t.eq(byKey.gaveUp, [1, [], ['unlinked', '', 'Not saved to file'], ['banner-connect'], false, []], 'U10: Ctrl+S with no file connected asks the picker of "Connect file", once; the picker closed without a choice: nothing is said, nothing changed, the page is still not connected')
+    t.eq(byKey.chosen, [2, [], ['linked', 'saved', 'Saved'], [], true, []], 'U10: Ctrl+S again, and the file chosen in the picker: the page is connected, the chip says "Saved", the banner is gone, and the file holds the change that was waiting')
+    t.eq([byKey.gaveUp, byKey.chosen], [byButton.gaveUp, byButton.chosen], 'U10: which is, step for step, what a click on "Connect file" in the banner does on a page that starts alike: the same picker, the same outcome, the same words (none)')
+    t.eq([await inPage(byKey.p, () => [window.__asked, window.__saves, window.__keys]), await B(byKey.p, 'focus')], [[[true, true], 0, [true, true]], 'card-tile'], 'U10: the picker was asked inside the key press both times (a gesture of the user, so the browser shows it); the browser\u2019s own "save page" did not start, and the keyboard is still on the card')
+
+    // saving is paused: "Allow saving"
+    const allowing = async (name, go) => {
+      b.server.put('/' + name, fx.text)
+      const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/' + name, { init: fake(name, fx.text, { permission: 'prompt' }) + REMEMBERED + PICKERS + WATCH })
+      await until(p, () => window.__b.chip()[0] === 'needs-permission' && window.__b.banners().includes('banner-permission'))
+      const start = [await B(p, 'chip'), await B(p, 'banners')]
+      await drive(p).card(cards[0]).locator(q('card-done')).click()
+      await log(p)
+      const answer = (word) =>
+        inPage(p, (word) => {
+          window.__asked = window.__asked || []
+          window.__fake.onRequest = () => (window.__asked.push(navigator.userActivation.isActive), word)
+        }, word)
+      // the browser's question is answered with no
+      await answer('denied')
+      await go(p)
+      await until(p, () => window.__b.toasts().length > 0)
+      const refused = [await B(p, 'toasts'), await B(p, 'chip'), await B(p, 'banners'), await inPage(p, () => window.__fake.writes), await holds(p, cards[0]), await log(p)]
+      await p.locator(q('toast-close')).click()
+      await until(p, () => window.__b.toasts().length === 0)
+      // and then with yes
+      await answer('granted')
+      const w0 = await inPage(p, () => window.__fake.writes)
+      await go(p)
+      await until(p, () => window.__b.chip()[1] === 'saved')
+      await frame(p)
+      const given = [await B(p, 'toasts'), await B(p, 'chip'), await B(p, 'banners'), (await inPage(p, () => window.__fake.writes)) - w0, await holds(p, cards[0]), await log(p)]
+      return { p, start, refused, given }
+    }
+    const okByKey = await allowing('f-key-perm.html', key)
+    const okByButton = await allowing('f-key-perm-button.html', (p) => p.locator(q('file-allow')).click())
+    t.eq(okByKey.start, [['needs-permission', '', 'Saving paused'], ['banner-permission']], 'U10: a page whose file needs the browser\u2019s OK: saving is paused, and the banner offers "Allow saving"')
+    t.eq(okByKey.refused, [[['error', 'Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow.']], ['needs-permission', '', 'Saving paused'], ['banner-permission'], 0, false, []], 'U10: Ctrl+S while saving is paused asks the browser for its OK; refused: the words "Allow saving" gives then, saving is still paused, and nothing was written')
+    t.eq(okByKey.given, [[], ['linked', 'saved', 'Saved'], [], 1, true, []], 'U10: Ctrl+S again, and the OK given: the change that was waiting is saved, in one write, the chip says "Saved", and the banner is gone')
+    t.eq([okByKey.refused, okByKey.given], [okByButton.refused, okByButton.given], 'U10: which is, step for step, what a click on "Allow saving" in the banner does on a page that starts alike')
+    t.eq([await inPage(okByKey.p, () => [window.__asked, window.__picks + window.__saves, window.__keys]), await B(okByKey.p, 'focus')], [[[true, true], 0, [true, true]], 'card-tile'], 'U10: the browser was asked inside the key press both times, no picker was opened, the browser\u2019s own "save page" did not start, and the keyboard is still on the card')
   })
 
   // =================================================================================================================

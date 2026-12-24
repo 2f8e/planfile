@@ -11,7 +11,7 @@ import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, importCounts, importDone, journalWords, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, importCounts, importDone, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -326,15 +326,18 @@ function open(data = smallWorkspace(3)) {
   t.eq([fileWords('plan.html'), fileWords(''), fileWords(null, 'a file'), fileWords('<b>.html')], ['\u201cplan.html\u201d', 'the file', 'a file', '\u201c<b>.html\u201d'], 'fileWords: a file name in a toast stands in curly quotes, as it is; a file without a name is "the file"')
 }
 
-// ---- Ctrl+S where a key cannot save ----
+// ---- Ctrl+S: the one step that is missing, or a note ----
 {
-  t.eq([saveKeyWords({ state: 'linked' }), saveKeyWords({ state: 'error' })], ['', ''], 'U10: saveKeyWords: nothing to say where "Save now" works (a connected file, also after a failed save)')
+  const does = (states, extra) => states.map((state) => saveKeyDoes({ state, ...extra }))
+  t.eq(does(['linked', 'error', 'unlinked', 'needs-permission']), ['retry', 'retry', 'connect', 'allow'], 'U10: saveKeyDoes: Ctrl+S is "Save now" for a connected file (also after a failed save), "Connect file" where there is no file yet, "Allow saving" where the browser wants its OK')
+  t.eq([does(['conflict', 'readonly-newer', 'unsupported', 'something new']), does(['linked', 'error', 'unlinked', 'needs-permission'], { frozen: true })], [['', '', '', ''], ['', '', '', '']], 'U10: saveKeyDoes: in every other state, and on a read-only page whatever its file, a key can do nothing')
+  t.eq(['linked', 'error', 'unlinked', 'needs-permission'].map((state) => saveKeyWords({ state })), ['', '', '', ''], 'U10: saveKeyWords: nothing is said where the key does something')
   t.eq(
-    ['unlinked', 'needs-permission', 'conflict', 'readonly-newer', 'unsupported'].map((state) => saveKeyWords({ state })),
-    ['Connect the file first, then every change is saved into it', 'Saving is paused. Choose \u201cAllow saving\u201d first.', 'Nothing can be saved into the file right now. The file menu says why.', 'Saving has stopped. Reload to carry on with the newer app.', 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.'],
-    'U10: in every other state it says what to do first: one sentence without a full stop, several with theirs',
+    ['conflict', 'readonly-newer', 'unsupported', 'something new'].map((state) => saveKeyWords({ state })),
+    ['Nothing can be saved into the file right now. The file menu says why.', 'Saving has stopped. Reload to carry on with the newer app.', 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.', 'Nothing can be saved into the file right now. The file menu says why.'],
+    'U10: saveKeyWords: where the key can do nothing it says what to do: one sentence without a full stop, several with theirs',
   )
-  t.eq(saveKeyWords({ state: 'linked', frozen: true }), 'This workspace is read-only here, so there is nothing to save', 'U10: a read-only page has nothing to save, whatever its file')
+  t.eq(['linked', 'unlinked', 'needs-permission', 'conflict'].map((state) => saveKeyWords({ state, frozen: true })), Array(4).fill('This workspace is read-only here, so there is nothing to save'), 'U10: a read-only page has nothing to save, whatever its file')
 }
 
 // ---- a name that turns the direction of writing ----

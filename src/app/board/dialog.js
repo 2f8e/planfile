@@ -59,7 +59,8 @@ const onScreen = (el) => !!el && el.isConnected && el.getClientRects().length > 
  * (after a piece of the same order; parts of one order stand by `key`). One that says `replaces` stands in for the
  * own piece of that key, at its place unless it gives an `order` of its own: the piece of its zone, or, when it
  * names no zone, the action of that key for a part that has `run` and the box or section for one that has `build`.
- * A second part that names the same piece is left out, and so is a part whose key another entry of its zone has.
+ * A second part that names the same piece is left out, and so is a part whose key another entry of its zone has,
+ * or a piece of its zone had before a part stood in for it.
  * In a read-only workspace (`frozen`) an action is offered only when its part says `readOnly: true`. An entry of
  * the array that is no part (no key, no zone and nothing to replace, no `build` or `run`) is left out as well.
  * → `{ top, meta, main, action }`: arrays of `{ key, order, own }` (a piece of the dialog) and `{ key, order, part }`;
@@ -856,9 +857,13 @@ export function mountDialog(ctx) {
 
     // ---- actions at the side ----
 
-    /** A button of the Actions column. `run(button)` is handed the button itself: the anchor of what it opens. */
-    const action = (key, text, glyph, run) => {
-      const btn = button(text, { class: 'pf-btn pf-wide', test: 'dialog-act-' + key, icon: glyph, 'data-key': key, onclick: () => run(btn) })
+    /**
+     * A button of the Actions column. `run(button)` is handed the button itself: the anchor of what it opens. Its
+     * name is 'dialog-act-' and `name`: the key, or for a part that stands in for an action the key of that action,
+     * so that what presses the dialog's own button presses the part that took its place.
+     */
+    const action = (key, text, glyph, run, name = key) => {
+      const btn = button(text, { class: 'pf-btn pf-wide', test: 'dialog-act-' + name, icon: glyph, 'data-key': key, onclick: () => run(btn) })
       return btn
     }
     const hooked = (hook) => (card, list, frozen) => !frozen && !!ctx.hooks[hook]
@@ -973,7 +978,10 @@ export function mountDialog(ctx) {
         if (zone === 'action') {
           const label = String(part.label || part.key)
           const words = (err) => (err && err.code === 'E_READONLY' ? null : '“' + label + '” failed' + (err && err.message ? ': ' + err.message : ''))
-          entry.box = action(part.key, label, part.icon, (btn) => ctx.act(label, () => part.run(api.cardId, btn), words))
+          // An action that stands in has the button name of the action it replaces: the dialog makes the button, so
+          // the part cannot carry that name itself as a box can. No other button can have it: the key of a piece
+          // stays taken in its zone while a part stands in for it (planParts).
+          entry.box = action(part.key, label, part.icon, (btn) => ctx.act(label, () => part.run(api.cardId, btn), words), entry.stood ? entry.stood.key : part.key)
           entry.can = (card, list, frozen) => (!frozen || part.readOnly === true) && (typeof part.can !== 'function' || part.can(card))
           return true
         }
