@@ -168,7 +168,7 @@ The ticks below were checked claim by claim by an independent read of the tests 
 - [x] U16 outside changes: the board repaints; an open dialog, inline input and drag survive; a deleted card closes its dialog — `tests/browser/m8-outside.test.mjs` (a second tab that types and drags: `U16:`)
 - [x] U17 themes: light, dark, system — `tests/browser/m8-core.test.mjs`
 - [x] U18 sizes: 2560, 1280 and 360 pixels wide — `tests/browser/m8-sizes.test.mjs`, `tests/browser/m8-core.test.mjs`
-- [x] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive — `tests/browser/m8-scale.test.mjs` (what a one-card repaint touches is counted; the time budget is on the median)
+- [x] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive — `tests/browser/m8-scale.test.mjs` ("responsive" as tested: a one-card change repaints one tile, asks each part once, touches at most 26 nodes and reads no layout, with a script median under 8 ms; in the 20,000-card workspace the change is on screen in under 100 ms on the median, and on a single list of 5,000 cards within 250 ms, click included. That second budget was 100 ms until the fourth round and failed on a loaded machine: the browser alone needs 35 to 46 ms to lay out 5,000 boxes)
 - [x] U20 safety: hostile text in titles, labels and Markdown never becomes markup — `tests/browser/m8-safety.test.mjs`, `tests/browser/m8-dialog.test.mjs`
 - [x] U21 import of a board from the offidia kanban plugin — `tests/browser/m8-import.test.mjs`
 - [x] U22 workspace name and page title — `tests/browser/m8-boards.test.mjs`
