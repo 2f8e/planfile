@@ -163,7 +163,7 @@ Rules:
   - An unterminated comment, string or template literal, and in CSS an unterminated comment, string or `url(`, fails the build with the file and the line.
   - A message of the build that names a line names the line of the source file.
   - The line `// <path>` that the build writes above each module stays; it names the source file of the lines under it.
-  - `--keep-comments` builds with the comments in, for comparison. It goes with `--out`, `--check`, `--test-next` and `--into`, and B1 to B6 hold for both builds. The two differ in their size and their build id (B2), not in what they do.
+  - `--keep-comments` builds with the comments in, for comparison. It goes with `--out`, `--check`, `--test-next` and `--into`, and B1 to B6 hold for both builds, with one exception: the size limit of B4 is for the build without comments, the file a user gets; `--check --keep-comments` reports the size and does not judge it *(DECISIONS 41)*. The two differ in their size and their build id (B2), not in what they do.
 - Line endings are `\n`. The output is UTF-8 without a byte order mark. Commit a `.gitattributes` with `*.html text eol=lf`.
 
 ## 6. File format

@@ -1045,6 +1045,8 @@ try {
     const over = await checkBuild({ maxBytes: checked.bytes - 1 })
     t.ok(!over.ok && over.problems.some((p) => /^B4: the output is \d+ bytes, above the limit of \d+/.test(p)), 'B4 the check fails when the output exceeds the size limit', JSON.stringify(over.problems))
     t.ok((await checkBuild({ maxBytes: checked.bytes })).ok, 'B4 an output exactly at the size limit passes')
+    const withComments = await checkBuild({ maxBytes: checked.bytes - 1, keepComments: true })
+    t.ok(withComments.ok && withComments.bytes > checked.bytes, 'B4 (DECISIONS 41) the size limit is for the build without comments: the build with them, which is larger, is checked for everything else and its size is reported, not judged', JSON.stringify([withComments.problems, withComments.bytes, checked.bytes]))
   }
   {
     // A build that is not deterministic: this tree's format.js numbers the seed data by call.
@@ -1436,6 +1438,7 @@ try {
     const res = run(['--keep-comments', '--out', file])
     t.ok(res.status === 0 && res.stderr === '' && readFileSync(file, 'utf8') === keep.html && oneLine(res.stdout) && res.stdout.includes(bytesOf(keep.html) + ' bytes') && res.stdout.includes(keep.build), 'CLI --keep-comments writes the build that holds the comments of the sources', JSON.stringify([res.status, res.stdout, res.stderr]))
     const check = run(['--check', '--keep-comments'])
+    t.ok(check.stdout.includes('with the comments in; the limit of ' + MAX_BYTES + ' is for the build without them'), 'CLI --check --keep-comments says that the size limit is not for this build', check.stdout)
     t.ok(check.status === 0 && oneLine(check.stdout) && check.stdout.includes(String(bytesOf(keep.html))) && check.stdout.includes(keep.build), 'CLI --check --keep-comments checks that build and prints its size and build id', JSON.stringify(check.stdout))
     const target = join(dir, 'w.html')
     writeFileSync(target, real.html)

@@ -1252,6 +1252,8 @@ export async function buildHtml({ testNext = false, root = ROOT, keepComments = 
 
 /**
  * B4. Builds twice in memory and compares, runs B3 and the module rules over every source file, and checks the size.
+ * The size limit is for the build a user gets, the one without comments: the build with `keepComments` is checked
+ * for everything else and its size is reported, not judged (DECISIONS 41).
  * Returns { ok, problems, bytes, build, modules, unsure }. Writes nothing.
  */
 export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX_BYTES, keepComments = false } = {}) {
@@ -1266,7 +1268,7 @@ export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX
       problems.push('B1: two builds of the same sources differ (first at character ' + i + ')')
     }
     const bytes = Buffer.byteLength(first.html, 'utf8')
-    if (bytes > maxBytes) problems.push('B4: the output is ' + bytes + ' bytes, above the limit of ' + maxBytes)
+    if (!keepComments && bytes > maxBytes) problems.push('B4: the output is ' + bytes + ' bytes, above the limit of ' + maxBytes)
   } catch (err) {
     if (!(err instanceof BuildError)) throw err
     for (const p of err.problems) if (!problems.includes(p)) problems.push(p)
@@ -1411,7 +1413,8 @@ export async function main(argv = process.argv.slice(2), io = {}) {
       const res = await checkBuild({ root, testNext: opts.testNext, keepComments: opts.keepComments })
       if (!res.ok) throw new BuildError(res.problems)
       for (const note of res.unsure) err('note: ' + note)
-      out('check ok: ' + res.bytes + ' bytes (limit ' + MAX_BYTES + '), build ' + res.build + ', ' + res.modules + ' modules, two builds identical')
+      const limit = opts.keepComments ? 'with the comments in; the limit of ' + MAX_BYTES + ' is for the build without them' : 'limit ' + MAX_BYTES
+      out('check ok: ' + res.bytes + ' bytes (' + limit + '), build ' + res.build + ', ' + res.modules + ' modules, two builds identical')
       return 0
     }
     const res = await buildHtml({ root, testNext: opts.testNext, keepComments: opts.keepComments })
