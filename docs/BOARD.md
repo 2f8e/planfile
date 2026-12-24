@@ -304,7 +304,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | members | tile `members` (zone `face`), dialog `members` (box and action), cardMenu `members`, filter `members`, text `members`, lanes `member` | `members`: `m` | `openMembers()`, `memberPicker(cardId, anchorEl)`; `ctx.state` key `me`: the id of the member this browser is, or null |
 | comments | dialog `comments` (zone `main`), tile `comments` (zone `badge`), text `comments` | | reads `me` |
 | covers | tile `cover` (zone `cover`), dialog `cover` (band and action), cardMenu `cover` | | `coverPicker(cardId, anchorEl)` |
-| estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`) | | `ws.settings.estimateUnit` |
+| estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`), listMenu `estimate` (order 65: "Estimate unit…") | | `ws.settings.estimateUnit` |
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
 | dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates" |
 | lanes | lanes `label` | | `ctx.state` key `lanes`; the "Group" button |
