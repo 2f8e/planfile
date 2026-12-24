@@ -202,6 +202,69 @@ A test of this round uses no stand-ins: real pointer and keyboard input on the b
 sleep: the whole suite runs these files side by side on a busy machine, and a test that passes alone and fails
 there is a broken test.
 
+## Fourth round: extension points, then the extras
+
+The extras (members, comments, estimates, covers, templates, repeating cards, start dates, swimlanes, selecting
+several cards) all want room on the same surfaces: the card tile, the list header, the card dialog, the card menu,
+the shortcut table, the filter. So that each can be built by its own owner without eight people editing
+`lists.js`, those surfaces first learn to show **parts** that other modules hand them.
+
+### `ctx.parts`
+
+The screen makes `ctx.parts = { tile: [], list: [], dialog: [], cardMenu: [], listMenu: [], keys: [], filter, text: [],
+lanes: [] }` before any module is mounted. A module adds its parts once, when it is mounted: `ctx.parts.tile.push({ … })`. The
+surface that shows them reads the array when it paints or opens, never earlier, so the order in which modules are
+mounted does not matter (the same idea as `ctx.menu`).
+
+Every part is a plain object with a `key` (unique in its array, lower case, the module's own word) and an `order`
+(a number; parts are shown by `order`, then `key`; the built-in pieces of a surface count as 0 to 100 in steps of
+10, so 15 goes between the first and the second). The functions of a part are called during a paint: they are
+quick, they never write to the store, they never throw for a record that has gone (they return `null`), and they
+build nodes with `dom.js` like everything else (rule 5).
+
+The built-in pieces of a surface have keys too (the tile: `labels`, `due`, `desc`, `checks`; the dialog: `labels`,
+`due`, `description`, `checklist` and its actions `labels`, `due`, `move`, `duplicate`, `archive`). A part that says
+`replaces: 'due'` is shown in place of the built-in piece of that key, in its zone and at its place unless it gives
+an `order` of its own: that is how the module for start dates and repeating cards draws the due badge as a range.
+One part at most may replace a piece; a second one is ignored and a test says so.
+
+| Array | Shown by | A part is |
+| --- | --- | --- |
+| `tile` | `lists.js` | `{ key, order, zone, sig(card), paint(card, view) }`. `zone`: `cover` (a band across the top of the tile, above the labels), `flag` (in the row of label chips, after them), `badge` (in the row under the title, after the built-in badges), `face` (at the right end of that row). `sig(card)` gives a short string of everything the part's look depends on besides the card record itself (for example the ids and stamps of the members it shows); the canvas draws the tile again only when the card record or a `sig` changes. `paint` gives a node or `null`. `view` is `{ now, day, frozen }`. |
+| `list` | `lists.js` | `{ key, order, zone, sig(list, shown, all), paint(list, shown, all, view) }`. `zone`: `head` (next to the card count) or `foot` (next to "Add a card"). `shown` are the cards of the list in view, `all` the cards on it whatever the filter. A collapsed list shows its `head` parts on the strip. |
+| `dialog` | `dialog.js` | Zone `top` (a band across the top of the dialog, above the title: a cover, a notice), zone `meta` (a labelled box in the row of Labels and Due date) and zone `main` (a section with a heading, below the description): `{ key, order, zone, title, icon, build(api) }`, where `build` gives `{ el, update() }` or `null`; it is called once when a card is opened, `update()` after every paint while it stays open, and `api` is `{ cardId, card(), frozen(), close() }`. Zone `action` (a button in the Actions column): `{ key, order, zone: 'action', label, icon, can(card), run(cardId, buttonEl) }`. |
+| `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu) }`: gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`; `menu.close(refocus)` closes the menu. Called again whenever the open menu is brought in line with the store. |
+| `keys` | `keys.js` | A row of the shortcut table, in the shape the built-in rows have: `{ id, group, text, keys, on, can(), run(cardId, tileEl) }`. `group` is `card` or `board`; `on: 'card'` means it needs a focused card. It appears in the shortcuts sheet. No two rows share a key: a test holds that for the table with every module mounted. |
+| `filter` | `filter.js`, `model.js` | A facet: `{ key, order, title, options(), test(card, values) }`. `options()` gives `[{ value, label, color, icon }]` as the store has them now; what the user picked is kept in the filter as `filter.more[key] = [values]`; `test` says whether a card passes for those values. `ctx.parts.filter` is the array `FACETS` that `model.js` exports, and `matches()` asks every facet with picked values, so the canvas, the keys and the counts follow without knowing about it. A value that is no longer among the options is dropped. |
+| `text` | `model.js` | `{ key, strings(card) }`: more text of a card for the filter field to search (the bodies of its comments, the names of its members). `ctx.parts.text` is the array `TEXTS` that `model.js` exports. |
+| `lanes` | `lists.js` (step B) | A way to group the board into rows: `{ key, order, title, lanes(), of(card), put(cardId, laneId) }`. `lanes()` gives `[{ id, title, color }]` in order, the last one being the lane for cards that belong to none; `of(card)` the id of the one lane the card is shown in; `put` is called inside the transaction of a drop into another lane and makes the card belong there (sets the label, the member). |
+
+Selecting several cards is state of its own, kept by `select.js` and offered as `ctx.selection`:
+`{ ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, with `ids()` in board order. Nothing else
+keeps a selection. A module that acts on "the card" from the keyboard or a menu acts on that card only; the bar
+that `select.js` shows is what acts on all of them.
+
+### Step A: the surfaces learn to show parts
+
+| Owner | Files | Delivers |
+| --- | --- | --- |
+| canvas | `lists.js`, `drag.js`, `board.css`, `actions-canvas.js`, `tests/browser/m8-canvas.test.mjs`, `m8-scale`, `m8-sizes` | `parts.tile` and `parts.list` |
+| dialog | `dialog.js`, `dialog.css`, `actions-card.js`, `tests/*/m8-dialog.test.mjs` | `parts.dialog` |
+| menus | `menus.js`, `menus.css`, `actions-list.js`, `tests/*/m8-menus.test.mjs` | `parts.cardMenu`, `parts.listMenu` |
+| keys | `keys.js`, `keys.css`, `tests/browser/m8-keys.test.mjs` | `parts.keys` |
+| filter | `filter.js`, `model.js`, `tests/browser/m8-filter.test.mjs`, `tests/unit/m8-model.test.mjs` | `parts.filter`, `FACETS`, `filter.more` |
+
+Each proves its side with parts made up in the test (a tile part that shows the card's number twice, a facet that
+keeps cards with an even number), including: a part that returns `null`; a part that is added after the first
+paint; two parts in one zone in the right order; a part whose `sig` changes while the card record does not; the
+board at the three sizes with parts in every zone; and that a board with no parts looks and measures exactly as it
+did (the scale numbers of `m8-scale` hold with ten tile parts mounted).
+
+### Step B: the extras
+
+Each is a module of its own, mounted in `FEATURES`, that adds parts and hooks; none edits a surface it does not
+own. The table is filled in when step A has landed.
+
 ## Look and feel
 
 - Trello's layout, not its artwork: a slim top bar; a board canvas that scrolls sideways; lists as columns
