@@ -308,7 +308,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
 | dates | tile `dates` and dialog `dates` (box and action), each `replaces: 'due'` | | `duePicker(cardId, anchorEl)` stays the hook, and opens "Dates" |
 | lanes | lanes `label` | | `ctx.state` key `lanes`; the "Group" button |
-| select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a` | `ctx.selection` |
+| select | cardMenu `select` | `select`: `x`; `select-to`: `Shift+x`; `select-all`: `Ctrl+a`; `select-bar`: `a` (to the bar of actions and back, while cards are selected) | `ctx.selection` |
 
 No other module takes a shortcut key this round. A test that makes up parts or rows uses keys and ids that begin
 with `made-`.
