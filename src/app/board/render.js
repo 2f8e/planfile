@@ -19,7 +19,7 @@ import { mountKeys } from './keys.js'
 import { mountLabels } from './labels.js'
 import { mountLists } from './lists.js'
 import { mountMenus } from './menus.js'
-import { boardsOf, pickBoard } from './model.js'
+import { FACETS, TEXTS, boardsOf, pickBoard } from './model.js'
 import { createLayers, menuItem, menuLabel } from './popover.js'
 import { browserStorage, createState } from './state.js'
 import { mountWorkbench } from '../workbench.js'
@@ -67,6 +67,8 @@ function failure(label, err, explain) {
  *   hooks                set by modules, all optional (docs/BOARD.md has the table). A control is shown only when
  *                        its hook is there. This screen calls openBoards(anchorEl), and from the "⋯" menu
  *                        editLabels(anchorEl), openFileMenu(anchorEl), openImport(), openArchive(), openShortcuts()
+ *   parts                what modules hand to the surfaces of other modules (docs/BOARD.md, "Fourth round"): arrays
+ *                        of plain objects, read by the surface when it paints or opens
  *   menu                 an array of functions `(close) => element` whose elements go into the "⋯" menu. A function
  *                        may carry `group`: 'workspace', 'board' (the default) or 'help', the part of the menu its
  *                        row belongs to. A row whose data-test is menu-labels, menu-file, menu-import, menu-archive
@@ -93,6 +95,7 @@ export function mountBoard(planfile, root) {
   let frame = 0
   let shown = null // the board record on screen
   let renaming = null // the input while the board name is being edited
+  let renamingId = null // the board that input belongs to
   let diagMounted = false
   let diagOpen = false
   let emptyHead = null // the heading and the line under it in the empty state, once it is built
@@ -108,6 +111,7 @@ export function mountBoard(planfile, root) {
     slot: h('div', { class: 'pf-slot' }),
     emptySlot: h('div', { class: 'pf-empty-slot' }),
     hooks: {},
+    parts: { tile: [], list: [], dialog: [], cardMenu: [], listMenu: [], keys: [], filter: FACETS, text: TEXTS, lanes: [] },
     menu: [],
     board: () => shown,
     workspace() {
@@ -207,11 +211,15 @@ export function mountBoard(planfile, root) {
   function endRename(save) {
     const input = renaming
     if (!input) return
+    const id = renamingId
     renaming = null
+    renamingId = null
     const hadFocus = document.activeElement === input
     fill(nameBox, nameBtn)
     if (hadFocus) nameBtn.focus()
-    if (save && shown) ctx.act('Rename board', () => renameBoard(store, shown.id, input.value))
+    // The name goes to the board it was typed for, and only while that board is the one on screen: a board that was
+    // deleted or archived elsewhere meanwhile must not hand what was typed to the board that took its place.
+    if (save && shown && shown.id === id && store.get(id)) ctx.act('Rename board', () => renameBoard(store, id, input.value))
   }
 
   function startRename() {
@@ -234,6 +242,7 @@ export function mountBoard(planfile, root) {
       },
       onblur: () => endRename(true),
     })
+    renamingId = shown.id
     renaming.value = store.value(shown, 'name') || ''
     fill(nameBox, renaming)
     renaming.focus()
@@ -276,7 +285,7 @@ export function mountBoard(planfile, root) {
         const writes = !ctx.frozen() // a read-only workspace is offered nothing that writes
         if (writes) offer('workspace', 'editLabels', 'menu-labels', 'Labels…', 'tag', true)
         offer('workspace', 'openFileMenu', 'menu-file', 'File…', 'file', true)
-        if (writes) offer('workspace', 'openImport', 'menu-import', 'Import a board…', 'upload', false)
+        if (writes) offer('workspace', 'openImport', 'menu-import', 'Import boards from offidia…', 'upload', false)
         if (shown) offer('board', 'openArchive', 'menu-archive', 'Archive', 'archive', false)
         offer('help', 'openShortcuts', 'menu-shortcuts', 'Keyboard shortcuts', 'keyboard', false)
         rows.help.push(
@@ -350,7 +359,7 @@ export function mountBoard(planfile, root) {
   const emptyEl = h('div', { class: 'pf-empty', test: 'empty-state' })
 
   function buildEmpty() {
-    const head = h('h2')
+    const head = h('h2', { role: 'heading', 'aria-level': '1' }) // the page's first heading while no board gives it one
     const line = h('p')
     const mark = h('span', { class: 'pf-empty-mark' }, icon('board'))
     emptyHead = { head, line }
@@ -377,7 +386,7 @@ export function mountBoard(planfile, root) {
       name,
       h('label', { class: 'pf-check' }, starter, h('span', null, 'Start with To do, Doing and Done')),
       h('button', { type: 'submit', class: 'pf-btn pf-primary pf-wide', test: 'first-board-create' }, 'Create board'),
-      ctx.hooks.openImport && button('Import a board…', { class: 'pf-btn pf-quiet pf-wide', test: 'empty-import', icon: 'upload', onclick: () => ctx.hooks.openImport() }),
+      ctx.hooks.openImport && button('Import boards from offidia…', { class: 'pf-btn pf-quiet pf-wide', test: 'empty-import', icon: 'upload', onclick: () => ctx.hooks.openImport() }),
     )
     fill(emptyEl, h('div', { class: 'pf-empty-col' }, form, ctx.emptySlot))
   }
@@ -450,7 +459,7 @@ export function mountBoard(planfile, root) {
     const desc = board ? String(store.value(board, 'desc') || '').replace(/\s+/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '') : ''
     const count = boardsOf(store).length
     const reworded = wsBtn.textContent !== ws || descText.textContent !== desc // the same room may now cut it
-    if (!board && renaming) endRename(false)
+    if (renaming && (!board || board.id !== renamingId)) endRename(false) // its board left the screen
     brand.hidden = !!board
     put(brand, ws)
     wsBox.hidden = nameBox.hidden = !board
@@ -463,8 +472,11 @@ export function mountBoard(planfile, root) {
     descEl.hidden = !desc
     put(descText, desc)
     descEl.title = desc
+    // A button that is switched off while it has the focus would drop the focus on the page: its neighbour takes it.
+    const held = document.activeElement === undoBtn || document.activeElement === redoBtn ? document.activeElement : null
     undoBtn.disabled = frozen || !store.canUndo
     redoBtn.disabled = frozen || !store.canRedo
+    if (held && held.disabled) (!undoBtn.disabled ? undoBtn : !redoBtn.disabled ? redoBtn : menuBtn).focus()
     // The page title is the tab's: the board, then the workspace. The file's own title is the engine's business
     // (the workspace name, written on save); nothing reads this one back.
     const title = board ? name + ' · ' + ws : ws
@@ -477,9 +489,12 @@ export function mountBoard(planfile, root) {
     state.use(store.docId) // the workspace gets its id with its first change
     const board = pickBoard(store, state.get('boardId'))
     shown = board
+    // The form of the empty state goes when a board comes: the keyboard lands on the board's name, not on the page.
+    const fromEmpty = !!board && !emptyEl.hidden && emptyEl.contains(document.activeElement)
     paintTop(board)
     filebar.paint()
     emptyEl.hidden = !!board
+    if (fromEmpty) nameBtn.focus()
     ctx.lists.el.hidden = !board
     if (!board) paintEmpty()
     ctx.drag.check() // a drag does not outlive its board

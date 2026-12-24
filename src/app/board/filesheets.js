@@ -400,7 +400,7 @@ export function mountSheets(ctx, bar) {
             'div',
             { class: 'pf-fs-callout', test: 'merge-undo-note' },
             para(bar.env().storageOff ? 'A merge cannot be taken back with Undo. The workspace as it was just before should be among the snapshots, but this browser may have refused to keep it.' : 'A merge cannot be taken back with Undo. The workspace as it was just before is kept as a snapshot: restoring that is the way back.'),
-            button('Open Snapshots', { class: 'pf-btn', test: 'merge-snapshots', icon: 'history', onclick: snapshots }),
+            button('Open the snapshots', { class: 'pf-btn', test: 'merge-snapshots', icon: 'history', onclick: snapshots }),
           ),
         h(
           'div',

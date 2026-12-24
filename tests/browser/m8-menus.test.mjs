@@ -285,7 +285,13 @@ const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
 if (!fix.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
 const newerText = fix.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } })
-const LIST_ROWS = ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-collapse']
+/**
+ * The rows of a list menu ("!" marks a row that cannot be pressed). A list cannot go past either end of its board:
+ * "Move list left" cannot be pressed in the first list, "Move list right" in the last.
+ */
+const listRows = (place) => ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-move-left' + (place === 'first' ? '!' : ''), 'list-menu-move-right' + (place === 'last' ? '!' : ''), 'list-menu-collapse']
+/** The menu of "Todo", the first list of its board, which most scenarios open. */
+const LIST_ROWS = listRows('first')
 const CARD_ROWS = ['card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-done']
 
 try {
@@ -300,7 +306,7 @@ try {
     t.eq([await B(p, 'count', 'list-menu'), start.length], [5, 5], 'every list has a "⋯" button in its header')
 
     await d.listMenu(ids.todo)
-    await see(p, 'rows', [], LIST_ROWS, 'the list menu opens on a press of "⋯": add, rename, copy, move all, sort, limit, done rule, collapse; the archive rows are not offered while no module archives')
+    await see(p, 'rows', [], LIST_ROWS, 'the list menu opens on a press of "⋯": add, rename, copy, move all, sort, limit, done rule, move left (which cannot be pressed in the first list), move right, collapse; the archive rows are not offered while no module archives')
     t.eq([await B(p, 'pop'), await B(p, 'row', 'list-menu-done-rule'), (await B(p, 'box', 'list-menu-pop')).inside], ['list-menu-pop', 'Mark cards complete when moved here', true], 'the menu lies inside the window and names the done rule in full')
 
     await step(p, '"Add a card" opens the composer of that list and changes nothing yet', () => d.T('list-menu-add').click(), [])
@@ -415,6 +421,23 @@ try {
     await until(p, (id) => !document.querySelector('[data-test="list-column"][data-id="' + id + '"]').hasAttribute('data-collapsed'), ids.folded)
     t.eq([await strip(ids.folded), await B(p, 'count', 'list-name-input')], [[[false, 272], true], 0], 'its cards are back, and the press did not start renaming it')
 
+    // ---- move list left, move list right: lists are put in another order without a drag ----
+    const inOrder = start.map((l) => l[0])
+    const oneCard = (rows) => rows.map((r) => (r === 'list-menu-sort' ? r + '!' : r)) // "Folded" holds one card: nothing to sort
+    await d.listMenu(ids.folded)
+    await see(p, 'rows', [], oneCard(listRows('last')), 'in the last list of the board "Move list right" cannot be pressed, as "Move list left" cannot in the first')
+    t.eq([await B(p, 'row', 'list-menu-move-left'), await B(p, 'row', 'list-menu-move-right')], ['Move list left', 'Move list right'], 'the two rows say what they do')
+    await step(p, '"Move list left" puts the list one place to the left', () => d.T('list-menu-move-left').click(), ['local:Move list'])
+    t.eq([(await drawn(p, 'the canvas follows the move')).map((l) => l[0]), await B(p, 'pop'), await B(p, 'focus')], [[ids.todo, ids.doing, ids.done, ids.folded, ids.empty], null, ['list-menu', ids.folded]], 'the list stands in front of the one that was on its left; the menu is closed and the keyboard is on the "⋯" of the list that moved, for the next step')
+    await p.keyboard.press('Enter')
+    await see(p, 'rows', [], oneCard(listRows('middle')), 'Enter there opens its menu again: in the middle of the board the list can go either way')
+    await step(p, '"Move list right" puts it back', () => d.T('list-menu-move-right').click(), ['local:Move list'])
+    t.eq([(await drawn(p, 'the canvas follows again')).map((l) => l[0]), await B(p, 'focus')], [inOrder, ['list-menu', ids.folded]], 'the lists are in the order they were in, the keyboard on the same "⋯"')
+    await step(p, 'Ctrl+Z takes one move back', () => p.keyboard.press('Control+z'), ['undo:Move list'])
+    t.eq((await drawn(p, 'the canvas follows the undo')).map((l) => l[0]), [ids.todo, ids.doing, ids.done, ids.folded, ids.empty], 'one Undo is one place')
+    await step(p, 'and Ctrl+Z again the other', () => p.keyboard.press('Control+z'), ['undo:Move list'])
+    t.eq((await drawn(p, 'the canvas follows the second undo')).map((l) => l[0]), inOrder, 'the lists are where they began')
+
     // ---- the archive rows: the hooks of another module, stood in for by the test ----
     for (const name of ['archiveCards', 'archiveList']) await B(p, 'hook', name, true)
     const cards = await cardsIn(p, ids.todo)
@@ -430,7 +453,7 @@ try {
     await d.T('list-menu-archive-list').click()
     t.eq(await B(p, 'calls'), [['archiveList', ids.todo]], '"Archive this list": archiveList(the list)')
     await d.listMenu(ids.empty)
-    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all!', 'list-menu-sort!', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-collapse', 'list-menu-archive-cards!', 'list-menu-archive-done!', 'list-menu-archive-list'], 'in an empty list the rows that need cards are shown but cannot be pressed')
+    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all!', 'list-menu-sort!', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-move-left', 'list-menu-move-right', 'list-menu-collapse', 'list-menu-archive-cards!', 'list-menu-archive-done!', 'list-menu-archive-list'], 'in an empty list the rows that need cards are shown but cannot be pressed (the list stands in the middle of the board: it can be moved either way)')
     await p.keyboard.press('Escape')
     for (const name of ['archiveCards', 'archiveList']) await B(p, 'hook', name, false)
     await d.listMenu(ids.todo)
@@ -549,12 +572,12 @@ try {
     await step(p, 'one undo takes the duplicate away', () => d.T('undo').click(), ['undo:Duplicate card'])
 
     await d.cardMenu(ids.t2)
-    t.eq(await B(p, 'row', 'card-menu-done'), 'Mark done', 'a card that is not done offers "Mark done"')
-    await step(p, '"Mark done"', () => d.T('card-menu-done').click(), ['local:Mark card done'])
+    t.eq(await B(p, 'row', 'card-menu-done'), 'Mark as done', 'a card that is not done offers "Mark as done"')
+    await step(p, '"Mark as done"', () => d.T('card-menu-done').click(), ['local:Mark card done'])
     await see(p, 'card', [ids.t2], { title: 'Item 2', num: '#2', done: 'true', checks: null }, 'the card is done')
     await d.cardMenu(ids.t2)
-    t.eq(await B(p, 'row', 'card-menu-done'), 'Mark not done', 'a done card offers "Mark not done"')
-    await step(p, '"Mark not done"', () => d.T('card-menu-done').click(), ['local:Mark card not done'])
+    t.eq(await B(p, 'row', 'card-menu-done'), 'Mark as not done', 'a done card offers "Mark as not done"')
+    await step(p, '"Mark as not done"', () => d.T('card-menu-done').click(), ['local:Mark card not done'])
     t.eq(await rec(p, ids.t2, ['done', 'doneAt']), [false, null], 'the card is not done')
 
     // ---- the rows that belong to other modules: stood in for by the test ----
@@ -681,14 +704,14 @@ try {
     await drawn(p, 'outside: the fixture is drawn')
 
     await d.listMenu(ids.empty)
-    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all!', 'list-menu-sort!', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-collapse'], 'the menu of the empty list is open')
+    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all!', 'list-menu-sort!', 'list-menu-limit', 'list-menu-done-rule', 'list-menu-move-left', 'list-menu-move-right', 'list-menu-collapse'], 'the menu of the empty list is open: the rows that need cards cannot be pressed, the list can be moved either way')
     await d.press('ArrowDown', 'ArrowDown')
     await outside(p, (tx, list) => {
       tx.create('card', { list, title: 'One' })
       tx.create('card', { list, title: 'Two' })
       tx.update(list, { wip: 7, doneRule: true })
     }, ids.empty)
-    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-done-rule+', 'list-menu-collapse'], 'cards, a limit and the done rule arrive from outside: the open menu shows them (rows can be pressed, the rule is ticked)')
+    await see(p, 'rows', [], ['list-menu-add', 'list-menu-rename', 'list-menu-copy', 'list-menu-move-all', 'list-menu-sort', 'list-menu-limit', 'list-menu-done-rule+', 'list-menu-move-left', 'list-menu-move-right', 'list-menu-collapse'], 'cards, a limit and the done rule arrive from outside: the open menu shows them (rows can be pressed, the rule is ticked; the two rows that move the list are as they were)')
     t.eq([await d.T('list-menu-limit').inputValue(), await B(p, 'focus')], ['7', ['list-menu-copy', null]], 'the limit field holds the new limit, and the keyboard is on the row it was on')
     await d.T('list-menu-move-all').click()
     const fresh = await outside(p, (tx, a) => {
@@ -704,7 +727,7 @@ try {
     await see(p, 'rows', [], CARD_ROWS, 'the menu of a card is open')
     await d.press('End')
     await outside(p, (tx, card) => tx.update(card, { title: 'Renamed outside', done: true }), ids.t2)
-    await see(p, 'row', ['card-menu-done'], 'Mark not done', 'the card is renamed and ticked outside (its tile is drawn again): the menu stays, and its row now reads "Mark not done"')
+    await see(p, 'row', ['card-menu-done'], 'Mark as not done', 'the card is renamed and ticked outside (its tile is drawn again): the menu stays, and its row now reads "Mark as not done"')
     t.eq([await B(p, 'pop'), await B(p, 'focus'), (await B(p, 'card', ids.t2)).title], ['card-menu-pop', ['card-menu-done', null], 'Renamed outside'], 'the keyboard is on the row it was on')
     await outside(p, (tx, a) => tx.move(a.t2, { parent: a.done }), ids)
     await see(p, 'rows', [], ['card-menu-move', 'card-menu-top', 'card-menu-bottom!', 'card-menu-duplicate', 'card-menu-done'], 'the card is moved to the bottom of another list outside: the menu follows it there')

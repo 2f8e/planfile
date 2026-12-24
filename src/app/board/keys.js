@@ -14,7 +14,7 @@
 // not available now (its hook is missing, the workspace is read-only, no board is open) neither acts nor is listed.
 import { moveCard, setCardDone } from './actions.js'
 import { button, fill, h } from './dom.js'
-import { cardsOf, listsOf } from './model.js'
+import { cardsOf, listsOf, matches } from './model.js'
 import { menuItem } from './popover.js'
 
 const COL = '[data-test="list-column"]'
@@ -79,6 +79,10 @@ export function mountKeys(ctx) {
   let keyed = false // whether the last thing a person did was press a key (and not the pointer)
   let held = false // whether the pointer is down: keys pressed meanwhile (Escape in a drag) belong to it
   let sheet = null // the shortcuts sheet while it is open: { list, shown }
+  let stale = false // the store has changed and the canvas has not been painted since
+  let paints = 0 // how many times the canvas was painted
+  let backstop = false // whether a frame is asked for that looks after the keys that wait (see wait)
+  const waiting = [] // the names of keys pressed meanwhile that are read off the canvas: they act after the repaint
 
   const columns = () => Array.from(canvas.querySelectorAll(COL))
   /** Whether the focus is on nothing: on the page itself, or on the bare canvas (which a press on it may focus). */
@@ -238,9 +242,26 @@ export function mountKeys(ctx) {
   }
 
   /**
+   * The cards of a list that the canvas shows, in order, read from the store: those the filter in force lets
+   * through, and those it does not but which stay in view all the same (lists.js keeps a card that was typed while
+   * the filter was on, marked `data-kept` and "Not in the filter", until the filter changes).
+   */
+  function shownCards(listId, filter) {
+    const all = cardsOf(store, listId, null, ctx.now())
+    if (!filter) return all
+    return all.filter((rec) => {
+      if (matches(store, rec, filter, ctx.now())) return true
+      const tile = tileOf(rec.id)
+      return !!tile && tile.hasAttribute('data-kept')
+    })
+  }
+
+  /**
    * Move the focused card one place up or down (`dy`), or to the same place in the next open list (`dx`), capped
    * at its end: one "Move card" transaction, as a drop makes it. Places are counted on the cards the canvas shows
-   * (the filter in force), and read from the store. At an edge nothing happens.
+   * (see shownCards), and read from the store; the card then goes right in front of the shown card it lands before,
+   * wherever the hidden ones lie. At an edge nothing happens; when lists lie that way but every one of them is
+   * collapsed, a toast says why the card stays (nothing is moved into a list that shows no cards).
    */
   function carry(at, dx, dy) {
     const board = ctx.board()
@@ -249,7 +270,7 @@ export function mountKeys(ctx) {
     if (!board || !card) return
     const filter = ctx.filter()
     const from = store.value(card, 'list')
-    const mine = cardsOf(store, from, filter, ctx.now())
+    const mine = shownCards(from, filter)
     const i = mine.findIndex((rec) => rec.id === id)
     if (i < 0) return
     let to = from
@@ -263,14 +284,21 @@ export function mountKeys(ctx) {
       let k = lists.findIndex((list) => list.id === from)
       if (k < 0) return
       k += dx
+      const there = dx < 0 ? k + 1 : lists.length - k // how many lists lie that way
       while (lists[k] && !shownOpen(lists[k])) k += dx
-      if (!lists[k]) return
+      if (!lists[k]) {
+        const side = dx < 0 ? 'left' : 'right'
+        if (there > 0) layers.toast((there === 1 ? 'The list on the ' + side + ' is collapsed' : 'The lists on the ' + side + ' are collapsed') + ', so the card stays here. Expand a list to move the card into it.', { key: 'keys-move' })
+        return
+      }
       to = lists[k].id
-      const theirs = cardsOf(store, to, filter, ctx.now())
+      const theirs = shownCards(to, filter)
       before = theirs[i] ? theirs[i].id : null
     }
     moved = id
-    ctx.act('Move card', () => moveCard(store, id, to, before, { filter, now: ctx.now })).then((ok) => {
+    // `before` is a card of the whole list already, so the place needs no filter (and a card that is only kept in
+    // view is not among the cards a filter knows).
+    ctx.act('Move card', () => moveCard(store, id, to, before, { now: ctx.now })).then((ok) => {
       if (!ok && moved === id) moved = null
     })
   }
@@ -308,6 +336,7 @@ export function mountKeys(ctx) {
   //   on                'tile': the focus has to be on a card itself (Enter and Space on a button inside a card
   //                     are the button's); 'card': on a card or inside one; left out: anywhere
   //   repeat            whether a key held down keeps acting
+  //   store             true when it reads its place from the store alone: it need not wait for a repaint
   //   run(at, name)     do it; `at` is where() gave. → false when there was nothing to do (the key is not taken)
   const onCard = (name) => (at) => ctx.hooks[name](idOf(at.tile), at.tile)
   const KEYS = [
@@ -326,8 +355,8 @@ export function mountKeys(ctx) {
         document.activeElement.blur()
       },
     },
-    { id: 'move-up-down', group: 'move', text: 'Move the card up or down', keys: ['Shift+ArrowUp', 'Shift+ArrowDown'], can: editable, on: 'card', repeat: true, run: (at, name) => carry(at, 0, name === 'Shift+ArrowUp' ? -1 : 1) },
-    { id: 'move-left-right', group: 'move', text: 'Move the card to the list on the left or right', keys: ['Shift+ArrowLeft', 'Shift+ArrowRight', ',', '.'], can: editable, on: 'card', repeat: true, run: (at, name) => carry(at, name === 'Shift+ArrowLeft' || name === ',' ? -1 : 1, 0) },
+    { id: 'move-up-down', group: 'move', text: 'Move the card up or down', keys: ['Shift+ArrowUp', 'Shift+ArrowDown'], can: editable, on: 'card', repeat: true, store: true, run: (at, name) => carry(at, 0, name === 'Shift+ArrowUp' ? -1 : 1) },
+    { id: 'move-left-right', group: 'move', text: 'Move the card to the list on the left or right', keys: ['Shift+ArrowLeft', 'Shift+ArrowRight', ',', '.'], can: editable, on: 'card', repeat: true, store: true, run: (at, name) => carry(at, name === 'Shift+ArrowLeft' || name === ',' ? -1 : 1, 0) },
     { id: 'open', group: 'card', text: 'Open the card', keys: ['Enter'], can: () => onBoard() && hook('openCard'), on: 'tile', run: onCard('openCard') },
     { id: 'done', group: 'card', text: 'Mark it done, or not done', keys: ['Space'], can: editable, on: 'tile', run: toggleDone },
     { id: 'menu', group: 'card', text: 'Card menu', keys: ['e'], can: () => editable() && hook('cardMenu'), on: 'card', run: onCard('cardMenu') },
@@ -344,6 +373,13 @@ export function mountKeys(ctx) {
   ]
   const byName = new Map()
   for (const entry of KEYS) if (entry.run) for (const name of entry.keys) byName.set(name, entry)
+
+  // A shortcut that is one character (e, l, d, c, n, /, f, b, ?, comma, full stop) fires for somebody who dictates
+  // text or brushes the keyboard: WCAG 2.1.4 asks for a way to turn those off. The switch is in the shortcuts
+  // sheet; the choice is interface state, kept like the theme. Arrow keys, Enter, Space, Escape and every key with
+  // Shift, Ctrl or Alt are not single characters and are not touched by it.
+  const isSingle = (name) => name.length === 1
+  const singleOn = () => ctx.state.get('singleKeys') !== false
 
   // ---- the key handler ----
 
@@ -362,17 +398,90 @@ export function mountKeys(ctx) {
     return !!target && target.nodeType === 1 && (target.isContentEditable || target.matches(FIELD))
   }
 
-  // Bubble phase, on the document: whatever handles a key closer to its element (the canvas opens a card on Enter,
-  // an input keeps its own keys, a menu its arrows) has had it first, and a key it took is left alone.
-  document.addEventListener('keydown', (event) => {
-    if (typeof event.key !== 'string' || resting(event)) return
+  /** Whether the focus is where `entry` asks for it: on a card itself ('tile'), on or in a card ('card'), anywhere. */
+  const placed = (entry, at) => !entry.on || (!!at && !!at.tile && (entry.on !== 'tile' || at.tile === document.activeElement))
+
+  /**
+   * A key that arrives before the canvas has caught up with a change (two presses within one frame, or while the
+   * page was busy: a card moved with Shift+Right, then Down) would be read off a canvas that still shows the card at
+   * its old place, and take the focus, a menu or a new card there. It waits for the repaint, and every key of the
+   * table pressed after it waits behind it: a key does the same whether or not a repaint fell between it and the
+   * change before it. The keys that move a card read the store, so a burst of them alone does not wait. (Undo and
+   * redo are render.js's keys and act at once, on the store.)
+   */
+  function wait(name) {
+    waiting.push(name)
+    watch()
+  }
+
+  /** Should the repaint the keys wait for not come (after a change it always does), they are not kept for ever. */
+  function watch() {
+    if (backstop) return
+    backstop = true
+    const then = paints
+    requestAnimationFrame(() => {
+      backstop = false
+      if (!waiting.length) return
+      if (paints === then) {
+        stale = false
+        drain()
+      }
+      if (waiting.length) watch() // a key that waited has changed the board: the rest waits for the next repaint
+    })
+  }
+
+  /**
+   * The keys that waited, in the order they were pressed, once the canvas is painted. One that changes the board
+   * makes the rest wait for the next repaint; one that opens a menu, a dialog or a field ends the run: what was
+   * pressed after it within the same moment is dropped rather than done to the canvas behind it.
+   */
+  function drain() {
+    while (waiting.length && !stale) {
+      const field = document.activeElement && (document.activeElement.isContentEditable || document.activeElement.matches(FIELD))
+      if (layers.isOpen() || layers.modalOpen() || ctx.drag.active() || field || !canvas.parentElement || canvas.parentElement.closest('[hidden]')) {
+        waiting.length = 0
+        return
+      }
+      const name = waiting.shift()
+      const entry = byName.get(name)
+      const at = where()
+      if (entry && entry.can() && placed(entry, at)) entry.run(at, name)
+    }
+    if (waiting.length) watch()
+  }
+
+  /**
+   * A key press: do what the table says, or let it wait its turn. `early` is the capture phase, where a key is only
+   * taken to wait and never to act. → whether it is kept back behind a repaint
+   */
+  function press(event, early) {
+    if (typeof event.key !== 'string' || resting(event)) return false
     const name = nameOf(event)
+    if (name && isSingle(name) && !singleOn()) return false // turned off in the shortcuts sheet (WCAG 2.1.4)
     const entry = name ? byName.get(name) : null
-    if (!entry || !entry.can()) return
+    if (!entry || !entry.can()) return false
     const at = where()
-    if (entry.on && (!at || !at.tile || (entry.on === 'tile' && at.tile !== document.activeElement))) return
-    if (event.repeat && !entry.repeat) return event.preventDefault()
+    if (!placed(entry, at)) return false
+    const late = waiting.length > 0 || (stale && !entry.store)
+    if (early && !late) return false
+    if (event.repeat && !entry.repeat) {
+      event.preventDefault()
+      return late
+    }
+    if (late) {
+      event.preventDefault()
+      wait(name)
+      return true
+    }
     if (entry.run(at, name) !== false) event.preventDefault()
+    return false
+  }
+
+  // Bubble phase, on the document: whatever handles a key closer to its element (the canvas opens a card on Enter,
+  // an input keeps its own keys, a menu its arrows) has had it first, and a key it took is left alone. The one
+  // exception is a key that has to wait for a repaint: the capture listener below takes it before anything else.
+  document.addEventListener('keydown', (event) => {
+    press(event, false)
   })
 
   // These only watch. The card that gets the focus is where the keyboard is; the focus going elsewhere on the page,
@@ -385,6 +494,10 @@ export function mountKeys(ctx) {
     (event) => {
       if (!held) keyed = true
       if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.shiftKey) goal = null
+      // A key that has to wait for a repaint is taken here, before anything closer to its element has it: Enter is
+      // the canvas's own key, and would open the card the focus is still on (one that was archived a moment ago,
+      // or the one a Down that waits has yet to leave).
+      if ((stale || waiting.length) && press(event, true)) event.stopPropagation()
     },
     true,
   )
@@ -394,6 +507,7 @@ export function mountKeys(ctx) {
       held = true
       keyed = false
       goal = null
+      waiting.length = 0 // the pointer has taken over: keys still waiting for a repaint are not acted on after it
       if (!layers.el.contains(event.target) && !inCard(event.target)) last = null
     },
     true,
@@ -401,10 +515,12 @@ export function mountKeys(ctx) {
   window.addEventListener('pointerup', lift, true)
   window.addEventListener('pointercancel', lift, true)
   window.addEventListener('blur', lift)
+  // Nor is the bare canvas: a module whose tile has gone parks the focus there (the card dialog does when its card
+  // was archived), and settle() takes it on to the card that took the place. A press on the canvas has let go already.
   document.addEventListener('focusin', (event) => {
     if (goal && goal.el !== event.target) goal = null
     if (inCard(event.target)) remember(event.target.closest(TILE))
-    else if (!layers.el.contains(event.target)) last = null
+    else if (event.target !== canvas && !layers.el.contains(event.target)) last = null
   })
   // A popover or a sheet that closes without giving the focus back (its card has gone meanwhile) leaves it on nothing.
   new MutationObserver(settle).observe(layers.el, { childList: true })
@@ -418,9 +534,15 @@ export function mountKeys(ctx) {
 
   function paintSheet() {
     const rows = KEYS.filter((entry) => entry.can())
-    const shown = rows.map((entry) => entry.id).join(' ')
+    const on = singleOn()
+    const shown = rows.map((entry) => entry.id).join(' ') + (on ? '' : ' single-off')
     if (shown === sheet.shown) return
     sheet.shown = shown
+    sheet.single.setAttribute('aria-checked', String(on))
+    sheet.singleState.textContent = on ? 'On' : 'Off'
+    sheet.singleNote.textContent = on
+      ? 'Shortcuts that are a single character (E, L, D, C, N, B, F, /, ?, comma and full stop) can be turned off here.'
+      : 'Single-key shortcuts are off: the keys marked “off” below do nothing. Arrow keys, Enter, Space, Escape and keys with Shift or Ctrl work as before.'
     fill(
       sheet.list,
       GROUPS.map(([group, title]) => {
@@ -433,7 +555,7 @@ export function mountKeys(ctx) {
           h(
             'dl',
             null,
-            mine.map((entry) => h('div', { class: 'pf-keys-row', test: 'shortcut-row', 'data-key': entry.id }, h('dt', null, entry.text), h('dd', null, entry.keys.map((name) => h('span', { class: 'pf-keys-combo' }, name.split('+').map(cap)))))),
+            mine.map((entry) => h('div', { class: 'pf-keys-row', test: 'shortcut-row', 'data-key': entry.id }, h('dt', null, entry.text), h('dd', null, entry.keys.map((name) => h('span', { class: 'pf-keys-combo', 'data-off': !on && isSingle(name) ? 'true' : null }, name.split('+').map(cap), !on && isSingle(name) && h('span', { class: 'pf-keys-off' }, 'off')))))),
           ),
         )
       }),
@@ -446,9 +568,16 @@ export function mountKeys(ctx) {
     layers.sheet(
       (body, close) => {
         sheet = { list: h('div', { class: 'pf-keys-list' }), shown: null }
+        // The switch for single-character shortcuts: a button that says whether it is on, in words as well.
+        sheet.singleState = h('span', { class: 'pf-keys-state', 'aria-hidden': 'true' })
+        sheet.single = button('Single-key shortcuts', { class: 'pf-btn pf-keys-switch', test: 'shortcuts-single', role: 'switch', 'aria-checked': 'true', onclick: () => ctx.state.set({ singleKeys: !singleOn() }) })
+        sheet.single.append(sheet.singleState)
+        sheet.singleNote = h('p', { class: 'pf-keys-note pf-keys-single-note', test: 'shortcuts-single-note' })
         body.classList.add('pf-keys')
         body.append(
           h('header', { class: 'pf-keys-head' }, h('h2', null, 'Keyboard shortcuts'), button('', { class: 'pf-icon-btn', test: 'shortcuts-close', icon: 'x', label: 'Close', onclick: close })),
+          sheet.single,
+          sheet.singleNote,
           sheet.list,
           h('p', { class: 'pf-keys-note' }, 'Card keys act on the card that has the focus. Keys rest while you type and while a menu or a dialog is open.'),
         )
@@ -477,8 +606,14 @@ export function mountKeys(ctx) {
     row.append(h('kbd', { class: 'pf-kbd' }, '?'))
     return row
   })
+  ctx.planfile.on('change', () => (stale = true))
   ctx.onPaint(() => {
     if (sheet) paintSheet() // what is available can change underneath: the board deleted elsewhere, say
     settle()
+    paints++
+    stale = false
+    // The keys that waited for this go when the whole paint is over (other modules may paint after this one), and
+    // still before the browser draws the frame.
+    if (waiting.length) Promise.resolve().then(drain)
   })
 }

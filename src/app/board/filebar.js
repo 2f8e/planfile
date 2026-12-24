@@ -189,6 +189,7 @@ export function mountFilebar(ctx) {
     if (chipName.textContent !== shownName) chipName.textContent = shownName
 
     const { shown, left } = fitNotices(notices(now), MAX_BANNERS)
+    const held = banners.contains(document.activeElement) // the keyboard is on a button of a banner
     const names = new Set(shown.map((n) => n.name))
     for (const [name, entry] of drawn) {
       if (names.has(name)) continue
@@ -207,6 +208,8 @@ export function mountFilebar(ctx) {
       }
       if (banners.children[at] !== entry.el) banners.insertBefore(entry.el, banners.children[at] || null)
     })
+    // The banner it was on has left or was drawn again: the focus goes to the next banner, else to the file chip.
+    if (held && !banners.contains(document.activeElement)) (banners.querySelector('button') || chip).focus()
     for (const fn of watchers) fn()
   }
 

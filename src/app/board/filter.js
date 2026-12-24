@@ -53,6 +53,7 @@ export function mountFilter(ctx) {
 
   // ---- the control in the top bar ----
 
+  let cameFrom = null
   const input = h('input', {
     class: 'pf-filter-input',
     test: 'filter-text',
@@ -64,7 +65,11 @@ export function mountFilter(ctx) {
     spellcheck: 'false',
     enterkeyhint: 'search',
     oninput: () => change({ text: input.value }),
-    onfocus: () => el.setAttribute('data-open', ''),
+    onfocus: (event) => {
+      el.setAttribute('data-open', '')
+      // Where the keyboard came from (a card, after "/"): Escape in the empty field goes back there.
+      if (event.relatedTarget && !el.contains(event.relatedTarget)) cameFrom = event.relatedTarget
+    },
     onkeydown: (event) => {
       if (event.isComposing || (event.key !== 'Escape' && event.key !== 'Enter')) return
       event.preventDefault()
@@ -105,8 +110,10 @@ export function mountFilter(ctx) {
   /** Leave the field: on a small screen the bar folds away and the focus goes back to the button that opened it. */
   function leave() {
     el.removeAttribute('data-open')
+    const back = cameFrom && cameFrom.isConnected && !cameFrom.disabled && cameFrom.getClientRects().length ? cameFrom : menuBtn
+    cameFrom = null
     if (openBtn.getClientRects().length) openBtn.focus()
-    else input.blur()
+    else back.focus() // never input.blur(): that leaves the focus on the page itself
   }
 
   // The bar that lies over the top bar of a small screen folds away when the focus or a press goes elsewhere.

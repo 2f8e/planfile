@@ -18,7 +18,14 @@
 import { compareVersions } from '../../core/upgrade.js'
 
 const quote = (s) => '\u201c' + s + '\u201d'
-const clip = (s, max) => (s.length > max ? s.slice(0, max - 1) + '\u2026' : s)
+/** `s` in at most `max` characters, the mark that it was cut included; never cut through the middle of a surrogate pair. */
+function clip(s, max) {
+  if (s.length <= max) return s
+  const last = s.charCodeAt(max - 2)
+  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 2 : max - 1) + '\u2026'
+}
+/** A table of words that is looked up with a name out of the data: it has no prototype, so `constructor` and `toString` are not in it. */
+const words = (table) => Object.freeze(Object.assign(Object.create(null), table))
 
 /** `n` of something: count(1, 'card') is "1 card", count(2, 'entry', 'entries') is "2 entries". */
 export function count(n, one, many) {
@@ -410,13 +417,13 @@ export function leftBehind(env) {
 
 // ---- snapshots ----
 
-const SNAP_WHY = {
+const SNAP_WHY = words({
   save: 'Kept while saving',
   merge: 'Kept just before a merge',
   migration: 'Kept before the data was brought up to a newer Planfile',
   'update-app': 'Kept just before the app was updated',
   overwrite: 'What the file held before it was overwritten',
-}
+})
 
 /** One snapshot in words: { when, ago, why, size }. */
 export function snapshotWords(snap, now) {
@@ -425,7 +432,7 @@ export function snapshotWords(snap, now) {
 
 // ---- merges ----
 
-const TYPE_WORDS = {
+const TYPE_WORDS = words({
   card: ['card', 'cards'],
   list: ['list', 'lists'],
   board: ['board', 'boards'],
@@ -436,7 +443,7 @@ const TYPE_WORDS = {
   view: ['view', 'views'],
   member: ['person', 'people'],
   sprint: ['sprint', 'sprints'],
-}
+})
 const TYPE_ORDER = ['board', 'list', 'card', 'check', 'label', 'comment', 'link', 'view', 'member', 'sprint']
 const KIND_WORDS = { create: 'Added', update: 'Changed', delete: 'Deleted', restore: 'Brought back' }
 
@@ -462,7 +469,7 @@ function bookkeeping(change) {
  * → { nothing, lines: [text], renumbered, conflicts }
  */
 export function mergeWords(events, result) {
-  const kinds = { create: {}, update: {}, delete: {}, restore: {} }
+  const kinds = words({ create: Object.create(null), update: Object.create(null), delete: Object.create(null), restore: Object.create(null) }) // counts by type: a type may be named `constructor`
   let renumbered = 0
   for (const event of events || []) {
     for (const change of event.changes || []) {
@@ -482,11 +489,11 @@ export function mergeWords(events, result) {
 
 // ---- the conflict journal ----
 
-const FIELD_WORDS = { title: 'title', name: 'name', desc: 'description', due: 'due date', start: 'start date', done: 'done mark', doneAt: 'completion time', labels: 'labels', assignees: 'people', list: 'list', board: 'board', card: 'card', wip: 'card limit', doneRule: '\u201ccompletes its cards\u201d setting', collapsed: 'folded state', archived: 'archive mark', archivedAt: 'archive time', color: 'colour', text: 'text', body: 'text', settings: 'settings', estimate: 'estimate', num: 'number', cover: 'cover', sprint: 'sprint', end: 'end date', state: 'state', kind: 'kind', config: 'settings', keyPrefix: 'key prefix', template: 'template mark', recur: 'repeat rule', author: 'author', from: 'first card', to: 'second card' }
-const FROM = { disk: 'from the file', link: 'from the file you connected', draft: 'from the unsaved changes you restored', merge: 'from the merged file' }
-const IN = { disk: 'in the file', link: 'in the file you connected', draft: 'in the unsaved changes you restored', merge: 'in the merged file' }
-const NAME_FIELD = { card: 'title', check: 'text', comment: 'body' }
-const TYPE_NAME = { card: 'Card', list: 'List', board: 'Board', check: 'Checklist item', label: 'Label', comment: 'Comment', link: 'Link between cards', view: 'View', member: 'Person', sprint: 'Sprint', workspace: 'The workspace' }
+const FIELD_WORDS = words({ title: 'title', name: 'name', desc: 'description', due: 'due date', start: 'start date', done: 'done mark', doneAt: 'completion time', labels: 'labels', assignees: 'people', list: 'list', board: 'board', card: 'card', wip: 'card limit', doneRule: '\u201ccompletes its cards\u201d setting', collapsed: 'folded state', archived: 'archive mark', archivedAt: 'archive time', color: 'colour', text: 'text', body: 'text', settings: 'settings', estimate: 'estimate', num: 'number', cover: 'cover', sprint: 'sprint', end: 'end date', state: 'state', kind: 'kind', config: 'settings', keyPrefix: 'key prefix', template: 'template mark', recur: 'repeat rule', author: 'author', from: 'first card', to: 'second card' })
+const FROM = words({ disk: 'from the file', link: 'from the file you connected', draft: 'from the unsaved changes you restored', merge: 'from the merged file' })
+const IN = words({ disk: 'in the file', link: 'in the file you connected', draft: 'in the unsaved changes you restored', merge: 'in the merged file' })
+const NAME_FIELD = words({ card: 'title', check: 'text', comment: 'body' })
+const TYPE_NAME = words({ card: 'Card', list: 'List', board: 'Board', check: 'Checklist item', label: 'Label', comment: 'Comment', link: 'Link between cards', view: 'View', member: 'Person', sprint: 'Sprint', workspace: 'The workspace' })
 
 /** A record as a person knows it: `Card #12 “Fix login”`, `List “To do”`, `The workspace`. */
 export function recordWords(store, rec) {

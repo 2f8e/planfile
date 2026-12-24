@@ -25,6 +25,7 @@
 .pf-arc-tab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; border-radius: var(--pf-r-ctl) var(--pf-r-ctl) 0 0; background: none; color: var(--pf-muted); font: 600 14px/20px var(--pf-font); cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
 .pf-arc-tab:hover { background: var(--pf-hover); color: var(--pf-text); }
 .pf-arc-tab[aria-selected="true"] { border-bottom-color: var(--pf-accent); color: var(--pf-accent); }
+.pf-arc-tab[aria-selected="true"]:hover { background: var(--pf-accent-soft); color: var(--pf-accent); } /* the accent on the grey hover is under 4.5 to 1 */
 .pf-arc-tab .pf-count { margin: 0; }
 .pf-arc-tab[aria-selected="true"] .pf-count { background: var(--pf-accent-soft); color: var(--pf-accent); }
 
@@ -74,7 +75,7 @@
 .pf-arc-ask:not([data-over="0"]) { background: var(--pf-warn-soft); }
 .pf-arc-ask p { margin: 0; }
 .pf-arc-ask .pf-row { flex-wrap: wrap; gap: 8px; }
-.pf-arc-ask .pf-btn:not(.pf-primary):not(.pf-arc-danger) { background: var(--pf-press); }
+.pf-arc-ask .pf-btn:not(.pf-primary):not(.pf-arc-danger) { background: var(--pf-hover); } /* one more layer of the box's own tint, as a button has on any surface; --pf-press left the dark theme's text at 4.46 to 1 */
 .pf-btn.pf-arc-danger { background: var(--pf-arc-danger); color: var(--pf-arc-on-danger); }
 .pf-btn.pf-arc-danger:hover { background: var(--pf-arc-danger-hover); }
 

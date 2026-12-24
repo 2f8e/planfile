@@ -44,7 +44,7 @@
 .pf-bs-search { position: relative; margin: 4px 0 6px; }
 .pf-bs-search .pf-i { position: absolute; left: 10px; top: 10px; color: var(--pf-muted); pointer-events: none; }
 .pf-bs-search .pf-input { padding-left: 34px; }
-.pf-bs-list { max-height: min(46vh, 400px); margin: 0 -6px; padding: 2px 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--pf-line-strong) transparent; }
+.pf-bs-list { max-height: min(46vh, 400px); margin: 0 -6px; padding: 3px 6px; /* 3 px: room for the whole focus ring of the first and last row */ overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--pf-line-strong) transparent; }
 .pf-bs-main { display: flex; align-items: center; gap: 2px; }
 .pf-bs-main .pf-menu-item { flex: 1; min-width: 0; }
 .pf-bs-gap { flex: none; width: 16px; }
@@ -68,7 +68,7 @@
 .pf-sheet.pf-bm { padding: 20px 24px 24px; }
 .pf-bm-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 16px; }
 .pf-bm-heading { flex: 1; min-width: 0; }
-.pf-bm-heading h2 { margin: 0; font: 700 20px/28px var(--pf-font); letter-spacing: -0.01em; }
+.pf-bm-heading h2 { margin: 0; font: 700 18px/24px var(--pf-font); letter-spacing: -0.01em; }
 .pf-bm-ws { margin: 0; color: var(--pf-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-bm-form:not(:empty) { margin-bottom: 16px; padding: 12px; border-radius: 10px; background: var(--pf-hover); }
 .pf-bm-list { display: flex; flex-direction: column; gap: 8px; }
@@ -81,7 +81,9 @@
 .pf-bm-line { grid-area: 1 / 2; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
 .pf-bm-desc, .pf-bm-text { grid-area: 2 / 2 / 3 / 4; }
 .pf-bm-title { flex: 0 1 auto; min-width: 0; display: flex; }
-.pf-bm-title .pf-input { width: min(320px, 60vw); font-weight: 600; }
+.pf-bm-title .pf-input { width: min(320px, 60vw); min-width: 0; font-weight: 600; }
+/* While a board is renamed here its counts step aside: the field has the room, and never lies over the badge beside it. */
+.pf-bm-line:has(.pf-bm-title .pf-input) .pf-bm-counts { display: none; }
 .pf-bm-name { max-width: 100%; margin: 0; padding: 4px 8px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 600 15px/24px var(--pf-font); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button.pf-bm-name { cursor: pointer; transition: background-color 0.12s ease; }
 button.pf-bm-name:hover { background: var(--pf-hover); }
@@ -114,6 +116,10 @@ textarea.pf-bm-desc:hover { box-shadow: inset 0 0 0 1px var(--pf-line-strong); }
 @media (max-width: 900px) { /* the file chip is its icon alone (as the first slice has it on a phone): the room is the board name's */
   .pf-top > .pf-file { margin: 0 2px; padding: 0 6px; }
   .pf-top .pf-file-text, .pf-top .pf-file-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 840px) { /* the boards sheet is narrower than it likes to be: the counts go under the name before the name is cut short */
+  .pf-bm-line { flex-wrap: wrap; gap: 0 8px; }
+  .pf-bm-counts { margin-left: 0; }
 }
 @media (max-width: 760px) {
   .pf-ws-box { display: none; }

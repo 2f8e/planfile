@@ -33,6 +33,8 @@ function dueText(info, now) {
 }
 
 const DUE_WORDS = { done: 'Done', overdue: 'Overdue', soon: 'Due soon', later: 'Due' }
+// Each state of a due date has a badge of its own shape: the colour is not the only thing that tells them apart.
+const DUE_ICONS = { done: 'check', overdue: 'warn', soon: 'clock', later: 'calendar' }
 const WAKE_SLACK_MS = 50 // the day timer rings this long after midnight, never before it
 
 /** Let a textarea be as tall as its text. */
@@ -95,7 +97,9 @@ export function mountLists(ctx) {
 
   function chip(label) {
     const name = store.value(label, 'name') || ''
-    return h('span', { class: 'pf-chip', test: 'card-label', 'data-color': store.value(label, 'color'), title: name || null }, name)
+    const color = store.value(label, 'color')
+    // A label without a name is a colour and nothing else: it says which one in words, as a tooltip and to a screen reader.
+    return h('span', { class: 'pf-chip', test: 'card-label', 'data-color': color, title: name || color + ' label', role: name ? null : 'img', 'aria-label': name ? null : color + ' label' }, name)
   }
 
   /** Whether the card menu has anything to offer: read-only, all it can do is open the card. */
@@ -116,8 +120,11 @@ export function mountLists(ctx) {
     if (!entry.el) entry.el = h('article', { class: 'pf-card', test: 'card-tile', id: card.id, tabindex: 0 })
     entry.el.setAttribute('data-done', String(done))
     entry.el.toggleAttribute('data-kept', odd)
+    // What a screen reader says when the keyboard lands on the tile (an article has no name of its own): the title,
+    // and in words what the tile tells by colour.
+    entry.el.setAttribute('aria-label', [title || 'Untitled card', done && 'done', due && (due.state === 'overdue' || due.state === 'soon') && DUE_WORDS[due.state].toLowerCase()].filter(Boolean).join(', '))
     const badges = [
-      due && h('span', { class: 'pf-badge', test: 'card-due', 'data-due': due.state, title: DUE_WORDS[due.state] }, icon('clock'), dueText(due, now)),
+      due && h('span', { class: 'pf-badge', test: 'card-due', 'data-due': due.state, title: DUE_WORDS[due.state] }, icon(DUE_ICONS[due.state] || 'clock'), dueText(due, now)),
       store.value(card, 'desc') && h('span', { class: 'pf-badge', test: 'card-desc', title: 'This card has a description' }, icon('text')),
       checks.total > 0 && h('span', { class: 'pf-badge', test: 'card-checks', 'data-all': String(checks.done === checks.total), title: 'Checklist' }, icon('checks'), checks.done + '/' + checks.total),
       odd && h('span', { class: 'pf-badge', test: 'card-kept', title: 'It stays in view until the filter changes' }, icon('eyeoff'), 'Not in the filter'),
@@ -362,7 +369,7 @@ export function mountLists(ctx) {
     const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null }
     col.nameBtn = h('button', { type: 'button', class: 'pf-list-name', test: 'list-name', onclick: () => (col.shut ? fold(col, false) : startRename(col.id)) })
     col.title = h('h2', { class: 'pf-list-title' }, col.nameBtn)
-    col.countEl = h('span', { class: 'pf-count', test: 'list-count' })
+    col.countEl = h('span', { class: 'pf-count', test: 'list-count', role: 'img' }) // read as its aria-label: "4 cards, limit 2, over the limit"
     col.foldBtn = !ctx.frozen() && button('', { class: 'pf-icon-btn pf-list-fold', test: 'list-collapse', icon: 'collapse', label: 'Collapse list', onclick: () => fold(col, true) })
     col.menuBtn = ctx.hooks.listMenu && button('', { class: 'pf-icon-btn pf-list-menu', test: 'list-menu', icon: 'more', label: 'List actions', 'aria-haspopup': 'menu', onclick: () => ctx.hooks.listMenu(col.id, col.menuBtn) })
     // A strip is one target: a press anywhere on it but on its menu button expands the list.
@@ -429,6 +436,7 @@ export function mountLists(ctx) {
       col.countEl.toggleAttribute('data-long', count.length > 4)
     }
     col.countEl.setAttribute('data-over', String(!!limit && all.length > limit))
+    col.countEl.setAttribute('aria-label', col.countEl.title + (limit && all.length > limit ? ', over the limit' : ''))
     const none = !!view.filter && !shut && shown === 0 && all.length > 0
     if (col.note.hidden === none) col.note.hidden = !none
     paintFoot(col)
@@ -578,6 +586,15 @@ export function mountLists(ctx) {
     } else reveal(cardId)
   }
 
+  /** What takes the focus of a control whose list is gone: the like control of the list now in its place. */
+  function heir(seat) {
+    const columns = Array.from(el.children).filter((child) => child !== newListEl)
+    const column = seat.at < 0 ? null : columns[Math.min(seat.at, columns.length - 1)] // not in a list: it was the "add a list" form
+    const wanted = seat.head ? ['list-name', 'composer-open'] : ['composer-open', 'list-name']
+    const found = column && wanted.map((name) => column.querySelector('[data-test="' + name + '"]')).find((node) => node && !node.disabled && node.getClientRects().length > 0)
+    return found || newListEl.querySelector('button, input') || el
+  }
+
   function paint(board) {
     if (!board) {
       reset()
@@ -593,6 +610,8 @@ export function mountLists(ctx) {
       const caret = active && isTextField(active) ? [active.selectionStart, active.selectionEnd] : null
       const owner = active && active.closest('[data-id]')
       const trail = active && owner ? [owner.getAttribute('data-id'), active.getAttribute('data-test')] : null
+      // Where it sat, should it leave with its list or its board (a card that leaves is the keys' to follow).
+      const seat = active && active !== el && !active.closest('.pf-card') ? { at: Array.prototype.indexOf.call(el.children, active.closest('.pf-list')), head: !!active.closest('.pf-list-head') } : null
 
       if (board.id !== boardId) {
         reset()
@@ -615,8 +634,13 @@ export function mountLists(ctx) {
       const lists = listsOf(store, board.id)
       listCount = lists.length
       const wanted = new Set(lists.map((list) => list.id))
+      let orphan = null
       for (const col of Array.from(cols.values())) {
         if (wanted.has(col.id)) continue
+        // The menu of this list may be open and hold the keyboard. It closes when it sees that its list is gone,
+        // after this paint, and has no button left to hand the focus back to.
+        const held = document.activeElement && document.activeElement.closest('.pf-pop')
+        if (!orphan && held && col.el.querySelector('.pf-list-head [aria-expanded="true"]')) orphan = { at: Array.prototype.indexOf.call(el.children, col.el), head: true }
         if (ui.composer === col.id) ui.composer = null
         if (ui.renaming === col.id) ui.renaming = null
         drafts.delete(col.id)
@@ -660,12 +684,25 @@ export function mountLists(ctx) {
         if (active.isConnected) {
           active.focus({ preventScroll: true })
           if (caret) setCaret(active, caret[0], caret[1])
-        } else if (trail && trail[1]) {
-          const where = '[data-id="' + trail[0] + '"]'
-          const what = '[data-test="' + trail[1] + '"]'
-          const again = el.querySelector(where + what + ', ' + where + ' ' + what)
-          if (again && !again.disabled) again.focus({ preventScroll: true })
+        } else {
+          const where = trail && trail[1] ? '[data-id="' + trail[0] + '"]' : ''
+          const what = where ? '[data-test="' + trail[1] + '"]' : ''
+          let again = where ? el.querySelector(where + what + ', ' + where + ' ' + what) : null
+          if (again && again.disabled) again = null
+          // Its list was deleted, archived or moved away, or its board left the screen (an input in a list, a
+          // button in a list's head): the keyboard goes to the list that took the place, or to "add a list". It is
+          // never left on <body>.
+          if (!again && seat) again = heir(seat)
+          if (again) again.focus({ preventScroll: true })
         }
+      }
+      if (orphan) {
+        // Once everything that follows this paint has closed what it closes: a keyboard left on nothing goes to the
+        // list that took the place.
+        Promise.resolve().then(() => {
+          const at = document.activeElement
+          if (!at || at === document.body || at === document.documentElement || at === el || !at.isConnected) heir(orphan).focus({ preventScroll: true })
+        })
       }
       stale = false
       if (wantFocus) {

@@ -309,21 +309,39 @@ export function mountDrag(ctx, lists) {
     window.addEventListener('pointerdown', done, true)
   }
 
+  /**
+   * The card or list that a drop lands in front of: the next one after the gap whose record is still there. The
+   * canvas is not repainted during a drag, so the neighbours on screen may have been deleted, archived or moved
+   * away elsewhere meanwhile; a drop in front of one of those is a drop in front of the next that is left.
+   */
+  function nextLive(el, kind, listId) {
+    for (let node = el.nextElementSibling; node; node = node.nextElementSibling) {
+      if (!node.classList.contains(kind === 'card' ? 'pf-card' : 'pf-list')) continue
+      const id = node.getAttribute('data-id')
+      if (kind === 'card' ? !!live(id) && store.value(live(id), 'list') === listId : alive('list', id)) return node
+    }
+    return null
+  }
+
   function drop() {
     settle()
     const was = finish()
     if (atHome(was)) return // let go where it was picked up: nothing happened
-    const next = was.el.nextElementSibling
     if (was.kind === 'card') {
       const listEl = was.el.closest('.pf-list')
       const listId = listEl && listEl.getAttribute('data-id')
-      const before = next && next.classList.contains('pf-card') ? next.getAttribute('data-id') : null
+      // The list under the card left the board during the drag (deleted, archived, moved to another board): there is
+      // nothing to drop into. The card stays where it was; the repaint that follows puts its tile back.
+      if (!listId || !alive('list', listId)) return
+      const next = nextLive(was.el, 'card', listId)
+      const before = next ? next.getAttribute('data-id') : null
       // A card that is in view although the filter would hide it (lists.js keeps a card that was just typed) is
       // not among the cards the filter knows: a drop in front of it is placed on the whole list instead.
       const filter = next && next.hasAttribute('data-kept') ? null : ctx.filter()
-      if (listId) ctx.act('Move card', () => moveCard(store, was.id, listId, before, { filter, now: ctx.now }))
+      ctx.act('Move card', () => moveCard(store, was.id, listId, before, { filter, now: ctx.now }))
     } else {
-      const before = next && next.classList.contains('pf-list') ? next.getAttribute('data-id') : null
+      const next = nextLive(was.el, 'list')
+      const before = next ? next.getAttribute('data-id') : null
       ctx.act('Move list', () => moveList(store, was.id, before))
     }
   }

@@ -42,7 +42,7 @@ const listOf = (v) => (Array.isArray(v) ? v : [])
 const present = (v) => v !== undefined && v !== null && v !== '' && v !== false && v !== 0
 const int = (v) => (Number.isInteger(v) && v > 0 ? v : 0) // the plugin's reading of a count, a number or a time
 const quote = (s) => '\u201c' + s + '\u201d'
-const clip = (s, max) => (s.length > max ? s.slice(0, max) + '\u2026' : s)
+const clip = (s, max) => (s.length > max ? cut(s, max) + '\u2026' : s) // cut(): never half of a surrogate pair
 const messageOf = (err) => clip(String((err && err.message) || err), 200)
 
 /** At most `max` UTF-16 units, and never half of a surrogate pair. */

@@ -394,6 +394,11 @@ export function mountDialog(ctx) {
       const at = descView.contains(document.activeElement) ? document.activeElement.getAttribute('data-task') : undefined
       seen.text = text
       fill(descView, text && renderMarkdown(text, frozen ? undefined : { onToggle: tickBox }))
+      // A task box says which task it ticks: its own line, without the lists nested under it.
+      for (const box of descView.querySelectorAll('input[data-task]')) {
+        const line = Array.from(box.parentNode.childNodes, (node) => (node.nodeType === 3 || (node.nodeType === 1 && !/^(UL|OL|INPUT)$/.test(node.tagName)) ? node.textContent : '')).join('')
+        box.setAttribute('aria-label', line.replace(/\s+/g, ' ').trim() || 'Task')
+      }
       descView.toggleAttribute('data-editable', !frozen)
       descView.title = frozen ? '' : 'Click to edit'
       fill(descBox, draft && draftLine, text ? descView : !frozen && descAdd)

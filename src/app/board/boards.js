@@ -42,6 +42,7 @@ export function mountBoards(ctx) {
   let left = null // the board the screen had to leave: undoing what took it brings the screen back
   let emptySeen = null // what the empty state lists, as last drawn
   let goneToast = null // the toast about the board that went, while its "Undo" still means that step
+  let adrift = false // the board on screen went away: the next paint sees to it that the keyboard is somewhere
 
   const nameOf = (board) => store.value(board, 'name') || 'Untitled board'
   const quote = (board) => '“' + nameOf(board) + '”'
@@ -353,6 +354,7 @@ export function mountBoards(ctx) {
       me.close(true)
       openSheet()
     }, { test: 'boards-manage', icon: 'settings' })
+    manage.removeAttribute('role') // a button of the dialog: it stands outside the menu of boards
     const create = () => {
       const collapse = (refocus) => {
         me.form = null
@@ -367,7 +369,9 @@ export function mountBoards(ctx) {
       paintSwitcher()
       me.form.name.focus()
     }
-    fill(me.foot, !frozen && menuItem('Create board', create, { test: 'board-create-open', icon: 'plus' }), manage)
+    const createRow = !frozen && menuItem('Create board', create, { test: 'board-create-open', icon: 'plus' })
+    if (createRow) createRow.removeAttribute('role')
+    fill(me.foot, createRow, manage)
   }
 
   function paintSwitcher() {
@@ -593,6 +597,8 @@ export function mountBoards(ctx) {
     put(row.counts, countsText(counts))
     put(row.note, desc)
     row.badge.hidden = !on
+    if (on) row.el.setAttribute('aria-current', 'true') // the board on screen, said as well as shown
+    else row.el.removeAttribute('aria-current')
     row.note.hidden = !desc
     // A screen reader hears which board a button is for; the tooltips stay short.
     const said = { desc: 'Description of ' + name, grip: 'Reorder ' + name + ': drag, or press Alt+Up or Alt+Down', up: 'Move ' + name + ' up', down: 'Move ' + name + ' down', archive: 'Archive ' + name, restore: 'Restore ' + name, del: 'Delete ' + name }
@@ -631,6 +637,7 @@ export function mountBoards(ctx) {
     const active = me.body.contains(document.activeElement) && document.activeElement !== me.body ? document.activeElement : null
     const owner = active && active.closest('[data-id]')
     const trail = owner && [owner.getAttribute('data-id'), active.getAttribute('data-test')]
+    const seat = owner && owner.parentNode ? { box: owner.parentNode, at: Array.prototype.indexOf.call(owner.parentNode.children, owner) } : null
     put(me.ws, ctx.workspace())
     const seen = new Set()
     for (const [box, boards, isArchived] of [[me.list, open, false], [me.old, old, true]]) {
@@ -653,8 +660,19 @@ export function mountBoards(ctx) {
     me.oldHead.hidden = me.old.hidden = old.length === 0
     me.create.hidden = frozen || !!me.form
     if (active && document.activeElement !== active) {
-      const again = active.isConnected ? active : trail && me.body.querySelector('[data-id="' + trail[0] + '"] [data-test="' + trail[1] + '"]')
-      if (again && !again.disabled) again.focus({ preventScroll: true })
+      let again = active.isConnected ? active : trail && me.body.querySelector('[data-id="' + trail[0] + '"] [data-test="' + trail[1] + '"]')
+      if (again && again.disabled) again = null
+      if (!again && seat) {
+        // The row that had the keyboard is gone (its board was deleted elsewhere): the row that took its place gets
+        // it, on the same button where it has one; with no row left, the sheet itself. Under a sheet everything else
+        // is inert, so a focus left on <body> would be a keyboard with nowhere to go.
+        const rows = Array.from(seat.box.children)
+        const row = rows[Math.min(seat.at, rows.length - 1)]
+        const can = (node) => node.tagName === 'BUTTON' && !node.disabled && node.getClientRects().length > 0
+        const want = (name) => (row ? Array.from(row.querySelectorAll('[data-test="' + name + '"]')).find(can) : null)
+        again = want(trail[1]) || want('board-row-name') || (row && Array.from(row.querySelectorAll('button')).find(can)) || me.body
+      }
+      if (again) again.focus({ preventScroll: true })
     }
   }
 
@@ -769,13 +787,32 @@ export function mountBoards(ctx) {
     if (!shown || shown.id === left || isOpen(shown.id)) return
     const next = boardAfter(store, order, shown.id)
     left = shown.id
+    adrift = !!document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement // the keyboard was somewhere
     if (next) openBoard(next)
     if (again) return // the toast of the undo says what happened
     const what = quote(shown) + (store.get(shown.id) ? ' was archived' : ' was deleted')
     goneToast = layers.toast(next ? what + '. Showing ' + quote(store.get(next)) + ' instead.' : what + '. No board is open now.', { key: GONE })
   })
 
+  /**
+   * The board on screen went away under the keyboard (deleted or archived elsewhere), and what had the focus went
+   * with it: the focus goes to the name of the board now shown or, with no board left, to the first button the
+   * empty page offers. It is not left on <body>. A button, never a text field: Ctrl+Z and the other keys of the
+   * board must go on working from there. A sheet or popover that is open keeps the focus it has.
+   */
+  function landFocus() {
+    const at = document.activeElement
+    if ((at && at !== document.body && at !== document.documentElement && at.isConnected) || layers.modalOpen()) return
+    const seen = (node) => !node.disabled && node.getClientRects().length > 0
+    const to = [document.querySelector('[data-test="board-name"]')].concat(Array.from(document.querySelectorAll('[data-test="empty-state"] button, [data-test="app-menu"]'))).find((node) => node && seen(node))
+    if (to) to.focus({ preventScroll: true })
+  }
+
   ctx.onPaint((board) => {
+    if (adrift) {
+      adrift = false
+      Promise.resolve().then(landFocus) // after everything this paint still closes (a menu of a card that went, say)
+    }
     order = boardsOf(store).map((rec) => rec.id)
     if (board && board.id === left) left = null
     paintEmptySlot(board)

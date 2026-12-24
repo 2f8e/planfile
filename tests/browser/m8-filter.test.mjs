@@ -231,7 +231,21 @@ try {
     await see(p, 'shown', [], ALL, 'Escape in the field clears the text first')
     t.eq([await B(p, 'control'), await B(p, 'focus')], [OFF, 'filter-text'], 'and leaves the keyboard in the field')
     await d.press('Escape')
-    t.eq(await B(p, 'focus'), null, 'a second Escape leaves the field')
+    t.eq(await B(p, 'focus'), 'filter-button', 'a second Escape leaves the field. It was entered with a click, so there is no control to go back to: the keyboard goes to the Filter button beside the field, never to the bare page')
+    // from a card, the keyboard goes back to the card …
+    await d.press('ArrowDown')
+    const from = await B(p, 'focus')
+    await d.press('/')
+    t.eq([from, await B(p, 'focus')], ['card-tile ' + ids.c1, 'filter-text'], 'an arrow key puts the keyboard on a card, and "/" takes it from there into the field')
+    await d.press('Enter')
+    t.eq(await B(p, 'focus'), 'card-tile ' + ids.c1, 'Enter leaves the field for the card the keyboard came from')
+    // … unless the filter has taken that card off the canvas meanwhile
+    await d.press('/')
+    await p.keyboard.type('login')
+    await see(p, 'shown', [], [ids.c2], 'from the card again, a text that hides the card the keyboard came from')
+    await d.press('Escape', 'Escape')
+    await see(p, 'shown', [], ALL, 'the first Escape takes the text off, the second leaves the field')
+    t.eq(await B(p, 'focus'), 'filter-button', 'the tile the keyboard came from was taken off the canvas (the card is drawn anew): the keyboard goes to the Filter button instead')
 
     await d.T('filter-text').click()
     await p.keyboard.type('blog')

@@ -44,7 +44,11 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-board-name { max-width: 100%; padding: 4px 8px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 700 18px/24px var(--pf-font); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color 0.12s ease; }
 .pf-board-name:hover:not(:disabled) { background: var(--pf-glass); }
 .pf-board-name:disabled { cursor: default; }
-.pf-board-name-input { width: min(360px, 56vw); height: 32px; padding: 0 8px; font: 700 18px/24px var(--pf-font); letter-spacing: -0.01em; }
+.pf-board-name-input { width: min(360px, 56vw); min-width: 0; height: 32px; padding: 0 8px; font: 700 18px/24px var(--pf-font); letter-spacing: -0.01em; }
+/* Renaming the board: the field never lies under its neighbours. It may shrink, and where the bar has no room for both, the filter steps aside. */
+@media (max-width: 1100px) {
+  .pf-top:has(.pf-board-name-input) .pf-filter { display: none; }
+}
 .pf-slot, .pf-group { display: flex; align-items: center; gap: 2px; }
 .pf-slot:empty { display: none; }
 
@@ -52,7 +56,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-file { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; margin: 0 6px; padding: 0 10px 0 8px; border-radius: 14px; background: var(--pf-glass); color: var(--pf-on-board); font-size: 13px; white-space: nowrap; }
 .pf-file-icon { display: grid; }
 .pf-file-text { font-weight: 600; }
-.pf-file-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; opacity: 0.82; }
+.pf-file-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; } /* 0.82 fell to 4.49 to 1 on the pressed chip of the dark theme */
 .pf-file-name:empty { display: none; }
 .pf-file[data-save="saving"] .pf-i { animation: pf-spin 0.9s linear infinite; }
 .pf-file[data-save="dirty"] .pf-i { stroke-width: 7; color: #ffd66b; }
@@ -122,7 +126,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-app .pf-card:focus-visible { outline-offset: 0; }
 .pf-canvas[data-can-open] .pf-card { cursor: pointer; }
 .pf-app .pf-canvas:focus { outline: 0; }
-.pf-chips { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 4px; }
+.pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 4px; }
 .pf-chip { min-width: 40px; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 4px; background: var(--pf-gray); color: var(--pf-on-gray); font: 600 12px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-chip:empty { height: 8px; }
 .pf-chip[data-color="green"] { background: var(--pf-green); color: var(--pf-on-green); }
@@ -144,6 +148,10 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-tick:disabled { cursor: default; }
 .pf-card-edit { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; background: var(--pf-card); opacity: 0; }
 .pf-card:hover .pf-card-edit, .pf-card-edit:focus-visible { opacity: 1; }
+/* On a card without labels that button lies over the number: the number steps aside instead of showing half. */
+@media (hover: hover) {
+  .pf-card:hover > .pf-card-main:first-child > .pf-num:has(+ .pf-card-edit), .pf-card-main:first-child > .pf-num:has(+ .pf-card-edit:focus-visible) { visibility: hidden; }
+}
 /* Where nothing hovers (a touch screen) the quick-edit button is always there, in the row of the title. */
 @media (hover: none) {
   .pf-card-edit { position: static; margin: -4px -6px -4px 0; background: none; color: var(--pf-muted); opacity: 1; }
@@ -180,9 +188,10 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-toast { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--pf-toast); color: var(--pf-on-toast); box-shadow: var(--pf-shadow-pop); pointer-events: auto; animation: pf-rise 0.16s ease-out; }
 .pf-toast > .pf-i { width: 18px; height: 18px; color: var(--pf-toast-ok); }
 .pf-toast[data-kind="error"] > .pf-i { color: var(--pf-toast-bad); }
+.pf-toast[data-kind="note"] > .pf-i { color: inherit; opacity: 0.8; }
 .pf-toast-text { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
 .pf-toast .pf-btn { height: 28px; background: rgba(128, 140, 155, 0.28); color: inherit; font-weight: 600; }
-.pf-toast .pf-btn:hover, .pf-toast .pf-icon-btn:hover:not(:disabled) { background: rgba(128, 140, 155, 0.44); }
+.pf-toast .pf-btn:hover, .pf-toast .pf-icon-btn:hover:not(:disabled) { background: rgba(128, 140, 155, 0.44); color: inherit; }
 .pf-toast .pf-icon-btn { width: 28px; height: 28px; }
 .pf-app .pf-toast :focus-visible { outline-color: var(--pf-on-toast); }
 
@@ -195,7 +204,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-empty-card p { margin: 0 0 4px; color: var(--pf-muted); }
 .pf-empty-card .pf-input, .pf-empty-card .pf-btn { height: 40px; }
 .pf-empty-card .pf-btn { justify-content: center; margin-top: 4px; }
-.pf-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.pf-check { display: flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
 .pf-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--pf-accent); }
 
 /* ---- the diagnostics screen around the workbench ---- */
@@ -210,6 +219,10 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 @media (max-width: 600px) {
   .pf-top { gap: 2px; padding: 0 8px; }
   .pf-mark, .pf-diag-bar p { display: none; }
+  /* On a phone the field has the bar to itself. */
+  .pf-board-name-input { flex: 1 1 auto; width: auto; }
+  .pf-top:has(.pf-board-name-input) > .pf-board-title { flex: 1 1 auto; }
+  .pf-top:has(.pf-board-name-input) > :not(.pf-board-title) { display: none; }
   .pf-file { margin: 0 2px; padding: 0 6px; }
   .pf-file-text, .pf-file-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pf-banner { padding: 8px 12px; }
@@ -227,6 +240,10 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-list-name-input, .pf-newlist .pf-input { height: 40px; }
   .pf-card { min-height: 44px; padding: 12px 10px 12px 8px; }
   .pf-tick { width: 40px; height: 40px; margin: -10px -8px; }
+  .pf-board-name { min-height: 40px; }
+  /* the file chip keeps its 28 px pill and gets a 40 px target: the 6 px around it are a see-through border */
+  .pf-app .pf-top > .pf-file { min-width: 40px; height: 40px; margin: 0 -2px; justify-content: center; border: 6px solid transparent; border-radius: 20px; background-clip: padding-box; }
+  .pf-toast .pf-btn { height: 40px; }
   .pf-app .pf-tick:focus-visible { outline-offset: -9px; }
   .pf-card-meta { padding-left: 28px; }
 }
@@ -260,4 +277,13 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 @keyframes pf-rise { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) {
   .pf-app *, .pf-app *::before, .pf-app *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+/* ---- forced colours (the contrast themes of Windows): the system paints every colour itself and paints no shadow.
+   What a fill or a shadow told gets a border, and the focus of a field an outline in place of its inset shadow. ---- */
+@media (forced-colors: active) {
+  .pf-app .pf-btn, .pf-app .pf-input, .pf-app select, .pf-app textarea, .pf-app input[type="date"], .pf-app input[type="time"], .pf-app .pf-filter-field, .pf-app .pf-card, .pf-app .pf-list, .pf-app .pf-tick, .pf-app .pf-chip, .pf-app .pf-count, .pf-app .pf-file, .pf-app .pf-banner, .pf-app .pf-pop, .pf-app .pf-sheet, .pf-app .pf-toast, .pf-app .pf-lab-swatch { border: 1px solid CanvasText; }
+  .pf-app .pf-btn, .pf-app .pf-tick, .pf-app .pf-file, .pf-app .pf-lab-swatch { border-color: ButtonText; }
+  .pf-app .pf-top > .pf-file { border-width: 1px; } /* (a finger's see-through border of 6 px would be painted whole) */
+  .pf-app [aria-pressed="true"].pf-tick, .pf-app [aria-checked="true"].pf-tick, .pf-app [aria-checked="true"].pf-lab-swatch { border-width: 3px; }
+  .pf-app input:focus, .pf-app select:focus, .pf-app textarea:focus { outline: 2px solid Highlight !important; outline-offset: -2px; }
 }

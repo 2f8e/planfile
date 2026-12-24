@@ -35,7 +35,12 @@ export function freezeDeep(v) {
   if (v === null || typeof v !== 'object') return v
   if (Array.isArray(v)) return Object.freeze(v.map(freezeDeep))
   const out = {}
-  for (const k of Object.keys(v)) if (v[k] !== undefined) out[k] = freezeDeep(v[k])
+  for (const k of Object.keys(v)) {
+    if (v[k] === undefined) continue
+    // a key named __proto__ is data like any other (R1): assigned, it would become the prototype of the copy instead
+    if (k === '__proto__') Object.defineProperty(out, k, { value: freezeDeep(v[k]), enumerable: true, writable: true, configurable: true })
+    else out[k] = freezeDeep(v[k])
+  }
   return Object.freeze(out)
 }
 

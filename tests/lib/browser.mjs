@@ -335,6 +335,11 @@ export async function openApp(ctx, url, { init, wait = true, view } = {}) {
   page.on('pageerror', (err) => {
     page.errors.push('pageerror: ' + ((err && (err.stack || err.message)) || String(err)))
   })
+  // The browser hands a file chooser to the test only once somebody listens for one, and it is told so a moment
+  // after the first listener is added. A test that starts to listen in the same breath as it presses Space on a
+  // file control (a key press, unlike a click, waits for nothing) can lose that race on a busy machine: the chooser
+  // opens for nobody and the test times out. Listening from the start settles it before any key is pressed.
+  page.on('filechooser', () => {})
   await page.addInitScript({ content: PAGE_HELPERS_SOURCE })
   if (view !== undefined && view !== null) await page.addInitScript({ content: viewSource(view) })
   if (init !== undefined && init !== null) {

@@ -4,6 +4,8 @@
 import { TYPES } from '../../core/registry.js'
 
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b)
+/** What a record holds in a field: its own keys only, since a journal entry may name a field `constructor` or `toString`. */
+const held = (rec, field) => (Object.hasOwn(rec, field) ? rec[field] : undefined)
 
 /**
  * Whether the value a journal entry `{ id, field, discarded }` holds can be put back into its field: the record is
@@ -16,13 +18,13 @@ export function canPutBack(store, entry) {
   if (!rec) return false
   const def = TYPES[rec.type]
   if (!def || !Object.prototype.hasOwnProperty.call(def.fields, entry.field) || entry.field === def.parent) return false
-  return !same(rec[entry.field], entry.discarded)
+  return !same(held(rec, entry.field), entry.discarded)
 }
 
 /** Whether the record of a journal entry is live and its field holds the value the entry says was discarded. */
 export function holdsValue(store, entry) {
   const rec = entry && typeof entry.id === 'string' ? store.get(entry.id) : null
-  return !!rec && same(rec[entry.field], entry.discarded)
+  return !!rec && same(held(rec, entry.field), entry.discarded)
 }
 
 /**

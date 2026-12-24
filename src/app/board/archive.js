@@ -20,7 +20,7 @@ const NAME_MAX = 40 // characters of a name quoted in a toast
 
 const quote = (name) => {
   const text = name || 'Untitled'
-  return '“' + (text.length > NAME_MAX ? text.slice(0, NAME_MAX - 1) + '…' : text) + '”'
+  return '“' + (text.length > NAME_MAX ? text.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) + '”' // never half a character
 }
 const cards = (n) => (n === 1 ? '1 card' : n + ' cards')
 const LIST_ICON = 'M7 4h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9.5 8.5h5M9.5 12.5h5'
@@ -276,6 +276,8 @@ export function mountArchive(ctx) {
   function drawRow(row, rec, now, frozen, canOpen) {
     const isCard = rec.type === 'card'
     if (!row.el) row.el = h('article', { class: 'pf-arc-row', test: isCard ? 'archive-card' : 'archive-list', id: rec.id, tabindex: 0 })
+    // What a screen reader says when the keyboard lands on the row (an article has no name of its own).
+    row.el.setAttribute('aria-label', isCard ? (store.value(rec, 'title') || 'Untitled card') + (store.value(rec, 'done') === true ? ', completed' : '') : (store.value(rec, 'name') || 'Untitled list') + ', list')
     let head
     let meta
     if (isCard) {

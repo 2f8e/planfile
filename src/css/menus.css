@@ -10,6 +10,8 @@
 .pf-menu-label > .pf-chip { display: block; width: fit-content; min-width: 56px; }
 .pf-menu-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--pf-line); }
 .pf-menu-top .pf-icon-btn { width: 28px; height: 28px; color: var(--pf-muted); }
+/* A sub-view ("Sort by…", "Move all cards to…") is as wide as the menu it came from: nothing jumps on the way in or back. */
+.pf-pop:has(.pf-menu-top) { width: 320px; }
 .pf-menu-title { flex: 1; min-width: 0; padding-right: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-menu-note { margin: 0; padding: 6px 8px; color: var(--pf-muted); }
 .pf-menu-field { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 2px 0 8px; border-radius: var(--pf-r-ctl); cursor: text; }
@@ -19,7 +21,7 @@
 
 /* ---- the move picker ---- */
 .pf-move { display: flex; flex-direction: column; gap: 10px; width: 248px; max-width: 100%; padding: 2px 2px 4px; }
-.pf-move .pf-menu-head { padding: 4px 0 0; }
+.pf-move .pf-menu-head { padding: 4px 0 0; color: var(--pf-text); font: 600 14px/20px var(--pf-font); }
 .pf-move-field { display: flex; flex-direction: column; gap: 4px; color: var(--pf-muted); font: 600 12px/16px var(--pf-font); }
 .pf-select-box { position: relative; display: block; }
 .pf-select-box > .pf-i { position: absolute; top: 50%; right: 10px; margin-top: -8px; color: var(--pf-muted); pointer-events: none; }

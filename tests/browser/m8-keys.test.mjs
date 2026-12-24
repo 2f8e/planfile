@@ -152,6 +152,31 @@ function installReaders() {
       const row = all('shortcut-row').find((r) => r.getAttribute('data-key') === key)
       return row ? [row.querySelector('dt').textContent, Array.from(row.querySelectorAll('kbd')).map((k) => k.textContent)] : null
     },
+    /**
+     * The switch for single-key shortcuts as the sheet shows it: its role, state and name as assistive technology
+     * gets them, the state in words, the note under it, the key combinations the sheet marks as off (`off`, with the
+     * word it puts beside them) and the ones it does not (`rest`).
+     */
+    single() {
+      const el = one('shortcuts-single')
+      if (!el) return null
+      const said = el.cloneNode(true)
+      for (const part of said.querySelectorAll('[aria-hidden="true"]')) part.remove()
+      const state = el.querySelector('[aria-hidden="true"]')
+      const caps = (combo) => Array.from(combo.querySelectorAll('kbd'), (k) => k.textContent).join('+')
+      const combos = all('shortcut-row').flatMap((row) => Array.from(row.querySelectorAll('dd > span')))
+      const off = combos.filter((combo) => combo.hasAttribute('data-off'))
+      return {
+        role: el.getAttribute('role'),
+        checked: el.getAttribute('aria-checked'),
+        name: el.getAttribute('aria-label') || said.textContent.trim(),
+        state: state ? state.textContent : null,
+        note: one('shortcuts-single-note') ? one('shortcuts-single-note').textContent : null,
+        off: off.map(caps),
+        words: Array.from(new Set(off.map((combo) => Array.from(combo.childNodes).filter((node) => node.nodeName !== 'KBD').map((node) => node.textContent).join('')))),
+        rest: combos.filter((combo) => !combo.hasAttribute('data-off')).map(caps),
+      }
+    },
     /** Stop the canvas from being repainted (the app asks for its frames through window.requestAnimationFrame) … */
     holdFrames() {
       const held = []
@@ -403,8 +428,14 @@ try {
     t.ok(box.width === 400 && box.x === 440, 'the sheet is 400 px wide, in the middle', JSON.stringify(box))
     await press('n', 'ArrowDown', 'Shift+Slash')
     t.eq([await K(page, 'count', 'composer'), await K(page, 'focus'), await K(page, 'count', 'shortcuts')], [0, ['shortcuts-close', null], 1], 'while the sheet is open the keys rest: n opens no composer, an arrow moves no focus, ? opens no second sheet')
-    await press('Tab')
-    t.eq(await K(page, 'focus'), ['shortcuts-close', null], 'rule 11: Tab stays inside the sheet')
+    // the sheet has two controls, the close button and the switch for single-key shortcuts: Tab goes round them
+    const round = []
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await press(key)
+      round.push(await K(page, 'focus'))
+    }
+    t.eq(round, [['shortcuts-single', null], ['shortcuts-close', null], ['shortcuts-single', null], ['shortcuts-close', null], ['shortcuts-single', null]], 'rule 11: Tab stays inside the sheet: from the close button to the switch for single-key shortcuts, round to the close button, and on; Shift+Tab goes round the other way')
+    t.eq([(await K(page, 'single')).checked, await K(page, 'count', 'shortcuts')], ['true', 1], 'going round pressed nothing: the switch is on as it was, the sheet is open')
     await press('Escape')
     t.eq([await K(page, 'count', 'shortcuts'), await K(page, 'focus')], [0, ['app-menu', null]], 'rule 11: Escape closes it and the focus is back on the "⋯" button that opened it')
 
@@ -1066,6 +1097,155 @@ try {
   })
 
   // =================================================================================================================
+  // The switch for single-key shortcuts (WCAG 2.1.4, character key shortcuts). Switched off, the keys that are one
+  // character do nothing; the arrows, Enter, Space, Escape and every key with Shift or Ctrl work as before. The
+  // choice is interface state: remembered for the workspace, and still there after a reload.
+  // =================================================================================================================
+  await scenario('single-key shortcuts switched off', async () => {
+    b.server.put('/m8-keys-single.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-single.html')
+    const d = drive(p)
+    const begin = await drawn(p, 'the switch: the fixture is drawn')
+    // The stand-ins are in place from the start: without them e, l, d, c, /, f and b do nothing whether the switch
+    // is on or off, and "nothing happened" would prove nothing. The last step shows that they answer.
+    await K(p, 'stand', ALL_HOOKS)
+    const remembered = () => inPage(p, (key) => (JSON.parse(localStorage.getItem(key)) || {}).singleKeys, 'planfile:ui:' + fx.docId)
+    // Every key combination of the sheet, in the order of the page, and the ones that are a single character.
+    const COMBOS = ['↑', '↓', '←', '→', 'Home', 'End', 'Esc', 'Shift+↑', 'Shift+↓', 'Shift+←', 'Shift+→', ',', '.', 'Enter', 'Space', 'E', 'L', 'D', 'C', 'N', '/', 'F', 'B', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y', '?']
+    const SINGLES = [',', '.', 'E', 'L', 'D', 'C', 'N', '/', 'F', 'B', '?']
+    const PRESSES = ['e', 'l', 'd', 'c', 'n', 'Slash', 'f', 'b', 'Comma', 'Period', 'Shift+Slash']
+    const SAYS_ON = { role: 'switch', checked: 'true', name: 'Single-key shortcuts', state: 'On', note: 'Shortcuts that are a single character (E, L, D, C, N, B, F, /, ?, comma and full stop) can be turned off here.', off: [], words: [], rest: COMBOS }
+    const SAYS_OFF = { role: 'switch', checked: 'false', name: 'Single-key shortcuts', state: 'Off', note: 'Single-key shortcuts are off: the keys marked “off” below do nothing. Arrow keys, Enter, Space, Escape and keys with Shift or Ctrl work as before.', off: SINGLES, words: ['off'], rest: COMBOS.filter((combo) => !SINGLES.includes(combo)) }
+    /**
+     * What one key press did: the hooks of other modules it called, the transactions it made, a composer or the
+     * sheet it opened. With `wait`, something is expected and waited for.
+     */
+    const did = async (key, wait) => {
+      await d.press(key)
+      const got = []
+      for (let i = 0; i < (wait ? 60 : 1) && !got.length; i++) {
+        await frames(p)
+        got.push(...(await K(p, 'calls')).map((call) => call[0]), ...(await log(p)))
+        if (await K(p, 'count', 'composer')) got.push('composer')
+        if (await K(p, 'count', 'shortcuts')) got.push('shortcuts')
+      }
+      return got
+    }
+    /** The sheet, from the "⋯" menu and by keyboard alone: the way to it that is left when "?" is off. */
+    const fromMenu = async () => {
+      await d.T('app-menu').focus()
+      await d.press('Enter')
+      for (let i = 0; i < 30 && ((await K(p, 'focus')) || [])[0] !== 'menu-shortcuts'; i++) await d.press('ArrowDown')
+      await d.press('Enter')
+    }
+
+    // ---- the sheet says what the switch is, and what it does ----
+    await d.card(a2).focus()
+    await d.press('Shift+Slash')
+    await see(p, 'single', [], SAYS_ON, 'the sheet has a switch named "Single-key shortcuts": it is on to begin with, reads "On", a note names the keys it is about, and no key is marked')
+    const v = await version(p)
+    await log(p)
+    await d.T('shortcuts-single').click()
+    await see(p, 'single', [], SAYS_OFF, 'a click turns it off and the sheet says so: the switch reads "Off", the note says which keys still work, and every combination that is one character, and no other, is marked with the word "off"')
+    t.eq([await log(p), await version(p), await remembered(), await K(p, 'focus')], [[], v, false, ['shortcuts-single', null]], 'the choice is interface state: no transaction, the workspace is not changed; it is remembered for this workspace (planfile:ui:<docId>), and the keyboard stays on the switch')
+    await d.press('Escape')
+    await focusIs(p, tile(a2), 'Escape closes the sheet: the keyboard is back on the card')
+
+    // ---- off: a key that is one character does nothing ----
+    await K(p, 'calls')
+    const loud = []
+    for (const key of PRESSES) {
+      const got = await did(key)
+      const at = await K(p, 'focus')
+      if (got.length || JSON.stringify(at) !== JSON.stringify(tile(a2))) loud.push([key, got, at])
+    }
+    await frames(p)
+    t.eq(loud, [], 'switched off, each of e, l, d, c, n, /, f, b, comma, full stop and ? on a card does nothing: no hook of another module is called, no transaction is made, no composer and no sheet open, the keyboard stays on the card')
+    t.eq([await K(p, 'calls'), await log(p), await version(p), await model(p), await K(p, 'count', 'popover'), await K(p, 'toasts')], [[], [], v, begin, 0, []], 'and nothing comes of them later: the workspace is as it was, nothing is open, no toast')
+
+    // ---- the choice survives a reload ----
+    await p.reload()
+    await p.waitForFunction(() => !!window.planfile && !!window.__k && !!window.__hooks)
+    await inPage(p, () => window.planfile.whenReady)
+    p.logged = 0
+    await K(p, 'stand', ALL_HOOKS) // a new page has a new hook table
+    await drawn(p, 'the switch: after a reload the board is drawn again')
+    await d.card(a2).focus()
+    const still = []
+    for (const key of PRESSES) still.push(...(await did(key)))
+    t.eq([await remembered(), still, await K(p, 'focus'), await model(p)], [false, [], tile(a2), begin], 'after a reload the choice is still there: the same keys on a card do nothing')
+
+    // ---- off: the keys that are not one character work as before ----
+    const walk = []
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowUp', 'End', 'Home']) {
+      await d.press(key)
+      await frames(p)
+      walk.push(await K(p, 'focus'))
+    }
+    const right = await K(p, 'beside', B)
+    await d.press('ArrowRight')
+    await frames(p)
+    walk.push(await K(p, 'focus'))
+    const left = await K(p, 'beside', A)
+    await d.press('ArrowLeft')
+    await frames(p)
+    walk.push(await K(p, 'focus'))
+    t.eq([walk, right[1] !== null && fx.ids.b.includes(right[1])], [[tile(a3), tile(a2), tile(a1), tile(a3), tile(a1), right, left], true], 'switched off, the arrows, Home and End move the focus as ever: down, up, to the ends of the list, to the card at the same height in the list on the right, and back')
+    await d.card(a1).focus()
+    await d.press('Shift+ArrowDown')
+    let now = await drawn(p, 'switched off, Shift+Down moves the card down')
+    t.eq([now[0][1], await log(p), await K(p, 'focus')], [[a2, a1, a3], ['local:Move card'], tile(a1)], 'one transaction, and the focus stays on the card')
+    await d.press('Shift+ArrowRight')
+    now = await drawn(p, 'and Shift+Right moves it to the list on the right')
+    t.eq([now[0][1], now[1][1].includes(a1), await log(p), await K(p, 'focus')], [[a2, a3], true, ['local:Move card'], tile(a1)], 'one transaction, and the focus goes with the card')
+    await d.press('Control+z')
+    await frames(p)
+    await d.press('Control+z')
+    await drawn(p, 'Ctrl+Z, twice')
+    t.eq([await model(p), await log(p)], [begin, ['undo:Move card', 'undo:Move card']], 'takes both moves back, one at a time')
+    await d.card(a1).focus()
+    const marks = []
+    for (const key of ['Space', 'Control+z', 'Control+y', 'Control+z', 'Control+Shift+z', 'Control+z']) {
+      const want = String(marks.length % 2 === 0)
+      await d.press(key)
+      await until(p, ([id, done]) => window.__k.card(id).done === done, [a1, want])
+      marks.push((await rec(p, a1)).done === true)
+    }
+    t.eq([marks, await log(p), await K(p, 'focus')], [[true, false, true, false, true, false], ['local:Mark card done', 'undo:Mark card done', 'redo:Mark card done', 'undo:Mark card done', 'redo:Mark card done', 'undo:Mark card done'], tile(a1)], 'Space marks the card done; Ctrl+Z takes that back, Ctrl+Y and Ctrl+Shift+Z do it again, each one step; the focus stays on the card')
+    await d.card(a2).focus()
+    await K(p, 'calls')
+    await d.press('Enter')
+    t.eq(await K(p, 'calls'), [['openCard', a2, { test: 'card-tile', id: a2, shown: true }]], 'Enter opens the focused card')
+    await d.press('Escape')
+    t.eq(await K(p, 'focus'), null, 'and Escape lets go of it')
+
+    // ---- on again, by keyboard alone: the same keys answer (this is what shows that "nothing" above meant "off") ----
+    await fromMenu()
+    await see(p, 'single', [], SAYS_OFF, 'with "?" off, the sheet is reached from the "⋯" menu by keyboard alone; it still says that the single keys are off')
+    await d.press('Tab')
+    t.eq(await K(p, 'focus'), ['shortcuts-single', null], 'Tab goes from the close button to the switch')
+    await d.press('Space')
+    await see(p, 'single', [], SAYS_ON, 'Space on the switch turns the single keys on again: the sheet reads as it did at first')
+    t.eq([await remembered(), await K(p, 'focus'), await log(p)], [true, ['shortcuts-single', null], []], 'that is remembered too; the keyboard stays on the switch, and nothing was changed in the workspace')
+    await d.press('Escape')
+    await d.card(a2).focus()
+    await K(p, 'calls')
+    const heard = []
+    for (const key of ['e', 'l', 'd', 'c', 'Slash', 'f', 'b', 'Period', 'Comma', 'n']) heard.push([key, await did(key, true)])
+    await d.press('Escape')
+    await until(p, () => window.__k.count('composer') === 0)
+    await d.card(a2).focus()
+    heard.push(['Shift+Slash', await did('Shift+Slash', true)])
+    t.eq(heard, [['e', ['cardMenu']], ['l', ['labelPicker']], ['d', ['duePicker']], ['c', ['archiveCards']], ['Slash', ['focusFilter']], ['f', ['focusFilter']], ['b', ['openBoards']], ['Period', ['local:Move card']], ['Comma', ['local:Move card']], ['n', ['composer']], ['Shift+Slash', ['shortcuts']]], 'switched on again, each of those keys does what it did before: e, l, d, c, /, f and b reach the other modules, full stop and comma move the card, n opens a composer, ? opens the sheet')
+    await d.press('Escape')
+    await d.press('Control+z')
+    await frames(p)
+    await d.press('Control+z')
+    await drawn(p, 'the switch: the two moves are undone')
+    t.eq([await model(p), (await K(p, 'toasts')).filter((toast) => toast[0] === 'error')], [begin, []], 'the board is as the fixture has it, and no error toast in all of this')
+  })
+
+  // =================================================================================================================
   // Scrolling: a list of 60 cards, thirteen lists.
   // =================================================================================================================
   await scenario('a long list and many lists', async () => {
@@ -1205,7 +1385,7 @@ try {
   t.eq(imports, ['./actions.js', './dom.js', './model.js', './popover.js'], 'rules 1 and 13: keys.js imports the shared modules only')
   t.ok(!/store\.tx\(|\bt\.(create|update|remove|move)\(/.test(code), 'rule 3: keys.js makes no transaction of its own: it moves and ticks cards through the shared actions')
   const names = Array.from(code.matchAll(/\btest: '([^']+)'/g)).map((m) => m[1])
-  t.eq(names.sort(), ['menu-shortcuts', 'shortcut-group', 'shortcut-row', 'shortcuts', 'shortcuts-close'], 'rule 10: the data-test names of keys.js, all kebab-case')
+  t.eq(names.sort(), ['menu-shortcuts', 'shortcut-group', 'shortcut-row', 'shortcuts', 'shortcuts-close', 'shortcuts-single', 'shortcuts-single-note'], 'rule 10: the data-test names of keys.js, all kebab-case (the switch for single-key shortcuts and the note under it among them)')
   const workbench = fs.readFileSync(path.join(ROOT, 'src/app/workbench.js'), 'utf8')
   const theirs = new Set(Array.from(workbench.matchAll(/'data-test',\s*'([^']+)'|test:\s*'([^']+)'|T\('([^']+)'/g)).map((m) => m[1] || m[2] || m[3]))
   t.eq(names.filter((name) => theirs.has(name)), [], 'and none of them is a name the workbench uses')

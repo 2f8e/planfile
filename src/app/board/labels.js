@@ -97,7 +97,7 @@ export function openPicker(ctx, anchorEl, opts, build) {
  */
 export function pickerHead(name, text, onBack, onClose) {
   const title = h('h2', { class: 'pf-picker-title', test: name + '-title' }, text)
-  const back = button('', { class: 'pf-icon-btn', test: name + '-back', icon: 'back', label: 'Back', hidden: true, onclick: onBack })
+  const back = button('', { class: 'pf-icon-btn', test: name + '-back', icon: 'left', label: 'Back', hidden: true, onclick: onBack })
   const close = button('', { class: 'pf-icon-btn', test: name + '-close', icon: 'x', label: 'Close', onclick: onClose })
   // The arrow keys do nothing up here: the popover would walk them through controls that are not on screen.
   const quiet = (event) => {
@@ -297,7 +297,7 @@ export function mountLabels(ctx) {
     if (id && !label) return
     const e = { id: label ? label.id : null, rec: label, color: label ? store.value(label, 'color') : freeColor(store), touched: { name: false, color: false } }
     e.name = h('input', { class: 'pf-input', test: 'label-name-input', type: 'text', maxlength: nameMax, placeholder: 'A name, or none: a colour alone', 'aria-label': 'Label name', autocomplete: 'off' })
-    e.name.value = label ? store.value(label, 'name') || '' : view.search.value.trim().slice(0, nameMax)
+    e.name.value = label ? store.value(label, 'name') || '' : view.search.value.trim().slice(0, nameMax).replace(/[\uD800-\uDBFF]$/, '') // a cut never leaves half a character
     e.name.addEventListener('input', () => {
       e.touched.name = true
       paintEditor()

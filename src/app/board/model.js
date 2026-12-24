@@ -12,6 +12,14 @@ const PASTE_MAX = 200 // cards made from one paste
 
 const shown = (store) => (rec) => store.value(rec, 'archived') !== true
 
+/**
+ * Parts that other modules hand to the filter (docs/BOARD.md, "Fourth round"): the screen offers these two arrays
+ * as `ctx.parts.filter` and `ctx.parts.text`. FACETS: `{ key, order, title, options(), test(card, values) }`.
+ * TEXTS: `{ key, strings(card) }`.
+ */
+export const FACETS = []
+export const TEXTS = []
+
 /** The boards a person can open, in order. */
 export function boardsOf(store) {
   return store.list('board').filter(shown(store))
@@ -107,7 +115,7 @@ export function titlesFrom(text) {
   const out = []
   const max = fieldDef('card', 'title').max
   for (const line of String(text).split(/\r?\n/)) {
-    const title = line.trim().slice(0, max).trim()
+    const title = line.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() // a cut never leaves half a character
     if (title && out.length < PASTE_MAX) out.push(title)
   }
   return out

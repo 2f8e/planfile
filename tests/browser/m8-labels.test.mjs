@@ -288,7 +288,7 @@ try {
     await P(page, 'labels', ids.a)
     await see(page, 'pop', [], { test: 'label-picker', card: ids.a, role: 'dialog', label: 'Labels', inView: true }, 'labelPicker(card, tile) opens a popover: a dialog called "Labels", all of it inside the window')
     await see(page, 'under', [null, ids.a], [0, 'under'], 'it hangs under the card tile it was opened on, as the popovers of the first slice do')
-    t.eq([await P(page, 'focus'), await tileOf(ids.a).getAttribute('aria-expanded')], ['label-search', 'true'], 'the focus starts in the search field, and the tile is marked as expanded')
+    t.eq([await P(page, 'focus'), await tileOf(ids.a).evaluate((el) => [el.tagName, el.getAttribute('role'), el.getAttribute('aria-expanded')])], ['label-search', ['ARTICLE', null, null]], 'the focus starts in the search field; the tile the picker hangs from is an article, not a control, and an article cannot say that it is expanded: it carries no aria-expanded (a control that opens the picker does: see "anchors")')
     t.eq(await P(page, 'rows'), rowsWith(['Bug', 'Design']), 'every label of the workspace is a row with its name and colour, ticked where the card has it')
     t.eq(await P(page, 'ids'), [ids.bug, ids.feature, ids.design, ids.review, ids.hostile, ids.bare, ids.long], 'the rows carry the label ids, in the order of the store')
     t.eq((await P(page, 'spoken')).slice(0, 2).concat([(await P(page, 'spoken'))[5]]), [['Bug, green', 'Edit the label Bug, green'], ['Feature, yellow', 'Edit the label Feature, yellow'], ['(no name), blue', 'Edit the label (no name), blue']], 'a row and its pencil are named for assistive technology by name and colour; a label that is a colour alone is "(no name)"')
@@ -687,8 +687,10 @@ try {
     let spent
     try {
       await T('sheet-anchor').click()
+      t.eq(await T('sheet-anchor').getAttribute('aria-expanded'), null, 'a button that has opened nothing yet says nothing about being expanded')
       await P(page, 'labels', ids.a, q('sheet-anchor'))
       await see(page, 'under', [q('sheet-anchor')], [0, 'under'], 'with the anchor inside a dialog sheet, the picker opens under that anchor')
+      t.eq([await T('sheet-anchor').getAttribute('aria-expanded'), await T('sheet-going').getAttribute('aria-expanded'), await page.locator('[aria-expanded="true"]').count()], ['true', null, 1], 'the control that opened the picker, a button, is the one marked as expanded: it and nothing else in the page')
       const top = await inPage(page, () => {
         const hit = (el) => {
           const r = el.getBoundingClientRect()
@@ -707,9 +709,10 @@ try {
       t.eq(spent, [['local:Remove label'], 1], 'Enter unticks the one match')
       await page.keyboard.press('Escape')
       await see(page, 'pop', [], null, 'Escape closes the picker')
-      t.eq([await P(page, 'focus'), await P(page, 'count', 'sheet-scrim')], ['sheet-anchor', 1], 'the focus returns to the anchor inside the sheet, and the sheet is still there')
+      t.eq([await P(page, 'focus'), await P(page, 'count', 'sheet-scrim'), await T('sheet-anchor').getAttribute('aria-expanded')], ['sheet-anchor', 1, 'false'], 'the focus returns to the anchor inside the sheet, the sheet is still there, and the anchor says that it is no longer expanded')
       await P(page, 'due', ids.a, q('sheet-anchor'))
       await see(page, 'under', [q('sheet-anchor')], [0, 'under'], 'the due picker opens under an anchor inside a sheet too')
+      t.eq(await T('sheet-anchor').getAttribute('aria-expanded'), 'true', 'and marks the button it was opened from as expanded, as the label picker does')
       spent = await cost(() => T('due-tomorrow').click())
       t.eq([spent, (await card(page, ids.a)).due, await P(page, 'focus')], [[['local:Set due date'], 1], '2026-12-25', 'sheet-anchor'], 'a click on a quick choice sets the date and returns the focus to that anchor')
       await page.keyboard.press('Control+z')

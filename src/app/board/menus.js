@@ -8,7 +8,7 @@
 // the done rule, collapse) does is read from the store at the moment of the click, not from what the row showed.
 //
 // How a collapsed list looks and unfolds is the canvas's (src/app/board/lists.js); the list menu only offers the switch.
-import { moveCard, setCardDone } from './actions.js'
+import { moveCard, moveList, setCardDone } from './actions.js'
 import { SORTS, copyList, duplicateCard, moveAllCards, setDoneRule, setListCollapsed, setListLimit, sortList } from './actions-list.js'
 import { button, fill, h, icon } from './dom.js'
 import { boardsOf, cardsOf, listsOf } from './model.js'
@@ -18,7 +18,7 @@ const SORT_ROWS = { due: 'Due date, soonest first', title: 'Title, A to Z', newe
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled)'
 const READ_ONLY = 'This workspace is read-only here, so there is nothing to change.'
 
-const clip = (text) => (text.length > 40 ? text.slice(0, 39) + '…' : text)
+const clip = (text) => (text.length > 40 ? text.slice(0, 39).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) // never half a character
 
 /**
  * Put `kids` into `box` in place of what it holds, and keep the keyboard where it was. A child that is handed in
@@ -73,10 +73,16 @@ export function mountMenus(ctx) {
 
   const nameOf = (rec, fallback) => store.value(rec, 'name') || fallback
   const quoted = (rec, fallback) => '"' + clip(nameOf(rec, fallback)) + '"'
-  /** Say what was done, in a toast that offers Undo for as long as that still means this action: until the next change. */
+  // Only this page's own steps move the undo history. A change from outside (another tab, the file edited elsewhere)
+  // does not: "Undo" in a toast still means the step the toast is about.
+  let steps = 0
+  ctx.planfile.on('change', (event) => {
+    if (event.origin === 'local' || event.origin === 'undo' || event.origin === 'redo') steps++
+  })
+  /** Say what was done, in a toast that offers Undo for as long as that still means this action: until this page's next step. */
   const say = (text) => {
-    const at = store.version
-    const undo = () => (store.version === at ? ctx.act('Undo', () => store.undo()) : layers.toast('The board has changed since then. Undo goes back one step at a time.', { key: 'menu' }))
+    const at = steps
+    const undo = () => (steps === at ? ctx.act('Undo', () => store.undo()) : layers.toast('The board has changed since then. Undo goes back one step at a time.', { key: 'menu' }))
     layers.toast(text, { key: 'menu', action: 'Undo', onAction: undo })
   }
   const readOnly = () => void layers.toast(READ_ONLY, { key: 'read-only' })
@@ -144,6 +150,14 @@ export function mountMenus(ctx) {
       layers.close(refocus)
       then()
     }
+    /** An archived list takes its menu button with it: the keyboard goes to the list after it, else to the one before. */
+    const toNeighbour = () => {
+      const col = anchor.closest('[data-test="list-column"]')
+      const all = col ? Array.from(col.parentNode.children) : []
+      const first = (node) => node && node.querySelector('[data-test="list-name"], button:not(:disabled)')
+      const to = first(all[all.indexOf(col) + 1]) || first(all[all.indexOf(col) - 1])
+      if (to) to.focus()
+    }
     /** A card is added and a name is typed in the list as it stands open: the canvas unfolds a folded list for it. */
     const unfolded = (then) => then()
 
@@ -207,6 +221,11 @@ export function mountMenus(ctx) {
       const doneRule = is('doneRule')
       const collapsed = is('collapsed')
       const ids = (done) => cardsOf(store, listId).filter((card) => !done || store.value(card, 'done') === true).map((card) => card.id)
+      // Reordering lists without a pointer: what a drag of the list does, one place at a time. The focus stays on
+      // the "⋯" of the list, so the row can be used again at once.
+      const row = listsOf(store, store.value(rec, 'board'))
+      const at = row.findIndex((other) => other.id === listId)
+      const shift = (by) => leave(true, () => ctx.act('Move list', () => moveList(store, listId, by < 0 ? row[at - 1].id : row[at + 2] ? row[at + 2].id : null)))
       return refill(
         menu.box,
         menuRow('Add a card', leave(false, () => unfolded(() => ctx.lists.openComposer(listId))), { test: 'list-menu-add', icon: 'plus' }),
@@ -217,11 +236,13 @@ export function mountMenus(ctx) {
         menuRow('Sort by…', () => go(menu, 'sort', '[data-test^="list-menu-sort-"]'), { test: 'list-menu-sort', icon: 'sort', more: true, off: cards.length < 2 }),
         limitRow,
         menuRow('Mark cards complete when moved here', () => ctx.act('Change the list', () => setDoneRule(store, listId, !is('doneRule'))), { test: 'list-menu-done-rule', icon: 'checks', checked: doneRule, check: true, wrap: true }),
+        menuRow('Move list left', shift(-1), { test: 'list-menu-move-left', icon: 'left', off: at <= 0 }),
+        menuRow('Move list right', shift(1), { test: 'list-menu-move-right', icon: 'right', off: at < 0 || at >= row.length - 1 }),
         menuRow(collapsed ? 'Expand list' : 'Collapse list', leave(true, () => ctx.act('Change the list', () => setListCollapsed(store, listId, !is('collapsed')))), { test: 'list-menu-collapse', icon: collapsed ? 'expand' : 'collapse' }),
         (hooks.archiveCards || hooks.archiveList) && menuRule(),
         hooks.archiveCards && menuRow('Archive all cards in this list', leave(true, () => hooks.archiveCards(ids(false))), { test: 'list-menu-archive-cards', icon: 'archive', off: !cards.length }),
         hooks.archiveCards && menuRow('Archive completed cards in this list', leave(true, () => hooks.archiveCards(ids(true))), { test: 'list-menu-archive-done', icon: 'check', off: !ids(true).length }),
-        hooks.archiveList && menuRow('Archive this list', leave(false, () => hooks.archiveList(listId)), { test: 'list-menu-archive-list', icon: 'archive' }),
+        hooks.archiveList && menuRow('Archive this list', leave(false, () => (toNeighbour(), hooks.archiveList(listId))), { test: 'list-menu-archive-list', icon: 'archive' }),
       )
     }
     show(anchor, { test: 'list-menu-pop' }, list, draw)
@@ -269,7 +290,7 @@ export function mountMenus(ctx) {
           menuRow('Move to top', move(at > 0 ? all[0].id : cardId), { test: 'card-menu-top', icon: 'up', off: at <= 0 }),
           menuRow('Move to bottom', move(null), { test: 'card-menu-bottom', icon: 'down', off: at < 0 || at === all.length - 1 }),
           menuRow('Duplicate', leave(true, () => ctx.act('Duplicate the card', () => duplicateCard(store, cardId))), { test: 'card-menu-duplicate', icon: 'copy' }),
-          menuRow(done ? 'Mark not done' : 'Mark done', leave(true, () => ctx.act('Change the card', () => !!card() && setCardDone(store, cardId, store.value(card(), 'done') !== true, { now: ctx.now }))), { test: 'card-menu-done', icon: 'check' }),
+          menuRow(done ? 'Mark as not done' : 'Mark as done', leave(true, () => ctx.act('Change the card', () => !!card() && setCardDone(store, cardId, store.value(card(), 'done') !== true, { now: ctx.now }))), { test: 'card-menu-done', icon: 'check' }),
           hooks.archiveCards && menuRule(),
           hooks.archiveCards && menuRow('Archive', leave(true, () => hooks.archiveCards([cardId])), { test: 'card-menu-archive', icon: 'archive' }),
         ],

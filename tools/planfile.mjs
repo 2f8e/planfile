@@ -69,7 +69,9 @@ Exit codes: 0 success, 1 failure (the file is left as it was), 2 usage error. Se
 
 const fail = (code, message, info) => new PlanfileError(code, message, info)
 const usageError = (message) => fail('E_USAGE', message)
-const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim()
+// One line for a terminal: blanks, line ends and control characters as one blank. Text from a file must not be able
+// to add lines to what this tool says, or to send escape sequences to the terminal it is read in.
+const oneLine = (s) => String(s).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x)
 
@@ -366,7 +368,7 @@ export function cmdInfo({ file, json = false }, io) {
     ctx.out(JSON.stringify(info, null, 2))
     return { code: 0, info }
   }
-  const lines = ['file: ' + file, 'name: ' + info.name]
+  const lines = ['file: ' + file, 'name: ' + oneLine(info.name)]
   for (const k of Object.keys(header)) lines.push(k + ': ' + (typeof header[k] === 'string' ? header[k] : JSON.stringify(header[k])))
   lines.push('app build: ' + (info.app ? info.app.build : '(no app found in the file)'))
   lines.push('app schema: ' + (info.app ? info.app.schema : '-'))
@@ -407,7 +409,7 @@ function labelOf(rec) {
   for (const field of LABEL_FIELDS) {
     if (typeof rec[field] !== 'string') continue
     const s = oneLine(rec[field])
-    return s.length > LABEL_MAX ? s.slice(0, LABEL_MAX - 1) + '…' : s
+    return s.length > LABEL_MAX ? s.slice(0, LABEL_MAX - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : s // never half a character
   }
   return ''
 }

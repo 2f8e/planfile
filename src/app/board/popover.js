@@ -16,7 +16,9 @@ const MARGIN = 8
  *                              of the open popover closes it instead. opts: `{ test, align: 'start' | 'end', role,
  *                              focus }`; `focus` is a selector for the control that gets the focus (default: the first)
  *   close(refocus)             close the open popover; with `refocus` the focus goes back to its anchor
- *   toast(text, opts)          say something. opts: `{ kind: 'info' | 'error', key, action, onAction }`. An error
+ *   toast(text, opts)          say something. opts: `{ kind: 'info' | 'note' | 'error', key, action, onAction }`.
+ *                              `info` (a tick) says that something was done; `note` says why nothing was, or
+ *                              what to do first (the workspace is read-only, connect the file first). An error
  *                              stays until it is dismissed; a toast with the `key` (default: its text) of one that
  *                              is still up replaces it. → { close() }
  *   onEscape(fn)               make `fn` the topmost thing Escape closes; returns a function that takes it off again
@@ -60,13 +62,16 @@ export function createLayers() {
     true,
   )
 
+  /** Only a control can say that it is expanded: a card that a picker hangs from is an article, which cannot. */
+  const says = (anchor) => anchor.matches('button, [role="button"], [role="menuitem"], [role="combobox"]')
+
   function close(refocus) {
     if (!pop) return
     const was = pop
     pop = null
     was.off()
     was.box.remove()
-    was.anchor.setAttribute('aria-expanded', 'false')
+    if (says(was.anchor)) was.anchor.setAttribute('aria-expanded', 'false')
     if (refocus && was.anchor.isConnected) was.anchor.focus()
   }
 
@@ -125,24 +130,48 @@ export function createLayers() {
         window.removeEventListener('resize', resize)
       },
     }
-    anchor.setAttribute('aria-expanded', 'true')
+    if (says(anchor)) anchor.setAttribute('aria-expanded', 'true')
     el.append(box)
     build(box, close)
+    // Tab past either end would leave the page with the popover still open and the focus on nothing: it closes the
+    // popover and hands the focus back to the control that opened it. (A picker keeps Tab inside itself: its own
+    // handler, added by build, has run by now.)
+    box.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab' || event.defaultPrevented || !pop || pop.box !== box) return
+      const all = Array.from(box.querySelectorAll(FOCUSABLE)).filter((node) => node.tabIndex >= 0 && node.getClientRects().length > 0)
+      if (all.length && document.activeElement !== all[event.shiftKey ? 0 : all.length - 1]) return
+      event.preventDefault()
+      close(true)
+    })
     position()
     const first = (opts.focus && box.querySelector(opts.focus)) || items()[0]
     if (first) first.focus()
   }
+
+  // The control the keyboard was on before it went into the toasts: when the toast it is in goes away (its action
+  // was used, it was dismissed), the focus goes to the next toast or back there, not to the page.
+  let beforeToasts = null
+  toastsEl.addEventListener('focusin', (event) => {
+    if (event.relatedTarget && !toastsEl.contains(event.relatedTarget)) beforeToasts = event.relatedTarget
+  })
 
   function dismiss(key) {
     const entry = toasts.get(key)
     if (!entry) return
     toasts.delete(key)
     clearTimeout(entry.timer)
+    // (Only for the keyboard: a button that was pressed with the pointer shows no focus, and after such a press
+    // the keyboard is on nothing, as before.)
+    const held = entry.el.contains(document.activeElement) && document.activeElement.matches(':focus-visible')
     entry.el.remove()
+    if (!held) return
+    const back = beforeToasts && beforeToasts.isConnected && !beforeToasts.closest('[inert]') && !beforeToasts.disabled ? beforeToasts : null
+    const next = toastsEl.querySelector('button') || back || (el.parentNode && el.parentNode.querySelector(':scope > :not([inert]):not(.pf-layers) button:not(:disabled)'))
+    if (next) next.focus()
   }
 
   function toast(text, opts = {}) {
-    const kind = opts.kind === 'error' ? 'error' : 'info'
+    const kind = opts.kind === 'error' ? 'error' : opts.kind === 'note' ? 'note' : 'info'
     const key = opts.key || kind + ':' + text
     dismiss(key)
     while (toasts.size >= MAX_TOASTS) dismiss(toasts.keys().next().value)
@@ -154,7 +183,7 @@ export function createLayers() {
     const node = h(
       'div',
       { class: 'pf-toast', test: 'toast', 'data-kind': kind, role: kind === 'error' ? 'alert' : null },
-      icon(kind === 'error' ? 'warn' : 'check'),
+      icon(kind === 'error' ? 'warn' : kind === 'note' ? 'info' : 'check'),
       h('span', { class: 'pf-toast-text', test: 'toast-text' }, text),
       opts.action &&
         button(opts.action, {
@@ -167,7 +196,13 @@ export function createLayers() {
         }),
       button('', { class: 'pf-icon-btn', test: 'toast-close', icon: 'x', label: 'Dismiss', onclick: shut }),
     )
-    const timer = kind === 'error' ? 0 : setTimeout(shut, opts.action ? TOAST_WITH_ACTION_MS : TOAST_MS)
+    // A toast does not go away under the keyboard: while the focus is in it, its time starts again.
+    const expire = () => {
+      const entry = toasts.get(key)
+      if (entry && entry.el === node && node.contains(document.activeElement)) entry.timer = setTimeout(expire, TOAST_MS)
+      else shut()
+    }
+    const timer = kind === 'error' ? 0 : setTimeout(expire, opts.action ? TOAST_WITH_ACTION_MS : TOAST_MS)
     toasts.set(key, { el: node, timer })
     toastsEl.append(node)
     return { close: shut }

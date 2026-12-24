@@ -109,7 +109,7 @@
   --pf-slot: rgba(166, 197, 226, 0.12);
 
   --pf-text: #d3dae2;
-  --pf-muted: #9daab8;
+  --pf-muted: #a6b2bf; /* 4.5 to 1 also on a hovered row and in a count pill (#39424d), where #9daab8 gave 4.3 */
   --pf-line: rgba(166, 197, 226, 0.17);
   --pf-line-strong: #76869a;
 

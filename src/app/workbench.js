@@ -63,7 +63,7 @@ function button(test, text, disabled) {
 }
 
 const hasPicker = (name) => typeof window[name] === 'function'
-const clip = (text) => (text.length > 300 ? text.slice(0, 300) + '…' : text)
+const clip = (text) => (text.length > 300 ? text.slice(0, 300).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) // never half a character
 /** A DOMException's `code` is a number; the engine's errors carry a string. */
 const errorText = (err) => (err && typeof err.code === 'string' ? err.code : (err && err.name) || 'Error') + ': ' + ((err && err.message) || String(err))
 
