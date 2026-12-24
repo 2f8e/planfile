@@ -12,7 +12,7 @@ import { button, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
 import { mountImport } from './fileimport.js'
 import { mountSheets } from './filesheets.js'
-import { errorWords, leftBehind, menuRows, notices, statusWords, unsavedFate } from './filewords.js'
+import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, statusWords, unsavedFate } from './filewords.js'
 import { menuLabel } from './popover.js'
 import { fieldDef } from '../../core/registry.js'
 
@@ -69,7 +69,7 @@ export function mountFileMenu(ctx) {
       async () => {
         saveFirst(now)
         const st = await file.open()
-        say('Opened ' + ((st && st.fileName) || 'the file') + '. This page now shows what it holds.')
+        say('Opened ' + fileWords(st && st.fileName) + '. This page now shows what it holds.')
       },
       explain('open'),
     )
@@ -84,7 +84,7 @@ export function mountFileMenu(ctx) {
         saveFirst(now)
         const made = await file.newWorkspace(name)
         if (typeof made === 'string') say('The new workspace was downloaded as a file. Open that file to work in it; this page still shows the workspace it had.')
-        else say('The new workspace is in ' + ((made && made.fileName) || 'its file') + ', and this page now shows it.')
+        else say('The new workspace is in ' + fileWords(made && made.fileName, 'its file') + ', and this page now shows it')
       },
       explain('create'),
     )
@@ -96,7 +96,7 @@ export function mountFileMenu(ctx) {
       'Save as',
       async () => {
         const st = await file.saveAs({ separate })
-        say('Saved as ' + ((st && st.fileName) || 'a new file') + '. This page now saves into that file' + (separate ? ', which is a workspace of its own from here on.' : '; the file it used before stays as it is.'))
+        say('Saved as ' + fileWords(st && st.fileName, 'a new file') + '. This page now saves into that file' + (separate ? ', which is a workspace of its own from here on.' : '; the file it used before stays as it is.'))
       },
       explain('saveAs'),
     )
@@ -108,8 +108,8 @@ export function mountFileMenu(ctx) {
       'Overwrite the file',
       async () => {
         const st = await file.overwrite()
-        if (st && st.state === 'linked') say((st.fileName || 'The file') + ' now holds what this page holds.')
-        else if (st && st.state === 'error') layers.toast('The file could not be overwritten.' + (bar.env().storageOff ? '' : ' Your changes are still kept in this browser.'), { kind: 'error', key: 'file-save' })
+        if (st && st.state === 'linked') say(fileWords(st.fileName, 'The file') + ' now holds what this page holds')
+        else if (st && st.state === 'error') layers.toast('The file could not be overwritten' + (bar.env().storageOff ? '' : '. Your changes are still kept in this browser.'), { kind: 'error', key: 'file-save' })
       },
       explain('overwrite'),
     )
@@ -132,7 +132,7 @@ export function mountFileMenu(ctx) {
         'Download a copy',
         () => {
           file.downloadCopy()
-          say('A copy was downloaded, with everything in it as it is right now.', 'file-download')
+          say('A copy was downloaded, with everything in it as it is right now', 'file-download')
         },
         explain('download'),
       )
@@ -246,7 +246,7 @@ export function mountFileMenu(ctx) {
       return {
         el,
         refresh(now) {
-          const name = now.fileName || 'the file'
+          const name = closedName(now.fileName || 'the file')
           const text = 'Replaces everything in ' + name + ' with what this page holds. Whatever the file holds now and this page does not is gone from the file. Planfile first keeps what the file holds as a snapshot, when it can read it.'
           if (what.textContent !== text) what.textContent = text
         },

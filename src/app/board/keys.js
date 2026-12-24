@@ -10,8 +10,10 @@
 // thing remembered is where the keyboard last was (`last`), so that the focus can go to a neighbour when its card
 // leaves the canvas. Moves are worked out on the store (model.js), not on the page, which may be a frame behind.
 //
-// One table (KEYS) holds every shortcut. The key handler and the shortcuts sheet both read it, so a key that is
-// not available now (its hook is missing, the workspace is read-only, no board is open) neither acts nor is listed.
+// One table holds every shortcut: the rows built in here (KEYS), then the rows other modules hand in as parts
+// (ctx.parts.keys, docs/BOARD.md "Fourth round"), read afresh at every key press and every time the sheet is drawn.
+// The key handler and the shortcuts sheet both read it, so a key that is not available now (its hook is missing,
+// the workspace is read-only, no board is open) neither acts nor is listed.
 import { moveCard, setCardDone } from './actions.js'
 import { button, fill, h } from './dom.js'
 import { cardsOf, listsOf, matches } from './model.js'
@@ -36,21 +38,41 @@ const CAPS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '
 const CAP_NAMES = { ArrowUp: 'Up arrow', ArrowDown: 'Down arrow', ArrowLeft: 'Left arrow', ArrowRight: 'Right arrow', Escape: 'Escape' }
 
 /**
- * The name a key press goes by in the table: 'ArrowUp', 'Shift+ArrowUp', 'Space', 'e', '?'. Letters and symbols are
- * taken from what the key types (`event.key`), not from where it sits, so "?" and "/" are found wherever a layout
- * keeps them; a symbol may need Shift to be typed, a letter is not a shortcut with Shift held (Caps Lock is fine).
+ * The name a key press goes by in the table: 'ArrowUp', 'Shift+ArrowUp', 'Space', 'e', 'Shift+e', '?', 'Ctrl+a'.
+ * Letters and symbols are taken from what the key types (`event.key`), not from where it sits, so "?" and "/" are
+ * found wherever a layout keeps them. A symbol may need Shift to be typed and is named without it; a letter is named
+ * in lower case, and with Shift held it is another key, 'Shift+e' (Caps Lock is fine). Ctrl, or Cmd, goes in front.
  */
 function nameOf(event) {
   let key = event.key
-  if (key === ' ') return event.shiftKey ? '' : 'Space'
-  if (key.length !== 1) return (event.shiftKey ? 'Shift+' : '') + key
+  const graph = !!event.getModifierState && event.getModifierState('AltGraph') // AltGr reports as Ctrl+Alt on Windows
+  const ctrl = (event.ctrlKey || event.metaKey) && !graph ? 'Ctrl+' : ''
+  const shift = event.shiftKey ? 'Shift+' : ''
+  if (key === ' ') return ctrl + shift + 'Space'
+  if (key.length !== 1) return ctrl + shift + key
   // A layout that has no Latin letters (Cyrillic, Greek, Hebrew, …) can type none of the letter shortcuts: there a
   // letter key counts by its place, as the letter a Latin layout has on it. Not with AltGr, which types something else.
-  if (key > '\u007f' && /^Key[A-Z]$/.test(event.code || '') && !(event.getModifierState && event.getModifierState('AltGraph'))) key = event.code.slice(3)
+  if (key > '\u007f' && /^Key[A-Z]$/.test(event.code || '') && !graph) key = event.code.slice(3)
   const low = key.toLowerCase()
-  if (low === key.toUpperCase()) return key
-  return event.shiftKey ? '' : low
+  return ctrl + (low === key.toUpperCase() ? '' : shift) + low
 }
+
+/**
+ * Whether a row can have a key of this name (see nameOf). 'M', 'Alt+m', 'Shift+?' and ' ' never come out of a key
+ * press, 'Esc' and 'Del' are no keys, and Tab is not for a row to take: a row that lists one would show a key that
+ * does nothing, or take the keyboard's way through the page.
+ */
+const NAMED = /^(?:Enter|Space|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1[0-2]))$/
+function nameable(name) {
+  const found = typeof name === 'string' && /^(?:Ctrl\+)?(Shift\+)?(.+)$/.exec(name)
+  if (!found) return false
+  const key = found[2]
+  if (key.length > 1) return NAMED.test(key)
+  return key !== ' ' && key === key.toLowerCase() && !(found[1] && key === key.toUpperCase())
+}
+
+/** A name in its parts, for the key caps: 'Ctrl+Shift+z' is Ctrl, Shift, z; the key "+" is itself. */
+const capsOf = (name) => name.split(/\+(?=.)/)
 
 const laidOut = (el) => !!el && el.getClientRects().length > 0
 const boxOf = (col) => col.querySelector(BOX)
@@ -288,7 +310,7 @@ export function mountKeys(ctx) {
       while (lists[k] && !shownOpen(lists[k])) k += dx
       if (!lists[k]) {
         const side = dx < 0 ? 'left' : 'right'
-        if (there > 0) layers.toast((there === 1 ? 'The list on the ' + side + ' is collapsed' : 'The lists on the ' + side + ' are collapsed') + ', so the card stays here. Expand a list to move the card into it.', { key: 'keys-move' })
+        if (there > 0) layers.toast((there === 1 ? 'The list on the ' + side + ' is collapsed' : 'The lists on the ' + side + ' are collapsed') + ', so the card stays here. Expand a list to move the card into it.', { kind: 'note', key: 'keys-move' })
         return
       }
       to = lists[k].id
@@ -331,13 +353,14 @@ export function mountKeys(ctx) {
 
   // ---- the table ----
   //   id, group, text   what the sheet shows (`data-key` is the id)
-  //   keys              the names of its keys (see nameOf); 'Ctrl+…' is only shown: those keys are render.js's
+  //   keys              the names of its keys (see nameOf)
   //   can()             whether it is available now
   //   on                'tile': the focus has to be on a card itself (Enter and Space on a button inside a card
   //                     are the button's); 'card': on a card or inside one; left out: anywhere
   //   repeat            whether a key held down keeps acting
   //   store             true when it reads its place from the store alone: it need not wait for a repaint
-  //   run(at, name)     do it; `at` is where() gave. → false when there was nothing to do (the key is not taken)
+  //   run(at, name)     do it; `at` is where() gave. → false when there was nothing to do (the key is not taken).
+  //                     A row without `run` is only shown: undo, redo and save are render.js's keys
   const onCard = (name) => (at) => ctx.hooks[name](idOf(at.tile), at.tile)
   const KEYS = [
     { id: 'up-down', group: 'around', text: 'The card above or below', keys: ['ArrowUp', 'ArrowDown'], can: onBoard, repeat: true, run: travel },
@@ -371,27 +394,119 @@ export function mountKeys(ctx) {
     { id: 'save', group: 'board', text: 'Save now', keys: ['Ctrl+s'], can: () => /^(linked|error)$/.test(ctx.planfile.file.status.state) },
     { id: 'shortcuts', group: 'board', text: 'Show this list', keys: ['?'], can: () => true, run: openShortcuts },
   ]
-  const byName = new Map()
-  for (const entry of KEYS) if (entry.run) for (const name of entry.keys) byName.set(name, entry)
+  // Within its group a built-in row counts as 10, 20, 30, …: a part that gives an `order` goes in between.
+  const built = { rows: KEYS, byName: new Map(), titles: new Map(GROUPS) }
+  const counted = {}
+  for (const entry of KEYS) {
+    entry.order = counted[entry.group] = (counted[entry.group] || 0) + 10
+    for (const name of entry.keys) built.byName.set(name, entry)
+  }
+  // Taken as well, though no row shows them: render.js has Ctrl+Y and Ctrl+S with Shift held too, and the canvas
+  // opens the card on Enter whatever is held with it. → the id of the row a part would take the key from
+  const ALSO = new Map([['Ctrl+Shift+y', 'redo'], ['Ctrl+Shift+s', 'save'], ['Shift+Enter', 'open'], ['Ctrl+Enter', 'open'], ['Ctrl+Shift+Enter', 'open']])
+
+  // ---- the rows of other modules: ctx.parts.keys ----
+  // A part is a row in the shape above, `{ id, group, text, keys, on, can(), run(cardId, tileEl, name) }`, with
+  // three differences. `run` gets the card the keyboard is on and its tile (null and null when it is on no card,
+  // which only a row without `on` sees), then the name of the key, and what it returns is ignored: the key is
+  // taken. `group` is 'card' or 'board', or a word of the module's own with a `groupTitle`: such a group is listed
+  // after the built-in ones. And it may carry an `order` (see above; without one it follows the built-in rows of
+  // its group) and `repeat`.
+  // The parts are read whenever the table is: a module may add one at any time. Nothing in a part can break the
+  // keyboard: one that throws is said in an error toast, and a key that some row before it has is not taken from
+  // that row (the built-in rows come first, then the parts by `order` and `id`): it is left out, and said once on
+  // the console, as is a key that no row can have (see nameable), and a part that is no row at all. That is a
+  // mistake in the build and never the user's, so it is said as an error. The table is read once when every module
+  // has mounted: what is wrong with the rows handed in by then is said in every page, whether or not a key is
+  // pressed there, and every test that asks for a clean console fails on it. What is wrong with a row that is
+  // handed in later is said the next time the table is read: at a key press, or when the sheet is drawn.
+  const told = new Set() // what was said about parts already: each thing once
+  const once = (what) => !told.has(what) && !!told.add(what)
+  const flaw = (id, why) => once(id + ' ' + why) && console.error('Planfile: the shortcut row "' + id + '" ' + why)
+  const failed = (text, err) => 'The shortcut “' + text + '” failed' + (err && err.message ? ': ' + err.message : '')
+
+  /** A part as a row of the table, or null for something that is no row. Its keys are sorted out by table(). */
+  function adopt(part) {
+    const id = String((part && (part.id || part.key)) || '')
+    if (!id || typeof part.run !== 'function' || !Array.isArray(part.keys)) {
+      flaw(id || '?', 'is no row (a row has an id, keys and run): it is left out')
+      return null
+    }
+    const text = String(part.text || id)
+    return {
+      id,
+      group: typeof part.group === 'string' ? part.group : '',
+      title: part.groupTitle,
+      text,
+      keys: part.keys,
+      on: part.on === 'tile' ? 'tile' : part.on ? 'card' : null,
+      repeat: part.repeat === true,
+      order: Number.isFinite(part.order) ? part.order : 100,
+      // Asked at every key press of its own and at every paint of the open sheet: a failure is said once.
+      can() {
+        try {
+          return typeof part.can !== 'function' || !!part.can()
+        } catch (err) {
+          if (once(id + ' can')) layers.toast(failed(text, err), { kind: 'error' })
+          return false
+        }
+      },
+      // A failure, now or of the promise it gave, becomes one error toast (the same words replace it, not join it).
+      run(at, name) {
+        const tile = (at && at.tile) || null
+        ctx.act(text, () => part.run(tile && idOf(tile), tile, name), (err) => (err && err.code === 'E_READONLY' ? null : failed(text, err)))
+      },
+    }
+  }
+
+  /** The table in force: `{ rows, byName (key name → row), titles (group → heading, in the order of the sheet) }`. */
+  function table() {
+    const handed = ctx.parts && Array.isArray(ctx.parts.keys) ? ctx.parts.keys.map(adopt).filter(Boolean) : []
+    if (!handed.length) return built
+    handed.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const rows = KEYS.slice()
+    const byName = new Map(built.byName)
+    const titles = new Map(GROUPS)
+    const ids = new Set(KEYS.map((entry) => entry.id))
+    for (const entry of handed) if (!titles.has(entry.group) && entry.group && entry.title) titles.set(entry.group, String(entry.title))
+    for (const entry of handed) {
+      if (ids.has(entry.id)) {
+        flaw(entry.id, 'is there twice: the second one is left out')
+        continue
+      }
+      ids.add(entry.id)
+      if (!titles.has(entry.group)) entry.group = entry.on ? 'card' : 'board'
+      entry.keys = entry.keys.filter((name) => {
+        const taken = byName.has(name) ? byName.get(name).id : ALSO.get(name)
+        const why = taken ? 'asks for the key ' + name + ', which "' + taken + '" has' : nameable(name) ? '' : 'asks for ' + JSON.stringify(name) + ', which is no key a row can have'
+        if (why) flaw(entry.id, why + ': it is left out')
+        else byName.set(name, entry)
+        return !why
+      })
+      if (entry.keys.length) rows.push(entry)
+    }
+    return { rows, byName, titles }
+  }
 
   // A shortcut that is one character (e, l, d, c, n, /, f, b, ?, comma, full stop) fires for somebody who dictates
   // text or brushes the keyboard: WCAG 2.1.4 asks for a way to turn those off. The switch is in the shortcuts
-  // sheet; the choice is interface state, kept like the theme. Arrow keys, Enter, Space, Escape and every key with
-  // Shift, Ctrl or Alt are not single characters and are not touched by it.
-  const isSingle = (name) => name.length === 1
+  // sheet; the choice is interface state, kept like the theme. A letter with Shift is a character too (the capital).
+  // Arrow keys, Enter, Space, Escape and every key with Ctrl are not single characters and are not touched by it.
+  const isSingle = (name) => /^(Shift\+)?.$/.test(name)
   const singleOn = () => ctx.state.get('singleKeys') !== false
 
   // ---- the key handler ----
 
   /**
    * Whether the shortcuts rest for this key press: another handler took it, text is being composed, a modifier
-   * that makes it somebody else's is held (AltGr, which reports as Ctrl+Alt on Windows, only types a character),
-   * a popover or a sheet is open, a drag is in flight, the diagnostics screen is showing, or the focus is in a
-   * form control.
+   * that makes it somebody else's is held (Alt; the system's key where that is not Cmd; AltGr, which reports as
+   * Ctrl+Alt on Windows, only types a character), a popover or a sheet is open, a drag is in flight, the diagnostics
+   * screen is showing, or the focus is in a form control. Ctrl or Cmd with a key is a name of its own (see nameOf):
+   * the table has none of those to act on (undo, redo and save are render.js's keys) until a part brings one.
    */
   function resting(event) {
-    if (event.defaultPrevented || event.isComposing || event.metaKey) return true
-    if ((event.ctrlKey || event.altKey) && !(event.getModifierState && event.getModifierState('AltGraph'))) return true
+    if (event.defaultPrevented || event.isComposing || (event.metaKey && !mac)) return true
+    if (event.altKey && !(event.getModifierState && event.getModifierState('AltGraph'))) return true
     if (layers.isOpen() || layers.modalOpen() || ctx.drag.active()) return true
     if (!canvas.parentElement || canvas.parentElement.closest('[hidden]')) return true
     const target = event.target
@@ -443,9 +558,9 @@ export function mountKeys(ctx) {
         return
       }
       const name = waiting.shift()
-      const entry = byName.get(name)
+      const entry = table().byName.get(name)
       const at = where()
-      if (entry && entry.can() && placed(entry, at)) entry.run(at, name)
+      if (entry && entry.run && entry.can() && placed(entry, at)) entry.run(at, name)
     }
     if (waiting.length) watch()
   }
@@ -457,9 +572,9 @@ export function mountKeys(ctx) {
   function press(event, early) {
     if (typeof event.key !== 'string' || resting(event)) return false
     const name = nameOf(event)
-    if (name && isSingle(name) && !singleOn()) return false // turned off in the shortcuts sheet (WCAG 2.1.4)
-    const entry = name ? byName.get(name) : null
-    if (!entry || !entry.can()) return false
+    if (isSingle(name) && !singleOn()) return false // turned off in the shortcuts sheet (WCAG 2.1.4)
+    const entry = table().byName.get(name)
+    if (!entry || !entry.run || !entry.can()) return false // (a row without `run` is only shown: its key is render.js's)
     const at = where()
     if (!placed(entry, at)) return false
     const late = waiting.length > 0 || (stale && !entry.store)
@@ -527,26 +642,34 @@ export function mountKeys(ctx) {
 
   // ---- the shortcuts sheet ----
 
-  function cap(part) {
-    const text = part === 'Ctrl' && mac ? '⌘' : CAPS[part] || (part.length === 1 ? part.toUpperCase() : part)
-    return h('kbd', { class: 'pf-kbd', title: CAP_NAMES[part] }, text)
+  const capText = (part) => (part === 'Ctrl' && mac ? '⌘' : CAPS[part] || (part.length === 1 ? part.toUpperCase() : part))
+  const cap = (part) => h('kbd', { class: 'pf-kbd', title: CAP_NAMES[part] }, capText(part))
+
+  /** The single-character keys of these rows as the note names them: "E, L, /, ?, comma and full stop". */
+  function singlesOf(rows) {
+    const said = { ',': 'comma', '.': 'full stop' }
+    const names = Array.from(new Set(rows.flatMap((entry) => entry.keys.filter(isSingle))))
+    const words = names.filter((name) => !said[name]).map((name) => capsOf(name).map(capText).join('+'))
+    words.push(...names.filter((name) => said[name]).map((name) => said[name]))
+    return words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1] : words.join('')
   }
 
   function paintSheet() {
-    const rows = KEYS.filter((entry) => entry.can())
+    const { rows: all, titles } = table()
+    const rows = all.filter((entry) => entry.can())
     const on = singleOn()
-    const shown = rows.map((entry) => entry.id).join(' ') + (on ? '' : ' single-off')
+    const shown = JSON.stringify([on, rows.map((entry) => [entry.id, entry.group, titles.get(entry.group), entry.order, entry.text, entry.keys])])
     if (shown === sheet.shown) return
     sheet.shown = shown
     sheet.single.setAttribute('aria-checked', String(on))
     sheet.singleState.textContent = on ? 'On' : 'Off'
     sheet.singleNote.textContent = on
-      ? 'Shortcuts that are a single character (E, L, D, C, N, B, F, /, ?, comma and full stop) can be turned off here.'
-      : 'Single-key shortcuts are off: the keys marked “off” below do nothing. Arrow keys, Enter, Space, Escape and keys with Shift or Ctrl work as before.'
+      ? 'Shortcuts that are a single character (' + singlesOf(rows) + ') can be turned off here.'
+      : 'Single-key shortcuts are off: the keys marked “off” below do nothing. The arrow keys (with Shift too), Enter, Space, Escape and keys with Ctrl work as before.'
     fill(
       sheet.list,
-      GROUPS.map(([group, title]) => {
-        const mine = rows.filter((entry) => entry.group === group)
+      Array.from(titles, ([group, title]) => {
+        const mine = rows.filter((entry) => entry.group === group).sort((a, b) => a.order - b.order) // (a built-in row first on a tie)
         if (!mine.length) return null
         return h(
           'section',
@@ -555,7 +678,7 @@ export function mountKeys(ctx) {
           h(
             'dl',
             null,
-            mine.map((entry) => h('div', { class: 'pf-keys-row', test: 'shortcut-row', 'data-key': entry.id }, h('dt', null, entry.text), h('dd', null, entry.keys.map((name) => h('span', { class: 'pf-keys-combo', 'data-off': !on && isSingle(name) ? 'true' : null }, name.split('+').map(cap), !on && isSingle(name) && h('span', { class: 'pf-keys-off' }, 'off')))))),
+            mine.map((entry) => h('div', { class: 'pf-keys-row', test: 'shortcut-row', 'data-key': entry.id }, h('dt', null, entry.text), h('dd', null, entry.keys.map((name) => h('span', { class: 'pf-keys-combo', 'data-off': !on && isSingle(name) ? 'true' : null }, capsOf(name).map(cap), !on && isSingle(name) && h('span', { class: 'pf-keys-off' }, 'off')))))),
           ),
         )
       }),
@@ -603,9 +726,10 @@ export function mountKeys(ctx) {
       },
       { test: 'menu-shortcuts', icon: 'keyboard' },
     )
-    row.append(h('kbd', { class: 'pf-kbd' }, '?'))
+    if (singleOn()) row.append(h('kbd', { class: 'pf-kbd' }, '?')) // no hint of a key that is switched off
     return row
   })
+  Promise.resolve().then(table) // when every module has mounted, those after this one too: a flaw in a row is said now
   ctx.planfile.on('change', () => (stale = true))
   ctx.onPaint(() => {
     if (sheet) paintSheet() // what is available can change underneath: the board deleted elsewhere, say

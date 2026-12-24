@@ -96,6 +96,7 @@ export function mountBoard(planfile, root) {
   let shown = null // the board record on screen
   let renaming = null // the input while the board name is being edited
   let renamingId = null // the board that input belongs to
+  let renamingFrom = '' // what that input showed when it opened
   let diagMounted = false
   let diagOpen = false
   let emptyHead = null // the heading and the line under it in the empty state, once it is built
@@ -140,7 +141,7 @@ export function mountBoard(planfile, root) {
         action: 'Undo',
         onAction() {
           off()
-          ctx.act('Undo', () => void store.undo())
+          undo() // as the Undo button does it: it says so when the step was changed again since, and could not be taken back
         },
       })
       // The change that is being announced has been told already; the next one made here (an action, an undo, a
@@ -219,7 +220,9 @@ export function mountBoard(planfile, root) {
     if (hadFocus) nameBtn.focus()
     // The name goes to the board it was typed for, and only while that board is the one on screen: a board that was
     // deleted or archived elsewhere meanwhile must not hand what was typed to the board that took its place.
-    if (save && shown && shown.id === id && store.get(id)) ctx.act('Rename board', () => renameBoard(store, id, input.value))
+    // A field that is left as it opened is no change, whatever the name is: a name with line ends in it (a file
+    // edited by hand) shows without them, and leaving the field must not write that.
+    if (save && input.value !== renamingFrom && shown && shown.id === id && store.get(id)) ctx.act('Rename board', () => renameBoard(store, id, input.value))
   }
 
   function startRename() {
@@ -244,6 +247,7 @@ export function mountBoard(planfile, root) {
     })
     renamingId = shown.id
     renaming.value = store.value(shown, 'name') || ''
+    renamingFrom = renaming.value
     fill(nameBox, renaming)
     renaming.focus()
     renaming.select()

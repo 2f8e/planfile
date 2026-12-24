@@ -11,8 +11,14 @@
 // (cardId, anchorEl) and archiveCards([cardId]) when they are there, and shows no control for a hook that is
 // missing. The anchors it hands to the pickers are buttons that live as long as the dialog: what a picker changes
 // is drawn inside them, they are never replaced.
-import { setCardDone } from './actions.js'
-import { addCheckItems, deleteChecklist, duplicateCard, moveCheckItem, removeCheckItem, renameCard, renameCheckItem, setCheckDone, setDescription, stepTarget, tickTask } from './actions-card.js'
+//
+// Other modules add to the dialog through ctx.parts.dialog (docs/BOARD.md, "Fourth round"): a band across the top,
+// boxes in the row of labels and due date, sections below the description, actions; a part may also stand in for
+// one of the dialog's own pieces. The array is read whenever a card goes on show, so a part is built once for each
+// card the dialog shows. Its element then stays where it was put: no repaint moves it or takes it out of the page,
+// so a field inside it keeps its text, caret and focus like the dialog's own. A part that throws is left out.
+import { duplicateCard, setCardDone } from './actions.js'
+import { addCheckItems, deleteChecklist, moveCheckItem, removeCheckItem, renameCard, renameCheckItem, setCheckDone, setDescription, stepTarget, tickTask } from './actions-card.js'
 import { button, fill, h, icon, place, setCaret } from './dom.js'
 import { renderMarkdown } from './markdown.js'
 import { dueInfo, labelsOf, titlesFrom } from './model.js'
@@ -22,9 +28,14 @@ import { TEXT_MAX, fieldDef } from '../../core/registry.js'
 const DUE_WORDS = { done: 'Done', overdue: 'Overdue', soon: 'Due soon', later: '' }
 const DRAG_SLOP = 4 // px a pressed checklist item travels before it is being dragged
 const EDGE = 56 // px from the top or bottom of the window where a dragged item scrolls the dialog
+const ZONES = ['top', 'meta', 'main', 'action']
+const LAST = 100 // the place of a part that names none: after the dialog's own pieces
 
 /** A moment for people: "Dec 24, 2026, 9:30 AM", in the words of the device. */
 const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+/** The same moment in full, for its tooltip: weekday, seconds and time zone (the rule of filewords.js). */
+const whenExact = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })
 
 /** A due date in full: there is room for the year here. */
 function dueText(info) {
@@ -36,8 +47,68 @@ function dueText(info) {
   return info.date.toLocaleString(undefined, opts)
 }
 
+/** A value for a selector, in quotes: the element that had the focus may be one of a part, named as its author liked. */
+const quoted = (value) => '"' + String(value).replace(/["\\]/g, '\\$&') + '"'
+
 /** Whether the element can be seen: it is in the page and nothing around it is hidden. */
 const onScreen = (el) => !!el && el.isConnected && el.getClientRects().length > 0
+
+/**
+ * What stands in each zone of the dialog, in order (docs/BOARD.md, "Fourth round"). `own` are the dialog's own
+ * pieces, `{ zone, key, order }`; `parts` is ctx.parts.dialog as it is now. A part goes into its `zone` by `order`
+ * (after a piece of the same order; parts of one order stand by `key`). One that says `replaces` stands in for the
+ * own piece of that key, at its place unless it gives an `order` of its own: the piece of its zone, or, when it
+ * names no zone, the action of that key for a part that has `run` and the box or section for one that has `build`.
+ * A second part that names the same piece is left out, and so is a part whose key another entry of its zone has.
+ * In a read-only workspace (`frozen`) an action is offered only when its part says `readOnly: true`. An entry of
+ * the array that is no part (no key, no zone and nothing to replace, no `build` or `run`) is left out as well.
+ * → `{ top, meta, main, action }`: arrays of `{ key, order, own }` (a piece of the dialog) and `{ key, order, part }`;
+ * the entry of a part that stands in for a piece has that piece as `stood`.
+ */
+export function planParts(own, parts, frozen) {
+  const plan = { top: [], meta: [], main: [], action: [] }
+  const places = new Map() // zone and key of an own piece → its entry
+  const names = new Set() // zone and key of every piece, and of every part that is in the plan
+  for (const piece of own) {
+    const entry = { key: piece.key, order: piece.order, own: piece }
+    plan[piece.zone].push(entry)
+    places.set(piece.zone + ':' + piece.key, entry)
+    names.add(piece.zone + ':' + piece.key)
+  }
+  for (const part of Array.isArray(parts) ? parts : []) {
+    if (!part || typeof part.key !== 'string' || !part.key) continue
+    const named = ZONES.includes(part.zone)
+    const acts = named ? part.zone === 'action' : typeof part.run === 'function'
+    if (typeof (acts ? part.run : part.build) !== 'function') continue
+    if (acts && frozen && part.readOnly !== true) continue
+    const order = typeof part.order === 'number' && Number.isFinite(part.order) ? part.order : null
+    const zone = (acts ? ['action'] : named ? [part.zone] : ['meta', 'main']).find((name) => places.has(name + ':' + part.replaces)) || (named ? part.zone : null)
+    const piece = zone ? places.get(zone + ':' + part.replaces) : null
+    if (!zone || (piece && piece.part)) continue // nowhere to go, or that piece is taken
+    if (names.has(zone + ':' + part.key) && !(piece && piece.key === part.key)) continue // that key is taken
+    names.add(zone + ':' + part.key)
+    if (piece) Object.assign(piece, { key: part.key, order: order === null ? piece.order : order, own: null, part, stood: piece.own })
+    else plan[zone].push({ key: part.key, order: order === null ? LAST : order, part })
+  }
+  for (const zone of ZONES) plan[zone].sort(byPlace)
+  return plan
+}
+
+/** The order of a zone: by `order`; a piece of the dialog before a part of the same order; parts of one order by key. */
+const byPlace = (a, b) => a.order - b.order || (a.part ? 1 : 0) - (b.part ? 1 : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+
+/**
+ * Make the children of `box` be `kids`, in that order. A child that stays, and keeps its place among the others
+ * that stay, is not touched: it keeps the focus it has.
+ */
+function arrange(box, kids) {
+  for (const old of Array.from(box.childNodes)) if (!kids.includes(old)) old.remove()
+  let at = box.firstChild
+  for (const kid of kids) {
+    if (kid === at) at = at.nextSibling
+    else box.insertBefore(kid, at)
+  }
+}
 
 /**
  * The card dialog of one page. `ctx` is the board context of src/app/board/render.js. Sets the hook
@@ -50,6 +121,7 @@ export function mountDialog(ctx) {
   let open = null // the dialog on screen
   let settle = null // the card whose dialog just closed: the next paint sees to it that the focus is somewhere
   let lastOrigin = '' // where the last change came from
+  const failed = new Set() // the parts of other modules that threw, by zone and key: each is said once
 
   const cardOf = (id) => {
     const rec = typeof id === 'string' ? store.get(id) : undefined
@@ -65,13 +137,29 @@ export function mountDialog(ctx) {
     return ok
   }
   const undoToast = (text, key) => ctx.sayUndo(text, key)
+  const boardOpen = (id) => {
+    const rec = typeof id === 'string' ? store.get(id) : undefined
+    return !!rec && rec.type === 'board' && store.value(rec, 'archived') !== true
+  }
+
+  /** A part of another module threw: it is left out of the dialog, and that is said once. */
+  function fault(zone, part, err) {
+    const name = zone + ':' + part.key
+    if (failed.has(name)) return
+    failed.add(name)
+    layers.toast('Part of this card could not be shown (' + part.key + ')' + (err && err.message ? ': ' + err.message : ''), { kind: 'error', key: 'dialog-part:' + name })
+  }
 
   /** Build the dialog for the card `firstId` inside the sheet `body`. → { id(), refresh(), closing(), shut() } */
   function show(body, shut, firstId) {
     let id = firstId // the card on show; "Duplicate" hands the dialog to the copy
     let alive = true
     let painting = 0
-    let seen = {} // what each part was last drawn from
+    let seen = {} // what each piece was last drawn from
+    let plan = { top: [], meta: [], main: [], action: [] } // what stands in each zone for the card on show
+    let home = null // the board the card was on at the last look: { board, open, shown }
+    let adrift = false // a popover was closed because its button went: the focus has to land somewhere
+    let back = false // a piece came back for a part that threw: it has to be drawn in this very paint
     const edits = [] // the inline edits that are open: { el, cancel }
     let offEscape = null
     let title = null // the field while the title is being edited
@@ -82,7 +170,7 @@ export function mountDialog(ctx) {
     const rows = new Map() // checklist item id → its row
     const scroller = () => body.parentNode || body
 
-    /** Whether `parts` differ from what the part named `slot` was drawn from last time. */
+    /** Whether `parts` differ from what the piece named `slot` was drawn from last time. */
     function moved(slot, parts) {
       const was = seen[slot]
       seen[slot] = parts
@@ -187,8 +275,7 @@ export function mountDialog(ctx) {
       if (alive) refresh()
     }
 
-    function drawHead(card, list, frozen) {
-      const board = list ? store.get(store.value(list, 'board')) : null
+    function drawHead(card, list, board, frozen) {
       const here = ctx.board()
       const canMove = !frozen && !!ctx.hooks.movePicker
       if (!moved('head', [card, list, board, here && here.id, frozen, canMove])) return
@@ -214,51 +301,59 @@ export function mountDialog(ctx) {
       listBtn.title = canMove ? 'Move this card' : ''
       const more = []
       if (list && store.value(list, 'archived') === true) more.push('archived list')
-      if (board && board.type === 'board' && (!here || here.id !== board.id)) more.push('on board ' + (store.value(board, 'name') || 'Untitled board'))
+      if (board && (!here || here.id !== board.id)) more.push('on board ' + (store.value(board, 'name') || 'Untitled board'))
       boardEl.textContent = more.length ? '(' + more.join(', ') + ')' : ''
       boardEl.hidden = !more.length
     }
 
     // ---- labels and the due date: one lasting button each, so a picker keeps its anchor while it changes them ----
 
-    const labelsBtn = h('button', { type: 'button', class: 'pf-dlg-labels', test: 'dialog-labels', 'aria-haspopup': 'true', onclick: () => pick('labelPicker', labelsBtn) })
-    const dueBtn = h('button', { type: 'button', class: 'pf-dlg-due', test: 'dialog-due', 'aria-haspopup': 'true', onclick: () => pick('duePicker', dueBtn) })
-    const labelsField = h('div', { class: 'pf-dlg-field' }, h('h3', { class: 'pf-dlg-label' }, 'Labels'), labelsBtn)
-    const dueField = h('div', { class: 'pf-dlg-field' }, h('h3', { class: 'pf-dlg-label' }, 'Due date'), dueBtn)
-    const meta = h('div', { class: 'pf-dlg-meta', test: 'dialog-meta' }, labelsField, dueField)
+    /**
+     * A box in the row of labels and due date: a quiet heading, and under it what the card has there. `part` says
+     * that it is the box of a part of another module (ctx.parts.dialog), not one of the dialog's own.
+     */
+    const field = (name, key, el, part) => h('div', { class: 'pf-dlg-field', test: part && 'dialog-part', 'data-zone': part && 'meta', 'data-key': key }, h('h3', { class: 'pf-dlg-label' }, name), el)
+    const labelsBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-labels', 'aria-haspopup': 'true', onclick: () => pick('labelPicker', labelsBtn) })
+    const dueBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-due', 'aria-haspopup': 'true', onclick: () => pick('duePicker', dueBtn) })
+    const labelsField = field('Labels', 'labels', labelsBtn)
+    const dueField = field('Due date', 'due', dueBtn)
+    const meta = h('div', { class: 'pf-dlg-meta', test: 'dialog-meta' })
 
     function chip(label) {
       const name = store.value(label, 'name') || ''
       return h('span', { class: 'pf-chip', test: 'dialog-label', id: label.id, 'data-color': store.value(label, 'color'), title: name || null }, name)
     }
 
-    function drawMeta(card, frozen) {
-      const now = ctx.now()
-      const done = store.value(card, 'done') === true
-      const due = store.value(card, 'due')
+    function drawLabels(card, frozen) {
       const labels = labelsOf(store, card)
       const canLabel = !frozen && !!ctx.hooks.labelPicker
-      const canDue = !frozen && !!ctx.hooks.duePicker
-      if (!moved('meta', [due, done, new Date(now).toDateString(), canLabel, canDue, ...labels])) return
-      const info = dueInfo(due, done, now)
+      if (!moved('labels', [canLabel, ...labels])) return
       fill(labelsBtn, labels.length ? labels.map(chip) : [icon('tag'), h('span', null, 'Add labels')])
       labelsBtn.setAttribute('data-empty', String(!labels.length))
       labelsBtn.setAttribute('aria-label', labels.length ? 'Labels: ' + labels.map((label) => store.value(label, 'name') || store.value(label, 'color')).join(', ') : 'Add labels')
       labelsBtn.title = canLabel && labels.length ? 'Change labels' : ''
       labelsBtn.disabled = !canLabel
       labelsField.hidden = !labels.length && !canLabel
+    }
+
+    function drawDue(card, frozen) {
+      const now = ctx.now()
+      const done = store.value(card, 'done') === true
+      const due = store.value(card, 'due')
+      const canDue = !frozen && !!ctx.hooks.duePicker
+      if (!moved('due', [due, done, new Date(now).toDateString(), canDue])) return
+      const info = dueInfo(due, done, now)
       fill(dueBtn, info ? h('span', { class: 'pf-badge', test: 'dialog-due-badge', 'data-due': info.state }, icon('clock'), h('span', null, dueText(info)), DUE_WORDS[info.state] && h('span', { class: 'pf-dlg-due-word' }, DUE_WORDS[info.state])) : [icon('calendar'), h('span', null, 'Add due date')])
       dueBtn.setAttribute('data-empty', String(!info))
       dueBtn.title = canDue && info ? 'Change the due date' : ''
       dueBtn.disabled = !canDue
       dueField.hidden = !info && !canDue
-      meta.hidden = labelsField.hidden && dueField.hidden
     }
 
-    // ---- the parts below share one look: an icon, a heading, tools on the right ----
+    // ---- the sections below share one look: an icon, a heading, tools on the right ----
 
-    const section = (glyph, name, test, tools, ...kids) =>
-      h('section', { class: 'pf-dlg-sec', test }, h('header', { class: 'pf-dlg-sec-head' }, h('span', { class: 'pf-dlg-sec-icon' }, icon(glyph)), h('h3', { class: 'pf-dlg-sec-title' }, name), tools), kids)
+    const section = (glyph, name, test, key, tools, ...kids) =>
+      h('section', { class: 'pf-dlg-sec', test, 'data-zone': test === 'dialog-part' && 'main', 'data-key': key }, h('header', { class: 'pf-dlg-sec-head' }, h('span', { class: 'pf-dlg-sec-icon' }, glyph && icon(glyph)), h('h3', { class: 'pf-dlg-sec-title' }, name), tools), kids)
 
     // ---- the description ----
 
@@ -273,7 +368,7 @@ export function mountDialog(ctx) {
       button('Discard', { class: 'pf-dlg-link', test: 'dialog-desc-discard', onclick: discardDraft }),
     )
     const descBox = h('div', { class: 'pf-dlg-body' })
-    const descSec = section('text', 'Description', 'dialog-desc-section', h('div', { class: 'pf-dlg-tools' }, descEdit), descBox)
+    const descSec = section('text', 'Description', 'dialog-desc-section', 'description', h('div', { class: 'pf-dlg-tools' }, descEdit), descBox)
 
     /** A click on the description edits it, unless it was a click on a link or a task box, or the end of a selection. */
     function descClick(event) {
@@ -426,7 +521,7 @@ export function mountDialog(ctx) {
     const allHidden = h('p', { class: 'pf-dlg-note pf-dlg-body', test: 'dialog-check-allhidden' }, 'Everything on this checklist is ticked.')
     const addBtn = button('Add an item', { class: 'pf-btn pf-dlg-add-open', test: 'dialog-check-add', icon: 'plus', onclick: openAdd })
     const addBox = h('div', { class: 'pf-dlg-add' })
-    const checkSec = section('checks', 'Checklist', 'dialog-check-section', [countEl, h('div', { class: 'pf-dlg-tools' }, hideBtn, clearBtn)], progress, itemsEl, allHidden, addBox)
+    const checkSec = section('checks', 'Checklist', 'dialog-check-section', 'checklist', [countEl, h('div', { class: 'pf-dlg-tools' }, hideBtn, clearBtn)], progress, itemsEl, allHidden, addBox)
 
     const shownIds = () => Array.from(itemsEl.children).map((el) => el.getAttribute('data-id'))
 
@@ -761,34 +856,36 @@ export function mountDialog(ctx) {
 
     // ---- actions at the side ----
 
-    const action = (text, glyph, test, run) => button(text, { class: 'pf-btn pf-wide', test, icon: glyph, onclick: run })
-    const actLabels = action('Labels', 'tag', 'dialog-act-labels', () => pick('labelPicker', actLabels))
-    const actDue = action('Due date', 'calendar', 'dialog-act-due', () => pick('duePicker', actDue))
-    const actMove = action('Move', 'move', 'dialog-act-move', () => pick('movePicker', actMove))
-    const actCopy = action('Duplicate', 'copy', 'dialog-act-duplicate', duplicate)
-    const actArchive = action('Archive', 'archive', 'dialog-act-archive', archive)
-    const side = h('aside', { class: 'pf-dlg-side', test: 'dialog-actions', 'aria-label': 'Card actions' }, h('h3', { class: 'pf-dlg-label' }, 'Actions'), actLabels, actDue, actMove, actCopy, actArchive)
+    /** A button of the Actions column. `run(button)` is handed the button itself: the anchor of what it opens. */
+    const action = (key, text, glyph, run) => {
+      const btn = button(text, { class: 'pf-btn pf-wide', test: 'dialog-act-' + key, icon: glyph, 'data-key': key, onclick: () => run(btn) })
+      return btn
+    }
+    const hooked = (hook) => (card, list, frozen) => !frozen && !!ctx.hooks[hook]
+    const sideLabel = h('h3', { class: 'pf-dlg-label' }, 'Actions')
+    const side = h('aside', { class: 'pf-dlg-side', test: 'dialog-actions', 'aria-label': 'Card actions' }, sideLabel)
 
-    /** "Duplicate": the copy lies below this card, and the dialog goes on with the copy. */
+    /**
+     * "Duplicate": the copy lies below this card, with the same title, and the dialog goes on with the copy: the
+     * number in its head is the new one. The card menu duplicates in the same way and says the same.
+     */
     function duplicate() {
       let copy = null
       settleEdits() // a title being typed belongs to this card, and to its copy
       did('Duplicate card', () => {
         copy = duplicateCard(store, id)
       })
-      const made = cardOf(copy)
-      if (!made) return
+      if (!cardOf(copy)) return
       id = copy
       for (const row of rows.values()) row.el.remove()
       rows.clear()
-      seen = {}
       addDraft = ''
       state.set({ openCardId: id })
+      titleBtn.focus() // first: the button that was pressed may not be there for the copy
+      stage()
       refresh()
       scroller().scrollTop = 0
-      titleBtn.focus()
-      const num = store.value(made, 'num')
-      undoToast('Card duplicated. This is the copy' + (num === null ? '' : ', #' + num) + '.', 'card-duplicated')
+      undoToast('Card duplicated', 'card-duplicated')
     }
 
     /** "Archive" goes through the archive module, which also says "Undo" in a toast; then the dialog closes. */
@@ -800,16 +897,19 @@ export function mountDialog(ctx) {
     }
 
     function drawSide(card, list, frozen) {
-      const can = (hook) => !frozen && !!ctx.hooks[hook]
-      const archived = store.value(card, 'archived') === true
-      actLabels.hidden = !can('labelPicker')
-      actDue.hidden = !can('duePicker')
-      actMove.hidden = !can('movePicker')
-      actCopy.hidden = frozen || !list || store.value(list, 'archived') === true
-      actArchive.hidden = !can('archiveCards') || archived
-      side.hidden = [actLabels, actDue, actMove, actCopy, actArchive].every((el) => el.hidden)
+      for (const entry of plan.action) {
+        let on = false
+        try {
+          on = !!entry.can(card, list, frozen)
+        } catch (err) {
+          drop('action', entry, err)
+          continue
+        }
+        entry.box.hidden = !on
+      }
+      side.hidden = plan.action.every((entry) => entry.box.hidden)
       body.toggleAttribute('data-side', !side.hidden)
-      banner.hidden = !archived
+      banner.hidden = store.value(card, 'archived') !== true
     }
 
     // ---- the foot: when it was made, completed, archived ----
@@ -827,8 +927,137 @@ export function mountDialog(ctx) {
         card.doneAt && ['Completed', Date.parse(card.doneAt), 'dialog-completed'],
         archived && card.archivedAt && ['Archived', Date.parse(card.archivedAt), 'dialog-archived-at'],
       ].filter((one) => one && Number.isFinite(one[1]))
-      fill(foot, times.map(([word, ms, test]) => h('span', { test }, word + ' ', h('time', { datetime: new Date(ms).toISOString() }, when(ms)))))
+      fill(foot, times.map(([word, ms, test]) => h('span', { test }, word + ' ', h('time', { datetime: new Date(ms).toISOString(), title: whenExact(ms) }, when(ms)))))
       foot.hidden = !times.length
+    }
+
+    // ---- the pieces of the dialog and the parts of other modules (ctx.parts.dialog), set out for the card on show ----
+
+    // The dialog's own pieces at their places: a part of another module goes in between by its `order`, or stands
+    // in for one by `replaces`. A piece that is stood in for is not in the page, and is not drawn.
+    const own = [
+      { zone: 'meta', key: 'labels', order: 10, box: labelsField, draw: drawLabels },
+      { zone: 'meta', key: 'due', order: 20, box: dueField, draw: drawDue },
+      { zone: 'main', key: 'description', order: 10, box: descSec, draw: drawDesc },
+      { zone: 'main', key: 'checklist', order: 20, box: checkSec, draw: (card, frozen) => drawChecks(frozen) },
+      { zone: 'action', key: 'labels', order: 10, box: action('labels', 'Labels', 'tag', (btn) => pick('labelPicker', btn)), can: hooked('labelPicker') },
+      { zone: 'action', key: 'due', order: 20, box: action('due', 'Due date', 'calendar', (btn) => pick('duePicker', btn)), can: hooked('duePicker') },
+      { zone: 'action', key: 'move', order: 30, box: action('move', 'Move', 'move', (btn) => pick('movePicker', btn)), can: hooked('movePicker') },
+      { zone: 'action', key: 'duplicate', order: 40, box: action('duplicate', 'Duplicate', 'copy', duplicate), can: (card, list, frozen) => !frozen && !!list && store.value(list, 'archived') !== true },
+      { zone: 'action', key: 'archive', order: 50, box: action('archive', 'Archive', 'archive', archive), can: (card, list, frozen) => !frozen && !!ctx.hooks.archiveCards && store.value(card, 'archived') !== true },
+    ]
+    const topBox = h('div', { class: 'pf-dlg-top', test: 'dialog-top', hidden: true })
+    const mainBox = h('div', { class: 'pf-dlg-main' })
+
+    /**
+     * A popover goes when the button it hangs from does (hidden, or taken out with `gone`, the box it is in); the
+     * focus it had must not be left on the page. The layers know a popover by its anchor, and the anchor says
+     * that it is expanded.
+     */
+    function unhang(gone) {
+      const inside = gone || body
+      for (const el of [inside, ...inside.querySelectorAll('[aria-expanded="true"]')]) {
+        if (!layers.isOpen(el) || (!gone && onScreen(el))) continue
+        layers.close(false)
+        adrift = true
+      }
+    }
+
+    /**
+     * Make the box of a part of another module, for the card `api.cardId`: a button in the Actions column, or what
+     * `build` gave, under the part's heading. → false when the part shows nothing for this card, or threw.
+     */
+    function raise(zone, entry, api) {
+      const part = entry.part
+      try {
+        if (zone === 'action') {
+          const label = String(part.label || part.key)
+          const words = (err) => (err && err.code === 'E_READONLY' ? null : '“' + label + '” failed' + (err && err.message ? ': ' + err.message : ''))
+          entry.box = action(part.key, label, part.icon, (btn) => ctx.act(label, () => part.run(api.cardId, btn), words))
+          entry.can = (card, list, frozen) => (!frozen || part.readOnly === true) && (typeof part.can !== 'function' || part.can(card))
+          return true
+        }
+        const built = part.build(api)
+        if (!built) return false
+        if (!built.el || built.el.nodeType !== 1) throw new TypeError('build() gave no element')
+        const name = String(part.title || part.key)
+        entry.built = built
+        if (zone === 'meta') entry.box = field(name, part.key, built.el, true)
+        else if (zone === 'main') entry.box = section(part.icon, name, 'dialog-part', part.key, built.tools && h('div', { class: 'pf-dlg-tools' }, built.tools), h('div', { class: 'pf-dlg-body' }, built.el))
+        else entry.box = h('div', { class: 'pf-dlg-band', test: 'dialog-part', 'data-zone': 'top', 'data-key': part.key }, built.el)
+        return true
+      } catch (err) {
+        fault(zone, part, err)
+        entry.threw = true
+        return false
+      }
+    }
+
+    /** The entry of a piece of the dialog, at its own place. */
+    const ownEntry = (piece) => ({ key: piece.key, order: piece.order, own: piece, box: piece.box, can: piece.can })
+
+    /** Put the boxes of a zone into the page in the order of the plan. What stays is not touched. */
+    function setOut(zone) {
+      const boxes = plan[zone].map((entry) => entry.box)
+      if (zone === 'top') arrange(topBox, boxes)
+      else if (zone === 'meta') arrange(meta, boxes)
+      else if (zone === 'main') arrange(mainBox, [meta, ...boxes])
+      else arrange(side, [sideLabel, ...boxes])
+    }
+
+    /**
+     * Take a part that threw out of the dialog. The piece it stood in for comes back in its place: a broken part
+     * must not cost the card its due date or its Archive button.
+     */
+    function drop(zone, entry, err) {
+      fault(zone, entry.part, err)
+      unhang(entry.box)
+      plan[zone] = plan[zone].filter((other) => other !== entry)
+      if (entry.stood) {
+        plan[zone].push(ownEntry(entry.stood))
+        plan[zone].sort(byPlace)
+        back = true
+      }
+      setOut(zone)
+    }
+
+    /**
+     * Set the dialog out for the card on show: its own pieces, and the parts of the other modules as ctx.parts.dialog
+     * holds them now, built for this card. A box that was there for the card before and still belongs stays where it
+     * is, with the focus it has.
+     */
+    function stage() {
+      const cardId = id
+      const api = { cardId, card: () => cardOf(cardId), frozen: () => ctx.frozen(), close: () => void (alive && id === cardId && shut()) }
+      plan = planParts(own, ctx.parts && ctx.parts.dialog, ctx.frozen())
+      for (const zone of ZONES) {
+        // A part that shows nothing for this card is left out; so is one that throws, and the piece it stood in
+        // for takes its place again.
+        plan[zone] = plan[zone]
+          .map((entry) => (!entry.part ? ownEntry(entry.own) : raise(zone, entry, api) ? entry : entry.threw && entry.stood ? ownEntry(entry.stood) : null))
+          .filter(Boolean)
+          .sort(byPlace)
+        setOut(zone)
+      }
+      seen = {}
+      home = null
+    }
+
+    /** Bring the parts of the other modules in line with the store. A part that hides its element hides its box. */
+    function drawParts() {
+      for (const zone of ['top', 'meta', 'main']) {
+        for (const entry of plan[zone]) {
+          if (!entry.built) continue
+          try {
+            if (typeof entry.built.update === 'function') entry.built.update()
+            entry.box.hidden = entry.built.el.hidden === true
+          } catch (err) {
+            drop(zone, entry, err)
+          }
+        }
+      }
+      topBox.hidden = plan.top.every((entry) => entry.box.hidden)
+      meta.hidden = plan.meta.every((entry) => entry.box.hidden)
     }
 
     // ---- the whole dialog ----
@@ -846,35 +1075,50 @@ export function mountDialog(ctx) {
     function refresh() {
       if (!alive || painting) return
       const card = cardOf(id)
-      if (!card) {
-        // Deleted, here or elsewhere. After an undo the board has said so already. A description that was being
-        // typed is kept as a draft (closing does that): should the card come back, the text is offered again.
-        const quiet = lastOrigin === 'undo' || lastOrigin === 'redo'
+      const found = card && store.get(store.value(card, 'list'))
+      const list = found && found.type === 'list' ? found : null
+      const parent = list && store.get(store.value(list, 'board'))
+      const board = parent && parent.type === 'board' ? parent : null
+      const went = !!home && home.open && !boardOpen(home.board) // the board the card was on is archived, or gone
+      if (!card || (went && (!board || board.id === home.board))) {
+        // The card was deleted, or its board was archived under it, here or elsewhere: the dialog does not stay
+        // behind, over another board. One toast says why: the dialog's, unless that has been said already. It has
+        // after an undo, and when the board that went was the one on screen: src/app/board/boards.js says then
+        // which board went and which is shown instead (not when another workspace was loaded). A description
+        // that was being typed is kept as a draft (closing does that): should the card come back, the text is
+        // offered again.
+        const quiet = lastOrigin === 'undo' || lastOrigin === 'redo' || (went && home.shown && lastOrigin !== 'load')
         shut()
-        if (!quiet) layers.toast('The card you had open was deleted.', { key: 'card-gone' })
+        if (!quiet) layers.toast(!card ? 'The card you had open was deleted' : 'The board of the card you had open was ' + (board ? 'archived' : 'deleted'), { kind: 'note', key: 'card-gone' })
         return
       }
+      const here = ctx.board()
+      home = { board: board ? board.id : null, open: boardOpen(board && board.id), shown: !!board && !!here && here.id === board.id }
       const frozen = ctx.frozen()
-      const found = store.get(store.value(card, 'list'))
-      const list = found && found.type === 'list' ? found : null
       const active = body.contains(document.activeElement) ? document.activeElement : null
       const owner = active && active !== body ? active.closest('[data-id]') : null
       const trail = active && active.getAttribute('data-test') ? [owner && owner !== body ? owner.getAttribute('data-id') : null, active.getAttribute('data-test')] : null
       painting++
       try {
-        drawHead(card, list, frozen)
-        drawSide(card, list, frozen)
-        drawMeta(card, frozen)
-        drawDesc(card, frozen)
-        drawChecks(frozen)
-        drawFoot(card)
+        do {
+          back = false // set by a part that threw and gave its place back to a piece: once more, for that piece
+          drawHead(card, list, board, frozen)
+          drawSide(card, list, frozen)
+          for (const zone of ['meta', 'main']) for (const entry of plan[zone]) if (entry.own) entry.own.draw(card, frozen)
+          drawParts()
+          drawFoot(card)
+        } while (back)
+        unhang()
       } finally {
         painting--
       }
+      const lost = adrift
+      adrift = false
+      if (!alive) return // a part closed the dialog
       // A control that had the focus and is gone or hidden now: the same control where there is one, else the dialog.
       const now = document.activeElement
-      if (active && (now === document.body || !now || (now === active && !onScreen(active)))) {
-        const again = trail && body.querySelector((trail[0] ? '[data-id="' + trail[0] + '"] ' : '') + '[data-test="' + trail[1] + '"]')
+      if ((active || lost) && (now === document.body || !now || (now === active && !onScreen(active)))) {
+        const again = trail && body.querySelector((trail[0] ? '[data-id=' + quoted(trail[0]) + '] ' : '') + '[data-test=' + quoted(trail[1]) + ']')
         const to = again && !again.disabled && onScreen(again) ? again : body
         to.focus({ preventScroll: true })
       }
@@ -888,7 +1132,8 @@ export function mountDialog(ctx) {
     }
 
     body.classList.add('pf-dlg')
-    fill(body, head, banner, h('div', { class: 'pf-dlg-cols' }, h('div', { class: 'pf-dlg-main' }, meta, descSec, checkSec), side), foot)
+    fill(body, topBox, head, banner, h('div', { class: 'pf-dlg-cols' }, mainBox, side), foot)
+    stage()
     refresh()
     return { id: () => id, body, refresh, closing, shut }
   }

@@ -14,11 +14,52 @@ const shown = (store) => (rec) => store.value(rec, 'archived') !== true
 
 /**
  * Parts that other modules hand to the filter (docs/BOARD.md, "Fourth round"): the screen offers these two arrays
- * as `ctx.parts.filter` and `ctx.parts.text`. FACETS: `{ key, order, title, options(), test(card, values) }`.
- * TEXTS: `{ key, strings(card) }`.
+ * as `ctx.parts.filter` and `ctx.parts.text`, and a module adds to them when it is mounted.
+ * FACETS: `{ key, order, title, options(), test(card, values) }`, one more way to narrow the cards down. What a
+ * person picked is kept in the filter as `filter.more[key] = [values]`; `test` says whether the card passes for
+ * those values (any of them: "or" within a facet, "and" between facets).
+ * TEXTS: `{ key, strings(card) }`, more text of a card for the filter field to find: an array of strings, or null.
  */
 export const FACETS = []
 export const TEXTS = []
+
+const usable = (facet) => !!facet && typeof facet.key === 'string' && typeof facet.test === 'function' && typeof facet.options === 'function'
+const rank = (part) => (Number.isFinite(part.order) ? part.order : Infinity)
+
+/** The facets as the filter shows them: by `order`, then `key` (one that names no order comes last). Of two with one key the first that was added counts. */
+export function facetsOf() {
+  const out = []
+  for (const facet of FACETS) if (usable(facet) && !out.some((had) => had.key === facet.key)) out.push(facet)
+  return out.sort((a, b) => rank(a) - rank(b) || (a.key < b.key ? -1 : 1))
+}
+
+/**
+ * What a facet offers as the store has it now: `[{ value, label, color, icon }]`, each value once. A value is a
+ * string, a number or true or false, so that it comes back unchanged from where the filter is remembered.
+ */
+export function optionsOf(facet) {
+  const all = facet.options()
+  const seen = new Set()
+  const out = []
+  for (const option of Array.isArray(all) ? all : []) {
+    const value = option ? option.value : undefined
+    if ((typeof value !== 'string' && typeof value !== 'boolean' && !Number.isFinite(value)) || seen.has(value)) continue
+    seen.add(value)
+    out.push(option)
+  }
+  return out
+}
+
+/** Whether a card passes the facets that have picked values in `more` (`{ key: [values] }`). What names no facet hides nothing. */
+function passes(card, more) {
+  for (const key of Object.keys(more)) {
+    const values = more[key]
+    if (!Array.isArray(values) || !values.length) continue
+    const facet = FACETS.find((one) => usable(one) && one.key === key)
+    if (facet && !facet.test(card, values)) return false
+  }
+  return true
+}
 
 /** The boards a person can open, in order. */
 export function boardsOf(store) {
@@ -73,7 +114,9 @@ export function dueInfo(due, done, now) {
 
 /**
  * Whether a card passes a filter. `filter` is null (everything passes) or
- * `{ text, labels: [labelId], hideDone, due: 'overdue' | 'week' | 'none' }`, each part optional.
+ * `{ text, labels: [labelId], hideDone, due: 'overdue' | 'week' | 'none', more: { facetKey: [values] } }`, each
+ * part optional. The text is looked for in the title, the description, the number, the names of the labels, the
+ * checklist and what the parts of TEXTS add.
  */
 export function matches(store, card, filter, now) {
   if (!filter) return true
@@ -87,13 +130,20 @@ export function matches(store, card, filter, now) {
     const info = dueInfo(store.value(card, 'due'), done, now)
     if (filter.due === 'none' ? info !== null : filter.due === 'overdue' ? !(info && info.state === 'overdue') : !(info && info.days >= 0 && info.days <= 7)) return false
   }
+  if (filter.more && !passes(card, filter.more)) return false
   const text = typeof filter.text === 'string' ? filter.text.trim().toLowerCase() : ''
   if (!text) return true
+  const has = (s) => typeof s === 'string' && s.toLowerCase().includes(text)
   const num = store.value(card, 'num')
   const hay = [store.value(card, 'title'), store.value(card, 'desc'), num === null ? '' : '#' + num]
   for (const label of labelsOf(store, card)) hay.push(store.value(label, 'name'))
   for (const item of store.children(card.id, 'check')) hay.push(store.value(item, 'text'))
-  return hay.some((s) => typeof s === 'string' && s.toLowerCase().includes(text))
+  if (hay.some(has)) return true
+  for (const part of TEXTS) {
+    const more = part && typeof part.strings === 'function' ? part.strings(card) : null
+    if (Array.isArray(more) && more.some(has)) return true
+  }
+  return false
 }
 
 /** The cards of a list that are on the canvas, in order: not archived, and passing `filter` (see `matches`). */

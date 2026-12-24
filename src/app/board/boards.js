@@ -41,7 +41,7 @@ export function mountBoards(ctx) {
   let order = [] // the ids of the open boards at the last paint
   let left = null // the board the screen had to leave: undoing what took it brings the screen back
   let emptySeen = null // what the empty state lists, as last drawn
-  let goneToast = null // the toast about the board that went, while its "Undo" still means that step
+  let goneToast = null // the toast that says the board on screen went away
   let adrift = false // the board on screen went away: the next paint sees to it that the keyboard is somewhere
 
   const nameOf = (board) => store.value(board, 'name') || 'Untitled board'
@@ -55,18 +55,21 @@ export function mountBoards(ctx) {
   /**
    * Put a text field in place of what `holder` shows. Enter keeps the text, and so does leaving the field or
    * pressing anywhere else; Escape drops it and closes nothing but the field. `done(text | null, quiet)` is called
-   * once and puts back what the holder showed; `quiet` says the focus is already on its way elsewhere and must not
-   * be fetched back.
+   * once and puts back what the holder showed; the text is null when it was dropped, and when it is what the field
+   * opened with: a field that is left as it was writes nothing, whatever its value (a name with line ends, out of a
+   * file edited by hand, shows without them in a one-line field, and that is no change). `quiet` says the focus is
+   * already on its way elsewhere and must not be fetched back.
    * → { input, cancel() }
    */
   function editIn(holder, { value, max, label, test, placeholder, done }) {
     let open = true
+    let shown = '' // what the field shows of `value` before anything is typed
     const end = (keep, quiet) => {
       if (!open) return
       open = false
       offEscape()
       document.removeEventListener('pointerdown', away, true)
-      done(keep ? input.value : null, quiet === true)
+      done(keep && input.value !== shown ? input.value : null, quiet === true)
     }
     // A press somewhere else keeps the text, also where it takes the field away before it can lose the focus (a
     // popover that closes).
@@ -94,6 +97,7 @@ export function mountBoards(ctx) {
     const offEscape = layers.onEscape(() => end(false))
     document.addEventListener('pointerdown', away, true)
     input.value = value
+    shown = input.value
     fill(holder, input)
     input.focus()
     input.select()
@@ -173,30 +177,19 @@ export function mountBoards(ctx) {
   // ---- archive, delete, restore: said in a toast, with the way back ----
 
   /**
-   * Archive (`how` is 'archive') or delete the board, and say so with "Undo". Undo takes back exactly this step: the
-   * store's undo while it is still the last thing that happened, else a transaction that restores the board. A
-   * board that was on screen is on screen again afterwards.
+   * Archive (`how` is 'archive') or delete the board, and say so with "Undo". As everywhere else, that Undo is the
+   * store's: it takes back this step for as long as it is the last one, and the toast goes with the next change. A
+   * board that was on screen is on screen again afterwards (the listener below sees to it, for Ctrl+Z as well).
    */
   function retire(id, how) {
     const board = store.get(id)
     if (!board) return Promise.resolve(false)
     const name = quote(board)
-    const shown = ctx.board()
-    const wasShown = !!shown && shown.id === id
     const holds = boardCounts(store, id, true)
     const held = holds.lists + holds.cards ? ' with its ' + countsText(holds, ' and ') + '. Undo brings it all back.' : '. Undo brings it back.'
     return ctx.act(how === 'delete' ? 'Delete board' : 'Archive board', () => (how === 'delete' ? deleteBoard(store, id) : archiveBoard(store, id))).then((ok) => {
-      if (!ok) return false
-      const version = store.version
-      const undo = () =>
-        ctx.act('Undo', () => {
-          if (store.version === version && store.canUndo) store.undo()
-          else restoreBoard(store, id)
-          if (wasShown && isOpen(id)) openBoard(id)
-        })
-      const words = how === 'delete' ? 'Deleted ' + name + held : 'Archived ' + name + ', with everything on it. Undo opens it again.'
-      goneToast = layers.toast(words, { key: GONE, action: 'Undo', onAction: undo })
-      return true
+      if (ok) ctx.sayUndo(how === 'delete' ? 'Deleted ' + name + held : 'Archived ' + name + ', with everything on it. Undo opens it again.', GONE)
+      return ok
     })
   }
 
@@ -619,11 +612,14 @@ export function mountBoards(ctx) {
     row.fit = true
     row.el.setAttribute('data-kind', kind)
     if (!me.edit || me.edit.id !== row.id) fill(row.title, kind === 'open' ? row.name : row.plain)
+    // In the order they are seen in, which is the order Tab takes: the name, the buttons beside it, the description
+    // underneath (boards.css places them; on a narrow screen the buttons have a line of their own, above it).
     fill(
       row.el,
       kind === 'open' && row.grip,
-      h('div', { class: 'pf-bm-main' }, h('div', { class: 'pf-bm-line' }, row.title, row.badge, row.counts), kind === 'open' ? row.desc : row.note),
+      h('div', { class: 'pf-bm-line' }, row.title, row.badge, row.counts),
       kind !== 'frozen' && h('div', { class: 'pf-bm-tools' }, kind === 'open' ? [h('span', { class: 'pf-group' }, row.up, row.down), row.archive] : row.restore, row.del),
+      kind === 'open' ? row.desc : row.note,
     )
   }
 
@@ -776,7 +772,7 @@ export function mountBoards(ctx) {
     if (sheet && sheet.drag && !isOpen(sheet.drag.id)) sheet.press.stop(false) // the board being dragged is gone
     if (event.origin === 'load') return void (left = null) // another workspace: nothing of this one applies
     const again = event.origin === 'undo' || event.origin === 'redo'
-    if (again && goneToast) goneToast = void goneToast.close() // history moved: that "Undo" is another step's now
+    if (again && goneToast) goneToast = void goneToast.close() // history moved: what it says may no longer be so
     // An undo (or redo) that brings back the board the screen had to leave brings the screen back to it.
     if (left && again && isOpen(left) && event.changes.some((change) => change.id === left && (change.kind === 'restore' || (!!change.before && store.value(change.before, 'archived') === true)))) {
       openBoard(left)

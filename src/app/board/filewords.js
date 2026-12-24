@@ -15,9 +15,36 @@
 //   dismissed     the names of the notices the person has put away
 //   diagnostics   whether the diagnostics screen can be opened
 //   now           the time in milliseconds
+import { dueInfo } from './model.js'
+import { fieldDef } from '../../core/registry.js'
 import { compareVersions } from '../../core/upgrade.js'
 
-const quote = (s) => '\u201c' + s + '\u201d'
+/**
+ * A name from outside (a file's name, a title out of a file) as it goes into a sentence of this app. Such a name can
+ * hold the marks that turn the direction of writing (U+202E, "right-to-left override", and its kin), and one left open
+ * turns the words after the name too: a warning then reads backwards. The name is shown as it is; whatever it opened
+ * and did not close is closed right after it. A name without such marks comes back untouched.
+ */
+export function closedName(name) {
+  const text = String(name)
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
+  const open = [] // the closing mark each open one needs, innermost last
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x202c) {
+      // "pop directional formatting" ends an embedding or override, and never reaches out of an isolate
+      if (open[open.length - 1] === '\u202c') open.pop()
+    } else if (c === 0x2069) {
+      // "pop directional isolate" ends the last isolate, and with it whatever was opened inside
+      const at = open.lastIndexOf('\u2069')
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+  }
+  return text + open.reverse().join('')
+}
+
+const quote = (s) => '\u201c' + closedName(s) + '\u201d'
 /** `s` in at most `max` characters, the mark that it was cut included; never cut through the middle of a surrogate pair. */
 function clip(s, max) {
   if (s.length <= max) return s
@@ -26,6 +53,20 @@ function clip(s, max) {
 }
 /** A table of words that is looked up with a name out of the data: it has no prototype, so `constructor` and `toString` are not in it. */
 const words = (table) => Object.freeze(Object.assign(Object.create(null), table))
+
+/**
+ * A text as a toast says it. The sentences of this file end in a full stop, since most stand in a sheet or a banner;
+ * a toast of one sentence carries none (several keep theirs).
+ */
+export function asToast(text) {
+  const said = String(text || '')
+  return /[.!?]\s/.test(said) ? said : said.replace(/\.$/, '')
+}
+
+/** A file's name inside a toast: in curly quotes, as every name is there; `fallback` (unquoted) when it has none. */
+export function fileWords(name, fallback = 'the file') {
+  return name ? quote(name) : fallback
+}
 
 /** `n` of something: count(1, 'card') is "1 card", count(2, 'entry', 'entries') is "2 entries". */
 export function count(n, one, many) {
@@ -58,6 +99,34 @@ export function moment(iso, now) {
   return date.toLocaleDateString(undefined, opts) + ', ' + time
 }
 
+/**
+ * A moment (milliseconds) for people, as the card dialog says when a card was created: "Dec 24, 2026, 9:30 AM", in
+ * the words of the device. (src/app/board/dialog.js has the same line for itself: modules do not import each other.)
+ */
+export function stampWords(ms) {
+  return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * The value of a time field in words, or null when it is not a time: an instant (`doneAt`, `archivedAt`) as
+ * stampWords says it, a calendar day with or without a time of day (`due`, `start`) as the card dialog shows a due
+ * date. → { text, exact, datetime }: `exact` is the same moment to the second, with the day of the week and the time
+ * zone, for a tooltip; `datetime` is what a <time> element carries.
+ */
+export function timeWords(kind, value) {
+  if (typeof value !== 'string') return null
+  if (kind === 'instant') {
+    const ms = Date.parse(value)
+    if (Number.isNaN(ms)) return null
+    return { text: stampWords(ms), exact: new Date(ms).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }), datetime: new Date(ms).toISOString() }
+  }
+  const info = kind === 'date' ? dueInfo(value, false, 0) : null
+  if (!info || Number.isNaN(info.date.getTime())) return null
+  const day = { month: 'short', day: 'numeric', year: 'numeric' }
+  const time = info.timed ? { hour: 'numeric', minute: '2-digit' } : {}
+  return { text: info.date.toLocaleString(undefined, { ...day, ...time }), exact: info.date.toLocaleString(undefined, { weekday: 'long', ...day, month: 'long', ...time }), datetime: value }
+}
+
 /** A number of characters as a size a person knows: "840 characters", "12 KB", "3.4 MB". */
 export function sizeWords(chars) {
   const n = Number(chars) || 0
@@ -85,7 +154,7 @@ export function compareBuilds(picked, known) {
 
 /** The chip in the top bar: [icon, label, tooltip] for a status. */
 export function chipWords(st, now) {
-  const name = st.fileName || 'the file'
+  const name = closedName(st.fileName || 'the file')
   switch (st.state) {
     case 'linked':
       if (st.saving) return ['sync', 'Saving\u2026', 'Saving into ' + name]
@@ -234,7 +303,7 @@ export function saveFailure(error) {
 
 /** The state of the file in words: { tone: 'ok' | 'busy' | 'warn' | 'bad', icon, title, text }. */
 export function statusWords(env) {
-  const name = env.fileName || 'the file'
+  const name = closedName(env.fileName || 'the file')
   const safe = !env.storageOff // with storage refused, nothing is promised about what this browser keeps
   const kept = env.dirty && safe ? ' Your latest changes are kept in this browser meanwhile.' : ''
   if (env.frozen) {
@@ -287,7 +356,7 @@ export function menuRows(env) {
   const st = env.state
   const frozen = env.frozen === true
   const stale = st === 'readonly-newer' && !frozen
-  const name = env.fileName || 'the file'
+  const name = closedName(env.fileName || 'the file')
   const shut = frozen ? WHY_FROZEN : stale ? WHY_STALE : null
   const rows = []
   const row = (id, label, icon, off, extra) => rows.push({ id, label, icon, hint: '', badge: '', off: off || null, more: false, ...extra })
@@ -338,7 +407,7 @@ export function menuRows(env) {
  */
 export function notices(env, { all = false } = {}) {
   const out = []
-  const name = env.fileName || 'the file'
+  const name = closedName(env.fileName || 'the file')
   const st = env.state
   const frozen = env.frozen === true
   const put = new Set(env.dismissed || [])
@@ -410,7 +479,7 @@ export function unsavedFate(env) {
 /** The one sentence that says what a switch to another workspace leaves behind, or '' when it leaves nothing. */
 export function leftBehind(env) {
   if (unsavedFate(env) !== 'park') return ''
-  const where = env.state === 'unlinked' || env.state === 'unsupported' ? 'are not in any file' : 'could not be saved into ' + (env.fileName || 'the file')
+  const where = env.state === 'unlinked' || env.state === 'unsupported' ? 'are not in any file' : 'could not be saved into ' + closedName(env.fileName || 'the file')
   if (env.storageOff) return 'Your latest changes ' + where + ', and this browser may not keep them. Download a copy first to have them in a file.'
   return 'Your latest changes ' + where + '. They will stay in this browser, and Planfile offers them again the next time this workspace\u2019s file is opened here. Download a copy first to have them in a file.'
 }
@@ -537,13 +606,29 @@ function short(text) {
   return text === '' ? 'nothing' : quote(clip(text.replace(/\s+/g, ' '), 60))
 }
 
+/** The same as parts of a sentence, for a value that may be a time (`at` is what timeWords made of it, or null). */
+function said(text, at) {
+  return at ? ['\u201c', at, '\u201d'] : [short(text)]
+}
+
+/**
+ * What kind of value a journal entry is about ('instant', 'date', 'string', …; '' when unknown). A record that is
+ * gone for good no longer says what it was: then every type that has a field of that name is asked.
+ */
+function kindOf(rec, field) {
+  const def = (rec ? [rec.type] : TYPE_ORDER).map((type) => fieldDef(type, field)).find(Boolean)
+  return def ? def.kind : ''
+}
+
 /**
  * One journal entry `{ at, id, field, kept, discarded, source }` in words:
- * { what, text, mine, theirs, restorable, gone, noun, field, id }. `text` is the whole sentence; `mine` is the
- * value this page held and lost, in full ('' when there was none or when it says nothing by itself); `restorable`
- * says that the entry tells of a deletion and the record is still deleted, so that it can be brought back with
- * the unsaved changes that lie in it; `gone` that the record is deleted now; `noun` and `field` name the kind
- * of record and the field in words.
+ * { what, text, parts, mine, mineAt, theirs, restorable, gone, noun, field, id }. `text` is the whole sentence;
+ * `parts` is the same sentence in pieces, each a string or, for a time, what timeWords answers (the page shows
+ * such a piece as a <time> with the exact moment in its title); `mine` is the value this page held and lost, in
+ * full ('' when there was none or when it says nothing by itself), `mineAt` the same when it is a time, else null;
+ * `restorable` says that the entry tells of a deletion and the record is still deleted, so that it can be brought
+ * back with the unsaved changes that lie in it; `gone` that the record is deleted now; `noun` and `field` name
+ * the kind of record and the field in words.
  */
 export function journalWords(store, entry) {
   const rec = store.get(entry.id, { deleted: true })
@@ -552,31 +637,32 @@ export function journalWords(store, entry) {
   const where = IN[entry.source] || 'in another copy'
   const noun = rec ? (TYPE_WORDS[rec.type] || ['entry'])[0] : 'entry'
   const gone = !!rec && rec.deleted === true
-  const out = { id: entry.id, what, text: '', mine: '', theirs: '', restorable: false, gone, noun, field: entry.field === 'pos' ? 'position' : FIELD_WORDS[entry.field] || entry.field }
+  const out = { id: entry.id, what, text: '', parts: [], mine: '', mineAt: null, theirs: '', restorable: false, gone, noun, field: entry.field === 'pos' ? 'position' : FIELD_WORDS[entry.field] || entry.field }
+  const say = (...parts) => {
+    out.parts = parts
+    out.text = parts.map((part) => (typeof part === 'string' ? part : part.text)).join('')
+    return out
+  }
   if (entry.field === 'deleted') {
-    if (entry.kept === true) {
-      out.restorable = gone
-      out.text = entry.source === 'merge'
-        ? what + ' was deleted ' + where + ', so it is deleted here too.' + (gone ? ' It can be brought back.' : ' It has been brought back since.')
-        : what + ' was deleted ' + where + ' while you had changes to it that were not saved yet. ' + (gone ? 'Your changes are still inside the deleted ' + noun + ': bringing it back shows them again.' : 'It has been brought back since, with your changes.')
-    } else {
-      out.text = what + ': you had deleted it, and it was brought back ' + from + '.'
-    }
-    return out
+    if (entry.kept !== true) return say(what + ': you had deleted it, and it was brought back ' + from + '.')
+    out.restorable = gone
+    if (entry.source === 'merge') return say(what + ' was deleted ' + where + ', so it is deleted here too.' + (gone ? ' It can be brought back.' : ' It has been brought back since.'))
+    return say(what + ' was deleted ' + where + ' while you had changes to it that were not saved yet. ' + (gone ? 'Your changes are still inside the deleted ' + noun + ': bringing it back shows them again.' : 'It has been brought back since, with your changes.'))
   }
+  if (entry.field === 'pos') return say(what + ': the place you had moved it to was replaced by its place ' + from + '.')
   const field = FIELD_WORDS[entry.field] || quote(entry.field)
-  if (entry.field === 'pos') {
-    out.text = what + ': the place you had moved it to was replaced by its place ' + from + '.'
-    return out
-  }
-  const mine = valueText(store, entry.field, entry.discarded)
-  const theirs = valueText(store, entry.field, entry.kept)
+  // A time reads as the card dialog shows one ("Dec 24, 2026, 9:30 AM"), not as the file spells it.
+  const kind = kindOf(rec, entry.field)
+  const mineAt = timeWords(kind, entry.discarded)
+  const theirsAt = timeWords(kind, entry.kept)
+  const mine = mineAt ? mineAt.text : valueText(store, entry.field, entry.discarded)
+  const theirs = theirsAt ? theirsAt.text : valueText(store, entry.field, entry.kept)
   out.mine = mine
+  out.mineAt = mineAt
   out.theirs = theirs
-  if (mine === '') out.text = what + ': you had emptied its ' + field + ', and ' + short(theirs) + ' ' + from + ' took its place.'
-  else if (theirs === '') out.text = what + ': your ' + field + ' ' + short(mine) + ' was removed, because it was emptied ' + where + ' later.'
-  else out.text = what + ': your ' + field + ' ' + short(mine) + ' was replaced by ' + short(theirs) + ' ' + from + '.'
-  return out
+  if (mine === '') return say(what + ': you had emptied its ' + field + ', and ', ...said(theirs, theirsAt), ' ' + from + ' took its place.')
+  if (theirs === '') return say(what + ': your ' + field + ' ', ...said(mine, mineAt), ' was removed, because it was emptied ' + where + ' later.')
+  return say(what + ': your ' + field + ' ', ...said(mine, mineAt), ' was replaced by ', ...said(theirs, theirsAt), ' ' + from + '.')
 }
 
 // ---- imports ----
@@ -596,5 +682,5 @@ export function importDone(results) {
   for (const r of results) for (const key of Object.keys(sum)) sum[key] += (r.counts && r.counts[key]) || 0
   const n = results.length
   const head = n === 1 ? 'Board imported: ' : n + ' boards imported: '
-  return head + importCounts(sum) + '.' + (n > 1 ? ' Undo takes all ' + n + ' back, one undo step for each board.' : '')
+  return head + importCounts(sum) + (n > 1 ? '. Undo takes all ' + n + ' back, one undo step for each board.' : '')
 }

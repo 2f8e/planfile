@@ -7,6 +7,37 @@ const TOAST_MS = 4000
 const TOAST_WITH_ACTION_MS = 7000
 const MAX_TOASTS = 4
 const MARGIN = 8
+const TOAST_GAP = 8 // what the sheet on top keeps clear above the toasts
+
+/**
+ * A toast names things out of the data between quotes, and such a name can hold a mark that turns the direction of
+ * writing (U+202E, "right-to-left override", and its kin). Left open, the mark turns the words after the name too,
+ * and the toast reads backwards. Here whatever a name opened is closed where its quotes close, and at the end of
+ * the text at the latest; a text without such marks comes back untouched.
+ */
+function closeMarks(text) {
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
+  let out = ''
+  let open = [] // the closing mark each open one needs, innermost last
+  const shut = () => {
+    out += open.reverse().join('')
+    open = []
+  }
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x201d || c === 0x22) shut() // a closing quote, curly or straight
+    else if (c === 0x202c) {
+      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or override, never an isolate
+    } else if (c === 0x2069) {
+      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+    out += ch
+  }
+  shut()
+  return out
+}
 
 /**
  * The layer root of one page.
@@ -20,7 +51,8 @@ const MARGIN = 8
  *                              `info` (a tick) says that something was done; `note` says why nothing was, or
  *                              what to do first (the workspace is read-only, connect the file first). An error
  *                              stays until it is dismissed; a toast with the `key` (default: its text) of one that
- *                              is still up replaces it. → { close() }
+ *                              is still up replaces it. Toasts never lie over the sheet on top: while they are up
+ *                              where it stands, the sheet ends above them. → { close() }
  *   onEscape(fn)               make `fn` the topmost thing Escape closes; returns a function that takes it off again
  *   isOpen(anchor)             whether a popover is open (on that anchor, when one is given)
  *   place()                    put the open popover back under its anchor after its contents changed size
@@ -28,8 +60,9 @@ const MARGIN = 8
  *                              right edge. `build(body, close)` fills it. opts: `{ test, kind: 'dialog' | 'drawer',
  *                              label (its accessible name), size: 'small' | 'wide', focus (selector), onClose }`.
  *                              While it is open the focus stays inside it and everything beneath is inert; Escape or
- *                              a press on the backdrop closes it and the focus goes back to where it was. Sheets
- *                              stack: a newer one covers an older one. → { el, body, close(), isOpen() }
+ *                              a press on the backdrop closes it and the focus goes back to where it was. One sheet
+ *                              is seen at a time: a sheet opened from a sheet takes its place, and when it closes the
+ *                              older one is back, with the focus where it was. → { el, body, close(), isOpen() }
  *   modalOpen()                whether a sheet is open (keyboard shortcuts of the board stay quiet then)
  */
 export function createLayers() {
@@ -164,13 +197,15 @@ export function createLayers() {
     // the keyboard is on nothing, as before.)
     const held = entry.el.contains(document.activeElement) && document.activeElement.matches(':focus-visible')
     entry.el.remove()
+    room()
     if (!held) return
     const back = beforeToasts && beforeToasts.isConnected && !beforeToasts.closest('[inert]') && !beforeToasts.disabled ? beforeToasts : null
     const next = toastsEl.querySelector('button') || back || (el.parentNode && el.parentNode.querySelector(':scope > :not([inert]):not(.pf-layers) button:not(:disabled)'))
     if (next) next.focus()
   }
 
-  function toast(text, opts = {}) {
+  function toast(said, opts = {}) {
+    const text = closeMarks(String(said))
     const kind = opts.kind === 'error' ? 'error' : opts.kind === 'note' ? 'note' : 'info'
     const key = opts.key || kind + ':' + text
     dismiss(key)
@@ -205,6 +240,7 @@ export function createLayers() {
     const timer = kind === 'error' ? 0 : setTimeout(expire, opts.action ? TOAST_WITH_ACTION_MS : TOAST_MS)
     toasts.set(key, { el: node, timer })
     toastsEl.append(node)
+    room()
     return { close: shut }
   }
 
@@ -212,30 +248,73 @@ export function createLayers() {
 
   const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])'
 
-  /** Everything beneath the topmost sheet is inert: the screens next to the layer root, and the older sheets. */
+  /**
+   * Everything beneath the topmost sheet is inert: the screens next to the layer root, and the older sheets. An older
+   * sheet is not shown either (it keeps its place and how far it was scrolled): one sheet is seen at a time.
+   */
   function shade() {
     const top = sheets[sheets.length - 1]
     for (const node of el.parentNode ? Array.from(el.parentNode.children) : []) if (node !== el) node.inert = !!top
-    for (const entry of sheets) entry.wrap.inert = entry !== top
+    for (const entry of sheets) {
+      entry.wrap.inert = entry !== top
+      entry.wrap.style.visibility = entry === top ? '' : 'hidden'
+    }
+    room()
   }
+
+  /**
+   * Toasts never lie over the sheet on top. While a toast is up where that sheet stands (side by side they do not
+   * meet: a drawer on a wide screen), the sheet ends above it, so that every control of the sheet can be seen and
+   * reached; the shade goes on underneath the toasts. Read from the layout, not from what is painted: a toast that
+   * is still rising and a drawer that is still sliding in are measured where they will come to rest.
+   */
+  function room() {
+    const top = sheets[sheets.length - 1]
+    for (const entry of sheets) {
+      let need = 0
+      if (entry === top && toasts.size) {
+        const at = toastsEl.getBoundingClientRect()
+        const left = entry.wrap.getBoundingClientRect().left + entry.body.offsetLeft
+        for (const toast of toasts.values()) {
+          const x = at.left + toast.el.offsetLeft
+          if (x < left + entry.body.offsetWidth && x + toast.el.offsetWidth > left) need = Math.max(need, Math.ceil(window.innerHeight - at.top - toast.el.offsetTop) + TOAST_GAP)
+        }
+      }
+      entry.wrap.style.borderBottomWidth = need ? need + 'px' : ''
+    }
+  }
+  window.addEventListener('resize', room)
 
   function sheet(build, opts = {}) {
     const kind = opts.kind === 'drawer' ? 'drawer' : 'dialog'
-    const before = document.activeElement
     const body = h('div', { class: 'pf-sheet', test: opts.test || kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.label, 'data-kind': kind, 'data-size': opts.size, tabindex: -1 })
     const wrap = h('div', { class: 'pf-scrim', 'data-kind': kind }, body)
-    const entry = { wrap, open: true }
+    const entry = { wrap, body, open: true, before: document.activeElement, last: null }
     const focusables = () => Array.from(body.querySelectorAll(FOCUSABLE)).filter((node) => node.offsetParent !== null || node === document.activeElement)
     function shut() {
       if (!entry.open) return
       entry.open = false
       if (pop && body.contains(pop.anchor)) close(false)
       offEscape()
+      const onTop = sheets[sheets.length - 1] === entry
+      // A sheet that was opened from this one gives the focus, when it closes, to what this one would have given it to.
+      for (const other of sheets) if (other.before && body.contains(other.before)) other.before = entry.before
       sheets.splice(sheets.indexOf(entry), 1)
       wrap.remove()
       shade()
       if (opts.onClose) opts.onClose()
-      if (before && before.isConnected && typeof before.focus === 'function') before.focus()
+      if (!onTop) return // it closed underneath another sheet, which keeps the focus it has
+      const back = entry.before
+      if (back && back.isConnected && typeof back.focus === 'function') back.focus()
+      // What opened it is gone (a row that was deleted meanwhile, a toast that left when its button was pressed):
+      // the sheet that is back on top takes the focus, on the control of it that had it last. Everything else is
+      // inert, so a focus left on <body> would be a keyboard with nowhere to go.
+      const below = sheets[sheets.length - 1]
+      if (below && !below.body.contains(document.activeElement)) {
+        const last = below.last
+        const there = last && last.isConnected && below.body.contains(last) && !last.disabled && last.offsetParent !== null
+        ;(there ? last : below.body).focus({ preventScroll: true })
+      }
     }
     const offEscape = onEscape(shut)
     // A press on the backdrop closes the sheet when it is let go there: closing on the way down would hand the
@@ -249,6 +328,9 @@ export function createLayers() {
       const close = pressed && event.target === wrap
       pressed = false
       if (close) shut()
+    })
+    body.addEventListener('focusin', (event) => {
+      entry.last = event.target
     })
     body.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return
@@ -270,6 +352,7 @@ export function createLayers() {
     shade()
     build(body, shut)
     if (entry.open) {
+      room() // now that the sheet has its contents, and with them its width
       const first = (opts.focus && body.querySelector(opts.focus)) || body
       first.focus({ preventScroll: true }) // a sheet taller than the window opens at its top
     }

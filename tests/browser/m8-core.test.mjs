@@ -81,6 +81,53 @@ function installReaders() {
     },
     banners: () => Array.from(one('banners').children).map((el) => el.getAttribute('data-test')),
     toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), text(one('toast-text', el))]),
+    /** The sheets that are open, bottom to top: [name, whether it is painted, whether the keyboard is in it]. */
+    sheets() {
+      const at = document.activeElement
+      return Array.from(document.querySelectorAll('.pf-sheet')).map((el) => [el.getAttribute('data-test'), el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible', el.contains(at)])
+    },
+    /** The buttons of the sheet `name` that a press at their own middle would reach. */
+    reached(name) {
+      return all(name).flatMap((sheet) => Array.from(sheet.querySelectorAll('button'))).filter((el) => {
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return !!hit && el.contains(hit)
+      }).map((el) => el.getAttribute('data-test'))
+    },
+    /**
+     * In one look: the toasts that are up, and the controls of the sheet on top that a toast lies over. A control
+     * counts as far as it can be seen: what a scrolling box around it cuts off is not there to be covered. `ends`
+     * is where the room of the sheet ends, and `corner` whether the lowest corner of the window still belongs to
+     * the sheet's shade: beside a toast too, a press must not go through to the board.
+     */
+    over() {
+      const sheets = Array.from(document.querySelectorAll('.pf-sheet'))
+      const sheet = sheets[sheets.length - 1]
+      if (!sheet) return null
+      const shade = sheet.parentElement
+      const toasts = all('toast').map((el) => el.getBoundingClientRect())
+      const part = (el) => {
+        const r = el.getBoundingClientRect()
+        const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+        for (let up = el.parentElement; up && shade.contains(up); up = up.parentElement) {
+          const style = getComputedStyle(up)
+          if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+          // what the box lets through: its inside, without its borders (the shade's lower border is where the toasts are)
+          const outer = up.getBoundingClientRect()
+          const cut = { left: outer.left + up.clientLeft, top: outer.top + up.clientTop, right: outer.left + up.clientLeft + up.clientWidth, bottom: outer.top + up.clientTop + up.clientHeight }
+          Object.assign(box, { left: Math.max(box.left, cut.left), top: Math.max(box.top, cut.top), right: Math.min(box.right, cut.right), bottom: Math.min(box.bottom, cut.bottom) })
+        }
+        return box
+      }
+      const controls = Array.from(sheet.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')).filter((el) => el.getClientRects().length > 0)
+      const covered = controls.filter((el) => {
+        const r = part(el)
+        return r.right > r.left && r.bottom > r.top && toasts.some((x) => x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top)
+      }).map((el) => el.getAttribute('data-test'))
+      const s = sheet.getBoundingClientRect()
+      const beside = toasts.length > 0 && toasts.every((x) => x.right <= s.left || x.left >= s.right)
+      return { sheet: sheet.getAttribute('data-test'), toasts: toasts.length, controls: controls.length, covered, beside, ends: Math.round(shade.getBoundingClientRect().top + shade.clientTop + shade.clientHeight), corner: document.elementFromPoint(2, window.innerHeight - 2) === shade, toastTop: toasts.length ? Math.round(Math.min(...toasts.map((x) => x.top))) : null, height: window.innerHeight }
+    },
     theme: () => [document.getElementById('planfile-app').getAttribute('data-theme'), document.getElementById('planfile-app').getAttribute('data-theme-choice')],
     ui() {
       const key = Object.keys(localStorage).find((k) => k.startsWith('planfile:ui:'))
@@ -213,7 +260,10 @@ function coreFixture() {
     tx.remove(gone)
     return { empty, old, inOld, hidden: cards[2].id, overdue: cards[0].id, later: cards[1].id, gone }
   })
-  return { ids, text: fileWith(html, serializeData(store.data())) }
+  const text = fileWith(html, serializeData(store.data()))
+  // the same workspace as another copy of the file left it, a little later: one card renamed
+  store.tx('elsewhere', (tx) => tx.update(cards[0].id, { title: 'Renamed in another copy' }))
+  return { ids, text, elsewhereText: fileWith(html, serializeData(store.data())) }
 }
 
 const core = coreFixture()
@@ -222,6 +272,11 @@ if (!core.text.includes(HEAD)) throw new Error('the fixture does not start its d
 const newerText = core.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
 const docId = /"docId":"([^"]+)"/.exec(core.text)[1]
 const otherDocText = core.text.replace('"docId":"' + docId + '"', '"docId":"' + docId.slice(0, -4) + 'zzzz"')
+/** The page boots connected to a stand-in file that holds `text`. */
+const LINKED = (name, text) => 'window.__fake = window.__makeFakeHandle(' + JSON.stringify(name) + ', ' + JSON.stringify(text) + ', {}); window.__planfileTest = { handleStore: { get: () => window.__fake, put: () => undefined, delete: () => undefined } };'
+/** With window.__hold set, timers of three seconds and more are not started: a toast stays until it is closed. */
+const HOLD = '{ const later = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...rest) => (window.__hold && ms >= 3000 ? 0 : later(fn, ms, ...rest)) };'
+const asFile = (name, text) => ({ name, mimeType: 'text/html', buffer: Buffer.from(text, 'utf8') })
 const PICKER = 'window.__picks = []; window.__pick = null; window.showOpenFilePicker = async () => { window.__picks.push(window.__pick); if (window.__pick === null) throw new DOMException("The user aborted a request.", "AbortError"); return [await window.__t.handle(window.__pick)] };'
 
 try {
@@ -871,6 +926,192 @@ try {
       t.eq((await B(p, 'titles', first)).includes('Written before the reload'), kept, button + (kept ? ': the card written before the reload is back' : ': the card stays away'))
     }
   })
+
+  // =================================================================================================================
+  // Sheets (ctx.layers.sheet). One sheet is seen at a time: while a sheet is on top, the one underneath is not shown
+  // and cannot be reached by Tab or by the pointer; when the one on top closes, the one underneath is back, with the
+  // focus where it was. Tried with every way one sheet opens another.
+  // =================================================================================================================
+  await scenario('one sheet at a time', async () => {
+    b.server.put('/m8-sheets.html', core.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-sheets.html', { init: LINKED('m8-sheets.html', core.text) + HOLD })
+    const d = drive(p)
+    await see(p, 'chip', [], ['linked', 'saved', 'Saved'], 'a page connected to its file')
+    /** Tab, on and back again: the sheets the keyboard was in on the way ('' for anything that is no sheet). */
+    const tabbed = async () => {
+      const seen = new Set()
+      for (const key of [...Array(16).fill('Tab'), ...Array(16).fill('Shift+Tab')]) {
+        await p.keyboard.press(key)
+        seen.add(await inPage(p, () => {
+          const sheet = document.activeElement && document.activeElement.closest('.pf-sheet')
+          return sheet ? sheet.getAttribute('data-test') : ''
+        }))
+      }
+      return Array.from(seen)
+    }
+    const spot = async (name) => {
+      const at = await d.center(d.T(name))
+      return [at.x, at.y]
+    }
+
+    // ---- the merge sheet, and the snapshots opened from it ----
+    await d.T('file-chip').click()
+    await d.T('fm-merge').click()
+    const [chooser] = await Promise.all([p.waitForEvent('filechooser'), d.T('merge-file').click()])
+    await chooser.setFiles(asFile('another copy.html', core.elsewhereText))
+    await d.T('merge-done').waitFor()
+    t.eq(await B(p, 'sheets'), [['merge-sheet', true, true]], 'a merge: its sheet is open, with the keyboard in it')
+    const done = await spot('merge-close')
+    await d.T('merge-snapshots').focus()
+    await p.keyboard.press('Enter')
+    await d.T('snap-item').first().waitFor()
+    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await d.T('merge-done').isVisible(), await d.T('snap-sheet').isVisible()], [[['merge-sheet', false, false], ['snap-sheet', true, true]], false, false, true], '"Snapshots" in the merge sheet, by keyboard: the snapshots are on top, and the merge sheet underneath is not shown: one sheet is seen, not one through the other')
+    t.eq([await tabbed(), await B(p, 'reached', 'merge-sheet')], [['snap-sheet'], []], 'Tab, 16 times on and 16 times back, stays in the snapshots; no button of the merge sheet is where a press could reach it')
+    await p.mouse.click(done[0], done[1])
+    t.eq((await B(p, 'sheets')).map((x) => x[0]).includes('merge-sheet'), true, 'a press where "Done" of the merge sheet stood does not press it: the merge sheet is still open underneath')
+    if ((await B(p, 'count', 'snap-sheet')) > 0) await p.keyboard.press('Escape')
+    await see(p, 'sheets', [], [['merge-sheet', true, true]], 'the snapshots close: the merge sheet is back')
+    t.eq(await B(p, 'focus'), 'merge-snapshots', 'with the keyboard on the button the snapshots were opened from')
+
+    // ---- the conflict journal, opened from the merge sheet with the pointer ----
+    await d.T('merge-journal').click()
+    await d.T('jr-item').first().waitFor()
+    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'merge-sheet')], [[['merge-sheet', false, false], ['jr-sheet', true, true]], false, ['jr-sheet'], []], '"Show what was replaced" opens the conflict journal on top: the merge sheet is not shown and not reached, by Tab or by a press')
+    await p.locator(q('jr-sheet')).locator(q('fs-close')).click()
+    await see(p, 'sheets', [], [['merge-sheet', true, true]], 'the journal is closed with its own button: the merge sheet is back')
+    t.eq(await B(p, 'focus'), 'merge-journal', 'with the keyboard on the button the journal was opened from')
+    await d.T('merge-close').click()
+    await see(p, 'sheets', [], [], '"Done" closes the merge sheet: no sheet is left')
+    t.ok((await B(p, 'focus')) !== null, 'and the keyboard is on a control of the page, not on nothing', String(await B(p, 'focus')))
+
+    // ---- "Manage boards", and the journal opened over it from a toast ----
+    await p.keyboard.press('Escape')
+    await d.T('app-menu').click()
+    await d.T('menu-boards').click()
+    await d.T('boards-sheet').waitFor()
+    await d.T('board-row-desc').first().focus()
+    await inPage(p, () => {
+      window.__hold = true
+    })
+    // an unsaved edit of this page loses to an edit made in the file by hand: a toast says so, and offers "Show"
+    await inPage(p, (id) => {
+      const s = window.planfile.store
+      const title = JSON.stringify(s.get(id).title)
+      s.tx('Rename card', (tx) => tx.update(id, { title: 'Typed here, and not saved yet' }))
+      const text = window.__fake.text
+      const at = text.indexOf('"id":"' + id + '"')
+      const from = text.indexOf('"title":' + title, at)
+      if (at < 0 || from < 0) throw new Error('the card is not in the file as expected')
+      window.__fake.text = text.slice(0, from) + '"title":"Edited by hand in the file"' + text.slice(from + ('"title":' + title).length)
+    }, core.ids.later)
+    const told = p.locator(q('toast') + ':has-text("replaced by a later one")')
+    await told.waitFor()
+    t.eq(await B(p, 'sheets'), [['boards-sheet', true, true]], 'the toast comes up while "Manage boards" is open, and takes nothing from it')
+    await told.locator(q('toast-action')).click()
+    await d.T('jr-item').first().waitFor()
+    t.eq([await B(p, 'sheets'), await d.T('boards-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'boards-sheet')], [[['boards-sheet', false, false], ['jr-sheet', true, true]], false, ['jr-sheet'], []], '"Show" in the toast opens the journal over "Manage boards": the boards are not shown and not reached while it is up')
+    await p.keyboard.press('Escape')
+    await see(p, 'sheets', [], [['boards-sheet', true, true]], 'Escape closes the journal and nothing else: "Manage boards" is back')
+    t.eq(await B(p, 'focus'), 'board-row-desc', 'the toast that opened the journal is gone, so the keyboard goes back to where it was in the sheet: the description it had been on')
+    await p.keyboard.press('Escape')
+    await see(p, 'sheets', [], [], 'the next Escape closes "Manage boards"')
+    t.eq(await B(p, 'focus'), 'app-menu', 'and the keyboard is back on the menu button')
+    await inPage(p, () => {
+      window.__hold = false
+    })
+  })
+
+  // =================================================================================================================
+  // Toasts and sheets. A toast never lies over a control of the sheet on top: where the two would meet, the sheet
+  // ends above the toast for as long as the toast is up. Every sheet of the app, on a phone and on a laptop.
+  // =================================================================================================================
+  for (const [width, height] of [[360, 740], [1280, 800]]) {
+    await scenario('a toast and the sheet on top, ' + width + ' px', async () => {
+      const url = '/m8-toast-' + width + '.html'
+      b.server.put(url, core.text)
+      const p = await open(await b.newContext({ viewport: { width, height }, hasTouch: width === 360 }), url, { init: LINKED(url.slice(1), core.text) + HOLD })
+      const d = drive(p)
+      await see(p, 'chip', [], ['linked', 'saved', 'Saved'], width + ' px: a page connected to its file')
+      const lists = await model(p)
+      const press = (locator) => (width === 360 ? locator.tap() : locator.click())
+      const menu = (opener, row) => async () => {
+        await press(d.T(opener))
+        await press(d.T(row))
+      }
+      // a toast that stays: a card is archived from its menu ("Undo" is offered until the next change)
+      await inPage(p, () => {
+        window.__hold = true
+      })
+      await d.card(lists[0][2][0]).hover()
+      await d.card(lists[0][2][0]).locator(q('card-menu')).click()
+      await d.T('card-menu-archive').click()
+      await d.T('toast').waitFor()
+      const sheets = [
+        ['boards-sheet', menu('app-menu', 'menu-boards')],
+        ['archive-drawer', menu('app-menu', 'menu-archive')],
+        ['shortcuts', menu('app-menu', 'menu-shortcuts')],
+        ['card-dialog', () => press(d.card(lists[0][2][1]).locator(q('card-title')))],
+        ['snap-sheet', menu('file-chip', 'fm-snapshots')],
+        ['jr-sheet', menu('file-chip', 'fm-journal')],
+        ['merge-sheet', menu('file-chip', 'fm-merge')],
+        ['upd-sheet', menu('file-chip', 'fm-update')],
+        ['imp-sheet', menu('file-chip', 'fm-import')],
+      ]
+      const wrong = []
+      const seen = []
+      for (const [name, opens] of sheets) {
+        await opens()
+        await d.T(name).waitFor()
+        await until(p, () => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity))
+        const o = await B(p, 'over')
+        seen.push(name + ' ' + JSON.stringify(o))
+        const fine = o && o.sheet === name && o.toasts === 1 && o.controls > 0 && o.covered.length === 0 && (o.beside || o.ends <= o.toastTop) && o.corner
+        if (!fine) wrong.push(name + ' ' + JSON.stringify(o))
+        await p.keyboard.press('Escape')
+        await until(p, (n) => !document.querySelector('[data-test="' + n + '"]'), name)
+      }
+      t.eq(wrong, [], width + ' px: with a toast up, each sheet in turn ("Manage boards", the archive, the shortcuts, a card, the snapshots, the journal, merge, update, import): the toast lies over no control of it, where the two share a column the sheet ends above the toast, and the window is shaded down to its lowest corner all the same', seen.join('\n'))
+      t.eq(await B(p, 'toasts'), [['info', 'Card archived']], 'the toast was up all the while, and no sheet took it away')
+      // the toast goes: the sheet has the whole height again
+      await menu('app-menu', 'menu-boards')()
+      await d.T('boards-sheet').waitFor()
+      const up = await B(p, 'over')
+      await press(d.T('toast-close'))
+      await until(p, () => window.__b.count('toast') === 0 && window.__b.over().ends === window.innerHeight)
+      const calm = await B(p, 'over')
+      t.eq([up.ends <= up.toastTop, calm.toasts, calm.ends], [true, 0, height], width + ' px: "Manage boards" ends above the toast while it is up, and has the whole height of the window again once the toast is closed')
+      await p.keyboard.press('Escape')
+      await until(p, () => !document.querySelector('[data-test="boards-sheet"]'))
+
+      // Beside the toast the board is not open to a press: the strip the sheet gave up is still its shade. A real
+      // press in the lowest corner, where "Add a card" of the first list lies underneath, closes the sheet as a
+      // press on any other part of the shade does, and reaches nothing of the board.
+      await d.card(lists[0][2][1]).hover()
+      await d.card(lists[0][2][1]).locator(q('card-menu')).click()
+      await d.T('card-menu-archive').click()
+      await until(p, () => window.__b.count('toast') === 1)
+      await menu('app-menu', 'menu-boards')()
+      await d.T('boards-sheet').waitFor()
+      await until(p, () => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity))
+      const strip = await inPage(p, () => {
+        const o = window.__b.over()
+        const toast = document.querySelector('[data-test="toast"]').getBoundingClientRect()
+        // a point in the strip, left of the toast, with something of the board underneath it
+        const x = Math.max(2, Math.round(toast.left / 2))
+        const y = Math.round((o.ends + window.innerHeight) / 2)
+        const shade = document.querySelector('[data-test="boards-sheet"]').parentElement
+        shade.style.visibility = 'hidden'
+        const under = document.elementFromPoint(x, y)
+        shade.style.visibility = ''
+        return { x, y, inStrip: y > o.ends && x < toast.left, on: document.elementFromPoint(x, y) === shade, under: !!(under && under.closest('.pf-board, .pf-canvas, [data-test="list-column"], [data-test="add-list"]')), version: window.planfile.store.version }
+      })
+      await log(p) // what was written so far is read off: from here on the log holds what the press does
+      if (width === 360) await p.touchscreen.tap(strip.x, strip.y)
+      else await p.mouse.click(strip.x, strip.y)
+      await until(p, () => !document.querySelector('[data-test="boards-sheet"]'))
+      t.eq([strip.inStrip, strip.on, await B(p, 'count', 'composer-input'), await log(p), await inPage(p, () => window.planfile.store.version) - strip.version, await B(p, 'focus')], [true, true, 0, [], 0, 'app-menu'], width + ' px: a press beside the toast, below where the sheet ends, is a press on the shade: the sheet closes and gives the focus back, no composer opens on the board underneath, and nothing is written', JSON.stringify(strip))
+    })
+  }
 
   // =================================================================================================================
   // Sizes: the phone, the wide screen, a long list, many lists.

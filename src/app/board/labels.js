@@ -124,7 +124,6 @@ export function mountLabels(ctx) {
   const { store } = ctx
   const nameMax = fieldDef('label', 'name').max
   let view = null // the open picker
-  let undoToast = null // "Undo" after a label was deleted, for as long as undo still means that
 
   const cardOf = (id) => {
     const card = store.get(id)
@@ -349,8 +348,11 @@ export function mountLabels(ctx) {
     const e = view.edit
     const out = {}
     const name = e.name.value
+    // A name is written when it was edited into something else than the field shows of the name in force. (A name
+    // that came from a file with line ends in it shows without them: typed at and put back as it was, it is no change.)
+    const held = e.id && labelOf(e.id) ? (store.value(labelOf(e.id), 'name') || '').replace(/[\r\n]/g, '') : null
     const ran = e.id
-      ? attempt(ctx, 'Edit label', () => editLabel(store, e.id, { name: e.touched.name ? name : undefined, color: e.touched.color ? e.color : undefined }))
+      ? attempt(ctx, 'Edit label', () => editLabel(store, e.id, { name: e.touched.name && name !== held ? name : undefined, color: e.touched.color ? e.color : undefined }))
       : attempt(ctx, 'Create label', () => createLabel(store, { name, color: e.color }, view.cardId), out)
     if (!ran || !view) return // the toast says why; the editor keeps what was typed
     if (!e.id) view.search.value = '' // the new label is in the list, whatever was searched for
@@ -369,16 +371,7 @@ export function mountLabels(ctx) {
     const at = rows.findIndex((row) => row.id === label.id)
     const near = at < 0 ? null : rows[at + 1] || rows[at - 1] || null // the row that takes its place gets the focus
     if (!attempt(ctx, 'Delete label', () => deleteLabel(store, label.id), out)) return
-    if (out.value) {
-      undoToast = ctx.layers.toast('Deleted ' + what + (count ? ', which was on ' + (count === 1 ? '1 card' : count + ' cards') : '') + '.', {
-        key: 'label-deleted',
-        action: 'Undo',
-        onAction: () => {
-          undoToast = null
-          ctx.act('Undo', () => store.undo())
-        },
-      })
-    }
+    if (out.value) ctx.sayUndo('Deleted ' + what + (count ? ', which was on ' + (count === 1 ? '1 card' : count + ' cards') : ''), 'label-deleted')
     if (view) closeEditor(near ? near.id : null)
   }
 
@@ -450,11 +443,4 @@ export function mountLabels(ctx) {
   ctx.hooks.labelPicker = (cardId, anchorEl) => open(cardId, anchorEl)
   ctx.hooks.editLabels = (anchorEl) => open(null, anchorEl)
   ctx.onPaint(() => refresh(true))
-  // "Undo" in the toast undoes the last step, whatever it is: once something else was done, undone or redone, it
-  // would no longer bring the label back, so the toast goes.
-  ctx.planfile.on('change', (event) => {
-    if (!undoToast || !['local', 'undo', 'redo'].includes(event.origin)) return
-    undoToast.close()
-    undoToast = null
-  })
 }

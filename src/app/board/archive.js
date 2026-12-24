@@ -29,49 +29,19 @@ const LIST_ICON = 'M7 4h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 
 export function mountArchive(ctx) {
   const { store, layers } = ctx
   let view = null // the open drawer: its state and the elements that are updated in place
-  let undoToast = null // the toast whose "Undo" still undoes this module's last change
-  let noteToast = null // the toast that said there was nothing to do
   let labelsSeen = []
   let labelEpoch = 0
 
   // ---- toasts ----
 
-  // "Undo" in a toast undoes the newest step, whatever it is: once another change has been made (or undone), the
-  // toast of an earlier one would undo the wrong thing, so it goes away. This module's own change is announced
-  // before its toast is made, so the toast of the change before it is taken down here as well.
-  ctx.planfile.on('change', (event) => {
-    if (!undoToast || (event.origin !== 'local' && event.origin !== 'undo' && event.origin !== 'redo')) return
-    undoToast.close()
-    undoToast = null
-  })
+  /** Say what was done, with Undo: the toast undoes that step, and goes with the next change (ctx.sayUndo). */
+  const done = (text) => ctx.sayUndo(text, 'archive-done')
 
-  function undo() {
-    undoToast = null
-    ctx.act('Undo', () => {
-      const result = store.undo()
-      if (result.skipped && !result.applied) layers.toast('Nothing to undo there: it was changed again since.', { key: 'undo' })
-      else if (result.skipped) layers.toast('Part of it was changed again since, and was left as it is.', { key: 'undo-part' })
-    })
-  }
+  /** Say why nothing was done. */
+  const nothing = (text) => void layers.toast(text, { kind: 'note', key: 'archive-note' })
 
-  /** Say what was done, with Undo. */
-  function done(text) {
-    undoToast = layers.toast(text, { key: 'archive-done', action: 'Undo', onAction: undo })
-  }
-
-  /** Say that there was nothing to do. */
-  function nothing(text) {
-    noteToast = layers.toast(text, { key: 'archive-note' })
-  }
-
-  /** Whether a toast lies over `el`: on a narrow screen the toasts stand where the foot of the drawer stands. */
-  function covered(el) {
-    const a = el.getBoundingClientRect()
-    return Array.from(layers.el.querySelectorAll('[data-test="toast"]')).some((node) => {
-      const b = node.getBoundingClientRect()
-      return b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top
-    })
-  }
+  /** Single-character shortcuts can be switched off (the shortcuts sheet): then R on a row does nothing, and no button names it. */
+  const singleKeys = () => ctx.state.get('singleKeys') !== false
 
   // ---- the hooks (docs/BOARD.md): what the card menu, the list menu, the card dialog and the keyboard call ----
 
@@ -79,14 +49,14 @@ export function mountArchive(ctx) {
     ctx.act('Archive card', () => {
       const n = archiveCards(store, cardIds, { now: ctx.now }).length
       if (n) done(n === 1 ? 'Card archived' : n + ' cards archived')
-      else nothing('Nothing to archive: that card is gone, or already in the archive.')
+      else nothing('Nothing to archive: that card is gone, or already in the archive')
     })
   }
 
   ctx.hooks.archiveList = (listId) => {
     ctx.act('Archive list', () => {
       if (archiveList(store, listId)) done('List archived')
-      else nothing('Nothing to archive: that list is gone, or already in the archive.')
+      else nothing('Nothing to archive: that list is gone, or already in the archive')
     })
   }
 
@@ -130,8 +100,8 @@ export function mountArchive(ctx) {
       const to = store.get(went.list)
       const name = quote(to ? store.value(to, 'name') : '')
       if (!went.moved) done('Card restored to ' + name)
-      else if (went.made) done('This board had no list to take the card, so it was restored to a new list, ' + name + '.')
-      else done((from ? 'Its list ' + quote(store.value(from, 'name')) + ' is archived' : 'Its list is gone') + ', so the card was restored to the end of ' + name + '.')
+      else if (went.made) done('This board had no list to take the card, so it was restored to a new list, ' + name)
+      else done((from ? 'Its list ' + quote(store.value(from, 'name')) + ' is archived' : 'Its list is gone') + ', so the card was restored to the end of ' + name)
     })
   }
 
@@ -155,7 +125,7 @@ export function mountArchive(ctx) {
     ctx.act('Archive completed cards', () => {
       const n = archiveCompleted(store, v.boardId, { now: ctx.now }).length
       if (n) done(n === 1 ? '1 completed card archived' : n + ' completed cards archived')
-      else nothing('No completed cards on this board to archive.')
+      else nothing('No completed cards on this board to archive')
     })
   }
 
@@ -169,12 +139,6 @@ export function mountArchive(ctx) {
     const days = Number(v.ageSelect.value)
     v.pending = days === archiveDays(store) ? null : days
     draw()
-    // The question is about the one step that undo cannot take back, so the archive's own toasts do not lie over
-    // it. (What such a toast offered to undo is still undone with Ctrl+Z, or with the undo button of the board.)
-    if (v.pending === null || !covered(v.cleanAsk)) return
-    if (undoToast) undoToast.close()
-    if (noteToast) noteToast.close()
-    undoToast = noteToast = null
   }
 
   function applyAge() {
@@ -185,8 +149,8 @@ export function mountArchive(ctx) {
     v.pending = null
     ctx.act('Change archive clean-up', () => {
       if (!setArchiveDays(store, days)) return
-      if (!days) done('Clean-up is off: archived cards are kept until you delete them.')
-      else done('Archived cards are now deleted after ' + ageText(days) + '.' + (over ? ' Undo changes the setting back; it does not bring deleted cards back.' : ''))
+      if (!days) done('Clean-up is off: archived cards are kept until you delete them')
+      else done('Archived cards are now deleted after ' + ageText(days) + (over ? '. Undo changes the setting back; it does not bring deleted cards back.' : ''))
     })
     draw()
     v.ageSelect.focus()
@@ -257,7 +221,7 @@ export function mountArchive(ctx) {
   }
 
   const acts = (what) => [
-    button('Restore', { class: 'pf-btn', test: 'archive-restore', icon: 'restore', 'data-act': 'restore', title: 'Put this ' + what + ' back on the board (R)' }),
+    button('Restore', { class: 'pf-btn', test: 'archive-restore', icon: 'restore', 'data-act': 'restore', title: 'Put this ' + what + ' back on the board' + (singleKeys() ? ' (R)' : '') }),
     button('', { class: 'pf-icon-btn pf-arc-del', test: 'archive-delete', icon: 'trash', 'data-act': 'delete', label: 'Delete this ' + what + ' for good (Delete)' }),
   ]
 
@@ -379,7 +343,7 @@ export function mountArchive(ctx) {
       } else if (event.key === 'Enter') {
         const rec = store.get(id)
         if (rec && rec.type === 'card' && ctx.hooks.openCard) ctx.hooks.openCard(id, row)
-      } else if (event.key === 'r' || event.key === 'R') restore(id)
+      } else if ((event.key === 'r' || event.key === 'R') && singleKeys()) restore(id)
       else if (event.key === 'Delete' || event.key === 'Backspace') remove(id)
       else return
       event.preventDefault()
@@ -451,7 +415,7 @@ export function mountArchive(ctx) {
   function openDrawer() {
     if (view) return
     const board = ctx.board()
-    if (!board) return nothing('Open a board first: every board has its own archive.')
+    if (!board) return nothing('Open a board first: every board has its own archive')
     const v = { boardId: board.id, tab: 'cards', query: '', limit: PAGE, more: 0, rows: new Map(), pending: null, ageKey: '', cleanState: '', noteShown: '' }
     view = v
     const fine = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) // no keyboard sliding up over a phone
@@ -531,7 +495,7 @@ export function mountArchive(ctx) {
       row.el.remove()
       v.rows.delete(id)
     }
-    const mode = (frozen ? 'f' : '') + (canOpen ? 'o' : '')
+    const mode = (frozen ? 'f' : '') + (canOpen ? 'o' : '') + (singleKeys() ? 'k' : '')
     let i = 0
     for (const rec of shown) {
       let row = v.rows.get(rec.id)

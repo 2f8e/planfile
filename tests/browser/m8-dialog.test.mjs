@@ -6,6 +6,10 @@
 // the hooks object at the moment the dialog sets its own hook (an accessor on Object.prototype that removes itself),
 // and the tests put small stand-ins there for the pickers and the archive: they record what they were called with.
 // On a build that has the real modules the stand-ins replace them, so this file passes there too.
+//
+// The parts of other modules (ctx.parts.dialog, docs/BOARD.md "Fourth round") are made up here, in the manner of the
+// extras that are to come: a cover, a template notice, an estimate, a section of notes, actions. They need the
+// context itself, so the built file is served with one line more: mountDialog hands its ctx to the page.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +24,10 @@ import { SCHEMA } from '../../src/core/version.js'
 
 const t = suite('m8-dialog')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const html = distText()
+const built = distText()
+const ANCHOR = 'function mountDialog(ctx) {'
+if (built.split(ANCHOR).length !== 2) throw new Error('m8-dialog: the built file does not hold "' + ANCHOR + '" exactly once')
+const html = built.replace(ANCHOR, ANCHOR + '\n  window.__ctx = ctx')
 const q = (name) => '[data-test="' + name + '"]'
 const startedAt = Date.now()
 const HOOKS = ['labelPicker', 'duePicker', 'movePicker', 'archiveCards']
@@ -126,7 +133,424 @@ function installReaders() {
   }
 }
 
+
+// Runs in the page before its scripts, after installReaders: the made-up parts, by name, and what the tests read of
+// them. A part says what it was asked ("build twice c_…"), so that a test can count.
+function installLab() {
+  const el = (tag, attrs, ...kids) => {
+    const node = document.createElement(tag)
+    for (const key of Object.keys(attrs || {})) {
+      if (typeof attrs[key] === 'function') node.addEventListener(key, attrs[key])
+      else if (key === 'text') node.textContent = attrs[key]
+      else node.setAttribute(key === 'test' ? 'data-test' : key, attrs[key])
+    }
+    node.append(...kids)
+    return node
+  }
+  const asked = []
+  const apis = {}
+  const say = (...words) => asked.push(words.join(' '))
+  const ctx = () => window.__ctx
+  const store = () => window.planfile.store
+  const value = (card, field) => store().value(card, field)
+  const write = (label, id, fields) => store().tx(label, (tx) => tx.update(id, fields))
+  /** A popover of a part, hung from `anchor`: each row closes it, with the focus back on the anchor, and then acts. */
+  const rows = (anchor, test, list) =>
+    ctx().layers.open(anchor, (box, close) => {
+      for (const [name, text, act] of list) {
+        const pick = () => {
+          close(true)
+          act()
+        }
+        box.append(el('button', { type: 'button', class: 'pf-menu-item', test: name, role: 'menuitem', text, click: pick }))
+      }
+    }, { test })
+  const HOSTILE = '<img src=x onerror="window.__pwned=1"> "part" ' + 'P'.repeat(70)
+  /** A part that stands in for the action `piece`, and says when it is run. */
+  const stand = (piece, label) => ({ key: 'act-' + piece, zone: 'action', replaces: piece, label, icon: 'star', run: (cardId, btn) => say('run act-' + piece, cardId, btn.getAttribute('data-test')) })
+  const range = (key, more) => ({
+    key,
+    zone: 'meta',
+    replaces: 'due',
+    title: 'Dates',
+    ...more,
+    build(api) {
+      say('build', key, api.cardId)
+      const btn = el('button', { type: 'button', class: 'pf-dlg-value', test: 'part-' + key })
+      return {
+        el: btn,
+        update() {
+          const card = api.card()
+          const due = card ? value(card, 'due') : null
+          btn.textContent = due ? 'Until ' + due : 'Add dates'
+          btn.setAttribute('data-empty', String(!due))
+        },
+      }
+    },
+  })
+  const PARTS = {
+    // ---- zone top: a cover, and a notice with a button that opens another card from inside the dialog ----
+    cover: {
+      key: 'cover',
+      order: 10,
+      zone: 'top',
+      build(api) {
+        say('build cover', api.cardId)
+        const band = el('div', { test: 'part-cover', style: 'height: 64px' })
+        return {
+          el: band,
+          update() {
+            const card = api.card()
+            const cover = card ? value(card, 'cover') : null
+            band.hidden = !cover
+            band.style.background = cover === 'blue' ? 'var(--pf-blue)' : ''
+          },
+        }
+      },
+    },
+    template: {
+      key: 'template',
+      order: 20,
+      zone: 'top',
+      build(api) {
+        say('build template', api.cardId)
+        const next = () => {
+          const card = api.card()
+          const all = card ? store().children(value(card, 'list'), 'card') : []
+          const after = all[all.findIndex((one) => one.id === api.cardId) + 1]
+          if (after) ctx().hooks.openCard(after.id, open)
+        }
+        const open = el('button', { type: 'button', class: 'pf-btn', test: 'part-template-open', text: 'Open the next card', click: next })
+        const notice = el('div', { class: 'pf-dlg-notice', test: 'part-template', role: 'note' }, el('span', { text: 'This is a template card.' }), open)
+        return {
+          el: notice,
+          update() {
+            const card = api.card()
+            notice.hidden = !card || value(card, 'template') !== true
+          },
+        }
+      },
+    },
+    // ---- zone meta ----
+    twice: {
+      key: 'twice',
+      order: 15,
+      zone: 'meta',
+      title: 'Number, twice',
+      build(api) {
+        say('build twice', api.cardId)
+        apis[api.cardId] = api
+        const badge = el('span', { class: 'pf-badge' })
+        const pick = () => rows(btn, 'part-twice-pop', [['part-twice-five', 'Five', () => write('Set estimate', api.cardId, { estimate: 5 })], ['part-twice-none', 'None', () => write('Clear estimate', api.cardId, { estimate: null })]])
+        const btn = el('button', { type: 'button', class: 'pf-dlg-value', test: 'part-twice', 'aria-haspopup': 'true', click: pick }, badge)
+        return {
+          el: btn,
+          update() {
+            say('update twice', api.cardId)
+            const card = api.card()
+            if (!card) return
+            const num = value(card, 'num')
+            const est = value(card, 'estimate')
+            badge.textContent = '#' + num + ' #' + num + (est === null ? '' : ' · ' + est)
+            btn.disabled = api.frozen()
+          },
+        }
+      },
+    },
+    est: {
+      key: 'est',
+      order: 30,
+      zone: 'meta',
+      title: 'Estimate',
+      build(api) {
+        say('build est', api.cardId)
+        const save = (event) => {
+          const card = api.card()
+          if (event.key !== 'Enter' || !card) return
+          event.preventDefault()
+          const next = input.value.trim() === '' ? null : Number(input.value)
+          if (!Number.isNaN(next) && next !== value(card, 'estimate')) write(next === null ? 'Clear estimate' : 'Set estimate', api.cardId, { estimate: next })
+        }
+        const input = el('input', { class: 'pf-input', test: 'part-est', type: 'text', inputmode: 'decimal', 'aria-label': 'Estimate', keydown: save })
+        return {
+          el: input,
+          update() {
+            const card = api.card()
+            if (!card) return
+            const est = value(card, 'estimate')
+            input.disabled = api.frozen()
+            if (document.activeElement !== input) input.value = est === null ? '' : String(est)
+          },
+        }
+      },
+    },
+    none: {
+      key: 'none',
+      order: 12,
+      zone: 'meta',
+      title: 'Never shown',
+      build(api) {
+        say('build none', api.cardId)
+        return null
+      },
+    },
+    shy: {
+      key: 'shy',
+      order: 40,
+      zone: 'meta',
+      title: 'Finished',
+      build(api) {
+        say('build shy', api.cardId)
+        const text = el('span', { class: 'pf-dlg-value', test: 'part-shy' })
+        return {
+          el: text,
+          update() {
+            const card = api.card()
+            const done = !!card && value(card, 'done') === true
+            text.hidden = !done
+            text.textContent = done ? 'Yes, all of it' : ''
+          },
+        }
+      },
+    },
+    who: { key: 'who', order: 50, zone: 'meta', title: 'Members', build: (api) => (api.frozen() ? null : { el: el('button', { type: 'button', class: 'pf-dlg-value', 'data-empty': 'true', test: 'part-who', text: 'Add members' }) }) },
+    sprint: { key: 'sprint', order: 60, zone: 'meta', title: 'Sprint', build: () => ({ el: el('span', { class: 'pf-dlg-value', test: 'part-sprint', text: 'Sprint 12, ends on Friday' }), update() {} }) },
+    // a button named as no selector expects, which goes when it is pressed
+    odd: {
+      key: 'odd',
+      order: 80,
+      zone: 'meta',
+      title: 'Odd',
+      build(api) {
+        const btn = el('button', { type: 'button', class: 'pf-dlg-value', test: 'part-"odd"\\', 'data-empty': 'true', text: 'Finish', click: () => write('Finish card', api.cardId, { done: true }) })
+        return {
+          el: btn,
+          update() {
+            const card = api.card()
+            btn.hidden = !card || value(card, 'done') === true
+          },
+        }
+      },
+    },
+    hostile: { key: 'hostile', order: 70, zone: 'meta', title: HOSTILE, build: () => ({ el: el('span', { class: 'pf-dlg-value', test: 'part-hostile', text: HOSTILE }) }) },
+    // ---- zone main ----
+    notes: {
+      key: 'notes',
+      order: 15,
+      zone: 'main',
+      title: 'Notes',
+      icon: 'pen',
+      build(api) {
+        say('build notes', api.cardId)
+        const echo = el('p', { class: 'pf-dlg-note', test: 'part-notes-echo' })
+        const field = el('textarea', { class: 'pf-input', test: 'part-notes', rows: '2', 'aria-label': 'Notes' })
+        return {
+          el: el('div', { test: 'part-notes-box' }, echo, field),
+          update() {
+            const card = api.card()
+            if (!card) return
+            echo.textContent = 'About ' + value(card, 'title')
+            field.disabled = api.frozen()
+          },
+        }
+      },
+    },
+    talk: {
+      key: 'talk',
+      order: 30,
+      zone: 'main',
+      title: 'Activity',
+      icon: 'comment',
+      build(api) {
+        say('build talk', api.cardId)
+        let newest = false
+        const list = el('ul', { test: 'part-talk' })
+        const draw = () => {
+          const items = api.card() ? store().children(api.cardId, 'check').map((item) => value(item, 'text')) : []
+          list.replaceChildren(...(newest ? items.reverse() : items).map((text) => el('li', { text })))
+        }
+        const flip = () => {
+          newest = !newest
+          sort.setAttribute('aria-pressed', String(newest))
+          draw()
+        }
+        const sort = el('button', { type: 'button', class: 'pf-btn pf-quiet pf-dlg-small', test: 'part-talk-sort', 'aria-pressed': 'false', text: 'Newest first', click: flip })
+        return { el: list, tools: sort, update: draw }
+      },
+    },
+    // ---- zone action ----
+    'cover-act': {
+      key: 'cover',
+      order: 25,
+      zone: 'action',
+      label: 'Cover…',
+      icon: 'image',
+      can: (card) => value(card, 'done') !== true,
+      run(cardId, btn) {
+        say('run cover', cardId, btn.getAttribute('data-test'))
+        rows(btn, 'part-cover-pop', [['part-cover-blue', 'Blue', () => write('Set cover', cardId, { cover: 'blue' })], ['part-cover-none', 'Remove cover', () => write('Remove cover', cardId, { cover: null })]])
+      },
+    },
+    'template-on': { key: 'template-on', order: 60, zone: 'action', label: 'Make template', icon: 'copy', can: (card) => value(card, 'template') !== true, run: (cardId) => write('Make template', cardId, { template: true }) },
+    'template-off': { key: 'template-off', order: 61, zone: 'action', label: 'Stop being a template', icon: 'copy', can: (card) => value(card, 'template') === true, run: (cardId) => write('Stop being a template', cardId, { template: false }) },
+    members: { key: 'members', order: 70, zone: 'action', label: 'Members…', icon: 'user', run() {} },
+    link: { key: 'link', order: 80, zone: 'action', label: 'Copy link', icon: 'link', readOnly: true, run: (cardId, btn) => say('run link', cardId, btn.getAttribute('data-test')) },
+    print: { key: 'print', order: 90, zone: 'action', label: HOSTILE, icon: 'file', readOnly: true, can: () => true, run() {} },
+    // ---- parts that stand in for the dialog's own pieces ----
+    range: range('range'),
+    range2: range('range2'),
+    'range-first': range('range-first', { order: 5 }),
+    tags: { key: 'tags', zone: 'meta', replaces: 'labels', title: 'Tags', build: () => ({ el: el('span', { class: 'pf-dlg-value', test: 'part-tags', text: 'No tags' }) }) },
+    body: { key: 'body', replaces: 'description', title: 'Story', icon: 'text', build: () => ({ el: el('p', { test: 'part-body', text: 'Told elsewhere.' }) }) },
+    list2: { key: 'list2', zone: 'main', replaces: 'checklist', title: 'Steps', icon: 'checks', build: () => ({ el: el('p', { test: 'part-list', text: 'No steps.' }) }) },
+    dates: { key: 'dates', replaces: 'due', label: 'Dates…', icon: 'calendar', run: (cardId, btn) => say('run dates', cardId, btn.getAttribute('data-test')) },
+    'act-labels': stand('labels', 'Tags…'),
+    'act-move': stand('move', 'Send…'),
+    'act-duplicate': stand('duplicate', 'Clone'),
+    'act-archive': stand('archive', 'Put away'),
+    // ---- parts that throw ----
+    'bad-build': {
+      key: 'bad-build',
+      order: 16,
+      zone: 'meta',
+      title: 'Bad build',
+      build(api) {
+        say('build bad-build', api.cardId)
+        throw new Error('build broke')
+      },
+    },
+    'bad-el': { key: 'bad-el', order: 17, zone: 'meta', title: 'Bad element', build: () => ({ update() {} }) },
+    // ---- parts that stand in for a piece of the dialog, and throw ----
+    'bad-range': {
+      key: 'bad-range',
+      zone: 'meta',
+      replaces: 'due',
+      title: 'Dates',
+      build() {
+        throw new Error('range broke')
+      },
+    },
+    'bad-archive': {
+      key: 'bad-archive',
+      replaces: 'archive',
+      label: 'Put away',
+      can() {
+        throw new Error('archive broke')
+      },
+      run() {},
+    },
+    'bad-body': {
+      key: 'bad-body',
+      replaces: 'description',
+      title: 'Story',
+      build(api) {
+        return {
+          el: el('p', { test: 'part-bad-body', text: 'Fine until the card is done.' }),
+          update() {
+            const card = api.card()
+            if (card && value(card, 'done') === true) throw new Error('body broke')
+          },
+        }
+      },
+    },
+    'bad-update': {
+      key: 'bad-update',
+      order: 16,
+      zone: 'main',
+      title: 'Bad update',
+      icon: 'warn',
+      build(api) {
+        say('build bad-update', api.cardId)
+        return {
+          el: el('p', { test: 'part-bad-update', text: 'Fine until the card is done.' }),
+          update() {
+            const card = api.card()
+            if (card && value(card, 'done') === true) throw new Error('update broke')
+          },
+        }
+      },
+    },
+    'bad-can': {
+      key: 'bad-can',
+      order: 26,
+      zone: 'action',
+      label: 'Bad can',
+      can() {
+        throw new Error('can broke')
+      },
+      run() {},
+    },
+    'bad-run': {
+      key: 'bad-run',
+      order: 27,
+      zone: 'action',
+      label: 'Bad run',
+      run() {
+        throw new Error('<img src=x onerror=window.__pwned=1> run broke')
+      },
+    },
+  }
+  const dialog = () => document.querySelector('[data-test="card-dialog"]')
+  const seen = (node) => !!node && node.getClientRects().length > 0
+  const ours = '[data-key], [data-test^="part-"]'
+  const left = (list) => {
+    for (const change of list) for (const node of change.removedNodes) if (node.nodeType === 1 && (node.matches(ours) || node.querySelector(ours))) window.__gone.push(node.getAttribute('data-key') || node.getAttribute('data-test') || node.tagName)
+  }
+  window.__lab = {
+    HOSTILE,
+    /** The parts the dialog is handed from now on, by their names here. */
+    set(names) {
+      const list = ctx().parts.dialog
+      list.length = 0
+      list.push(...names.map((name) => PARTS[name]))
+      asked.length = 0
+    },
+    /** What the parts were asked since the last call; with `word`, the lines that start with it. */
+    asked(word) {
+      const all = asked.splice(0)
+      return word ? all.filter((line) => line.startsWith(word)) : all
+    },
+    /** The keys of what stands in each zone and can be seen, in the order of the page. */
+    zones() {
+      const dlg = dialog()
+      if (!dlg) return null
+      const keys = (sel) => Array.from(dlg.querySelectorAll(sel)).filter(seen).map((node) => node.getAttribute('data-key'))
+      return { top: keys('[data-test="dialog-top"] > *'), meta: keys('[data-test="dialog-meta"] > *'), main: keys('.pf-dlg-main > section'), action: keys('[data-test="dialog-actions"] > button') }
+    },
+    /** The box the dialog made around a part: its heading, what it holds, whether it can be seen. */
+    box(zone, key) {
+      const box = dialog() && dialog().querySelector('[data-test="dialog-part"][data-zone="' + zone + '"][data-key="' + key + '"]')
+      if (!box) return null
+      const head = box.querySelector('h3')
+      return { seen: seen(box), tag: box.tagName, cls: box.className, title: head ? head.textContent : null, head: head ? head.className : null, icon: !!box.querySelector('.pf-dlg-sec-icon svg'), tools: Array.from(box.querySelectorAll('.pf-dlg-tools [data-test]')).map((node) => node.getAttribute('data-test')), text: box.lastElementChild.textContent }
+    },
+    /** Where everything that can be seen in the dialog lies. */
+    rects() {
+      const dlg = dialog()
+      const top = dlg.parentNode.scrollTop
+      return [dlg, ...dlg.querySelectorAll('[data-test]')].filter(seen).map((node) => {
+        const box = node.getBoundingClientRect()
+        return [node.getAttribute('data-test'), node.getAttribute('data-id') || '', [box.left, box.top + top, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(' ')].join(' | ')
+      })
+    },
+    /** From now on, note every piece and every part that is taken out of the page, for whatever reason. */
+    watch() {
+      window.__gone = []
+      if (window.__watch) window.__watch.disconnect()
+      window.__watch = new MutationObserver(left)
+      window.__watch.observe(dialog(), { childList: true, subtree: true })
+    },
+    gone() {
+      left(window.__watch.takeRecords())
+      return window.__gone.splice(0)
+    },
+    /** The api a part was handed for that card: what card() gives now, and close(). */
+    api: (id, what) => (what === 'close' ? apis[id].close() : apis[id].card() ? apis[id].card().id : null),
+  }
+}
+
 const B = (page, method, ...args) => page.evaluate(([m, a]) => window.__b[m](...a), [method, args])
+const L = (page, method, ...args) => page.evaluate(([m, a]) => window.__lab[m](...a), [method, args])
 const inPage = (page, fn, arg) => page.evaluate(fn, arg)
 const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
 
@@ -134,6 +558,12 @@ const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, {
 async function see(page, method, args, want, name) {
   await until(page, ([m, a, w]) => JSON.stringify(window.__b[m](...a)) === w, [method, args, JSON.stringify(want)])
   return t.eq(await B(page, method, ...args), want, name)
+}
+
+/** The same for what the made-up parts say of the dialog (window.__lab). */
+async function seeL(page, method, args, want, name) {
+  await until(page, ([m, a, w]) => JSON.stringify(window.__lab[m](...a)) === w, [method, args, JSON.stringify(want)])
+  return t.eq(await L(page, method, ...args), want, name)
 }
 
 /** The change events since the last call, as `origin:label`. */
@@ -164,7 +594,7 @@ const pages = []
 const b = await launch()
 
 async function open(ctx, url) {
-  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' })
+  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();(' + installLab.toString() + ')();' })
   page.setDefaultTimeout(8000)
   page.warnings = []
   page.on('console', (m) => {
@@ -244,11 +674,15 @@ function drive(page) {
   return { T, card, item, openBy, openHook, closed, reset, tabTo, center }
 }
 
+/** What a scenario that broke off half way leaves behind is cleared away, so that the next one fails for its own reasons only. */
+let tidy = async () => {}
+
 async function scenario(name, fn) {
   try {
     await fn()
   } catch (err) {
     t.ok(false, name + ': ran to the end', String((err && err.stack) || err))
+    await tidy().catch(() => {})
   }
 }
 
@@ -310,9 +744,15 @@ function dialogFixture() {
     const inOld = tx.create('card', { list: old, title: 'In an archived list' })
     const far = store.children(second.id, 'list')[0]
     const elsewhere = tx.create('card', { list: far.id, title: 'On the other board' })
-    return { work, other, rich, items, plain, hostile, hostileItem, evil, victim, victimItems, keys, saver, gone, soon, later, finished, archived, old, inOld, elsewhere }
+    // cards for the parts of other modules (ctx.parts.dialog): the second has what a cover, a template notice and
+    // an estimate show
+    const partsList = tx.create('list', { board: board.id, name: 'Parts' })
+    const [part1, part2, part3, part4, part5, part6] = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'].map((word) => tx.create('card', { list: partsList, title: word + ' of the parts' }))
+    tx.update(part2, { cover: 'blue', template: true, estimate: 3 })
+    for (const text of ['Older', 'Newer']) tx.create('check', { card: part2, text })
+    return { work, other, rich, items, plain, hostile, hostileItem, evil, victim, victimItems, keys, saver, gone, soon, later, finished, archived, old, inOld, elsewhere, partsList, part1, part2, part3, part4, part5, part6, board: board.id, second: second.id }
   })
-  const names = { labels: [labels[0], labels[3]].map((l) => [store.value(l, 'color'), store.value(l, 'name')]), second: store.value(second, 'name'), far: store.value(store.children(second.id, 'list')[0], 'name'), spare: labels[1].id }
+  const names = { first: store.value(board, 'name'), labels: [labels[0], labels[3]].map((l) => [store.value(l, 'color'), store.value(l, 'name')]), second: store.value(second, 'name'), far: store.value(store.children(second.id, 'list')[0], 'name'), spare: labels[1].id }
   // a card whose list is gone: the file can hold one (docs/API.md, orphans), no transaction can make one
   const raw = JSON.parse(JSON.stringify(store.data()))
   raw.records.push({ id: 'c_orphan', type: 'card', list: 'l_gone', title: 'Orphaned card', c: raw.hlc, pos: 'a0' })
@@ -343,6 +783,11 @@ try {
   await page.waitForSelector(q('card-tile') + '[data-id="' + ids.rich + '"]')
   await standIns(page, true)
   await log(page)
+  tidy = async () => {
+    await page.keyboard.press('Escape') // a popover or an input that was left open
+    await reset()
+    await L(page, 'set', [])
+  }
 
   await scenario('opening, looking, closing', async () => {
     t.eq([await inPage(page, () => typeof window.__hooks.openCard), await B(page, 'count', 'card-dialog')], ['function', 0], 'the dialog sets the hook openCard, and nothing is open at first')
@@ -474,6 +919,72 @@ try {
       t.ok(due[0] === state && (word ? due[1].includes(word) : !/Overdue|Due soon|Done/.test(due[1])), 'the due badge of a card that is ' + state + ' says so', JSON.stringify(due))
       await reset()
     }
+  })
+
+  // =================================================================================================================
+  // U5: the times in the foot are the record's own.
+  // =================================================================================================================
+  await scenario('U5: the times in the foot', async () => {
+    /** What the foot says under that name: its words, and the instant and the tooltip of its <time>. null: not shown. */
+    const shownTime = (name) =>
+      inPage(page, (n) => {
+        const el = document.querySelector('[data-test="card-dialog"] [data-test="' + n + '"]')
+        const time = el && el.querySelector('time')
+        return time && el.getClientRects().length > 0 ? { says: el.textContent, datetime: time.getAttribute('datetime'), title: time.getAttribute('title') } : null
+      }, name)
+    /** What the foot has to say of that moment: by the rule of the dialog, in the words of the device the page runs on. */
+    const wanted = (word, ms) =>
+      inPage(page, ([w, at]) => ({ says: w + ' ' + new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), datetime: new Date(at).toISOString(), title: new Date(at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }) }), [word, ms])
+    const record = (id) =>
+      inPage(page, (x) => {
+        const s = window.planfile.store
+        const r = s.get(x)
+        return r ? { c: r.c, done: s.value(r, 'done') === true, doneAt: s.value(r, 'doneAt') || null } : null
+      }, id)
+    const pageNow = () => inPage(page, () => Date.now())
+    const found = (title) => inPage(page, (x) => (window.planfile.store.list('card').find((c) => window.planfile.store.value(c, 'title') === x) || {}).id || null, title)
+
+    // a card made by typing
+    const TITLE = 'Typed a moment ago'
+    const before = await pageNow()
+    await page.locator(q('list-column') + '[data-id="' + ids.work + '"] ' + q('composer-open')).click()
+    await page.keyboard.type(TITLE)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction((x) => window.planfile.store.list('card').some((c) => window.planfile.store.value(c, 'title') === x), TITLE)
+    const after = await pageNow()
+    const made = await found(TITLE)
+    await page.keyboard.press('Escape') // the composer, which stays open for the next card
+    await card(made).waitFor()
+    await log(page)
+    await openBy(made)
+    const rec = await record(made)
+    const madeAt = parseInt(rec.c.slice(0, 9), 36) // docs/FORMAT.md section 6: a stamp starts with its time, nine digits of base 36
+    t.eq([await shownTime('dialog-created'), await shownTime('dialog-completed'), rec.done], [await wanted('Created', madeAt), null, false], 'U5: a card typed into the composer and opened by a click says "Created" with the moment of its own record\'s stamp: to the minute in the words of the device, the instant itself in datetime, the exact time in the tooltip; it says nothing of completing')
+    t.ok(before <= madeAt && madeAt <= after, 'U5: and the stamp of the record is the moment the card was typed', JSON.stringify([before, madeAt, after]))
+
+    // its tick
+    await T('dialog-done').click()
+    await page.waitForFunction((x) => !!window.planfile.store.value(window.planfile.store.get(x), 'doneAt') && window.__b.dlg().times.includes('dialog-completed'), made)
+    const ticked = await pageNow()
+    const done = await record(made)
+    const doneAt = Date.parse(done.doneAt)
+    t.eq([await shownTime('dialog-completed'), await shownTime('dialog-created'), done.done, await log(page)], [await wanted('Completed', doneAt), await wanted('Created', madeAt), true, ['local:Mark card done']], 'U5: its tick clicked: "Completed" appears and says exactly doneAt of the record, in words, in datetime and in the tooltip; "Created" is as it was')
+    t.ok(after <= doneAt && doneAt <= ticked, 'U5: and doneAt of the record is the moment of the click', JSON.stringify([after, done.doneAt, ticked]))
+
+    // the tick once more
+    await T('dialog-done').click()
+    await until(page, () => !window.__b.dlg().times.includes('dialog-completed'))
+    t.eq([await shownTime('dialog-completed'), await shownTime('dialog-created'), await record(made), await log(page)], [null, await wanted('Created', madeAt), { c: rec.c, done: false, doneAt: null }, ['local:Mark card not done']], 'U5: the tick clicked again: "Completed" is gone, as doneAt is from the record; "Created" stays')
+
+    // what is shown is the record, not the moment of the paint: Undo brings the first doneAt back, and that is what the foot says
+    await inPage(page, () => window.planfile.store.undo())
+    await until(page, () => window.__b.dlg().times.includes('dialog-completed'))
+    t.eq([await shownTime('dialog-completed'), (await record(made)).doneAt, await log(page)], [await wanted('Completed', doneAt), done.doneAt, ['undo:Mark card not done']], 'U5: Undo of that brings the card back as done at the moment it was first ticked, and "Completed" says that moment again, not the time of the undo')
+
+    await reset()
+    await outside(page, (tx, id) => tx.remove(id), made)
+    await page.waitForFunction((x) => !document.querySelector('[data-test="card-tile"][data-id="' + x + '"]'), made)
+    await reset()
   })
 
   await scenario('description', async () => {
@@ -810,8 +1321,8 @@ try {
       const list = s.children(s.value(s.get(orig), 'list'), 'card').map((r) => r.id)
       return { after: list.indexOf(dup) - list.indexOf(orig), num: s.value(s.get(dup), 'num'), seq: s.list('workspace')[0] ? s.value(s.list('workspace')[0], 'cardSeq') : null, max: Math.max(...s.list('card').map((r) => s.value(r, 'num') || 0)) }
     }, [id, copy])
-    t.eq([await log(page), (await cardOf(page, copy)).title, stored.after, stored.num === stored.max, (await checksOf(page, copy)).map((x) => [x[1], x[2]]), (await cardOf(page, copy)).desc], [['local:Duplicate card'], 'Typed title (copy)', 1, true, [['Cc renamed', true], ['Bb', false]], '- [x] typed task'], 'Duplicate copies the card with its description and checklist, right below the original, under a fresh number, in one transaction')
-    t.eq([(await B(page, 'dlg')).title, (await B(page, 'dlg')).num, await B(page, 'focus'), await said(page, 'Card duplicated. This is the copy, #' + stored.num + '.')], ['Typed title (copy)', '#' + stored.num, ['dialog-title', copy], true], 'the dialog goes on with the copy and says so')
+    t.eq([await log(page), (await cardOf(page, copy)).title, stored.after, stored.num === stored.max, (await checksOf(page, copy)).map((x) => [x[1], x[2]]), (await cardOf(page, copy)).desc], [['local:Duplicate card'], 'Typed title', 1, true, [['Cc renamed', true], ['Bb', false]], '- [x] typed task'], 'Duplicate copies the card with its title, description and checklist, right below the original, under a fresh number, in one transaction')
+    t.eq([(await B(page, 'dlg')).title, (await B(page, 'dlg')).num, await B(page, 'focus'), (await B(page, 'toasts')).filter((x) => /duplicate|copy/i.test(x[1])), await page.locator(q('toast') + ':has-text("Card duplicated") ' + q('toast-action')).allTextContents()], ['Typed title', '#' + stored.num, ['dialog-title', copy], [['info', 'Card duplicated']], ['Undo']], 'the dialog goes on with the copy, whose number its head shows; one toast says "Card duplicated" and offers Undo')
     await tabTo('dialog-act-archive')
     await page.keyboard.press('Enter')
     await closed()
@@ -901,7 +1412,7 @@ try {
     await outside(page, (tx, card) => tx.remove(card), id)
     await closed()
     await until(page, () => window.__b.focus() !== null)
-    t.eq([await B(page, 'count', 'card-dialog'), await said(page, 'The card you had open was deleted.'), await log(page), await B(page, 'inCanvas')], [0, true, ['local:From elsewhere'], true], 'when the card is deleted elsewhere the dialog closes with a toast, writes nothing, and the focus goes to the canvas')
+    t.eq([await B(page, 'count', 'card-dialog'), await B(page, 'toasts'), await log(page), await B(page, 'inCanvas')], [0, [['note', 'The card you had open was deleted']], ['local:From elsewhere'], true], 'when the card is deleted elsewhere the dialog closes with one toast that says why, writes nothing, and the focus goes to the canvas')
     const n0 = await inPage(page, () => window.__escapes || 0)
     await page.keyboard.press('Escape')
     t.eq((await inPage(page, () => window.__escapes || 0)) - n0, 1, 'and no Escape handler of the dialog is left behind')
@@ -1031,7 +1542,402 @@ try {
     await once('a deleted checklist', 'local:Delete checklist', () => T('dialog-check-clear').click())
     await once('a duplicate', 'local:Duplicate card', () => T('dialog-act-duplicate').click())
     const file = await inPage(page, async (name) => window.__t.dataOf(await window.__t.read(name)).records.filter((r) => r.type === 'card' && /^Saved once/.test(r.title)).map((r) => r.title).sort(), FILE)
-    t.eq(file, ['Saved once', 'Saved once (copy)'], 'and the file holds what the dialog shows')
+    t.eq(file, ['Saved once', 'Saved once'], 'and the file holds what the dialog shows: the card and its copy, under one title')
+    await reset()
+  })
+
+  // =================================================================================================================
+  // The parts of other modules (ctx.parts.dialog, docs/BOARD.md "Fourth round"), made up by this test.
+  // =================================================================================================================
+  const OWN = { top: [], meta: ['labels', 'due'], main: ['description', 'checklist'], action: ['labels', 'due', 'move', 'duplicate', 'archive'] }
+  const numOf = async (id) => (await cardOf(page, id)).num
+  const undo = (p = page) => inPage(p, () => void window.planfile.store.undo())
+  /** How many of the made-up surfaces of that name are in the page. */
+  const partCount = (p, name) => inPage(p, (n) => document.querySelectorAll('[data-test="' + n + '"]').length, name)
+  /** Dismiss the toasts that are up (an undo says "Undone: …"), so that the next thing said can be counted. */
+  const hush = async (p = page) => {
+    while ((await p.locator(q('toast-close')).count()) > 0) await p.locator(q('toast-close')).first().click()
+  }
+
+  await scenario('parts: where they stand', async () => {
+    const [p1, p2] = [ids.part1, ids.part2]
+    await openBy(p1)
+    t.eq([await L(page, 'zones'), await B(page, 'visible', 'dialog-top'), await B(page, 'count', 'dialog-part')], [OWN, false, 0], 'with no parts the dialog holds its own pieces: two boxes, two sections, five actions, and no band at the top')
+    const bare = await L(page, 'rects')
+    await reset()
+
+    // parts that show nothing for this card leave the dialog as it is
+    await L(page, 'set', ['template-off', 'shy', 'none', 'template', 'cover'])
+    await openBy(p1)
+    t.eq([await L(page, 'zones'), await B(page, 'visible', 'dialog-top'), JSON.stringify(await L(page, 'rects')) === JSON.stringify(bare) && bare.length], [OWN, false, bare.length], 'parts that show nothing for a card (build gives null, the element is hidden, can() says no) leave no box, no band, no button: everything lies where it lies without them')
+    t.eq([await L(page, 'box', 'meta', 'none'), (await L(page, 'box', 'meta', 'shy')).seen, await B(page, 'visible', 'dialog-act-template-off')], [null, false, false], 'a part whose build gives null has no box at all; one that hides its element has a hidden box, an action that cannot be done a hidden button')
+    await reset()
+
+    // every zone, in order
+    await L(page, 'set', ['talk', 'link', 'template-off', 'template-on', 'cover-act', 'notes', 'shy', 'none', 'est', 'twice', 'template', 'cover'])
+    await openBy(p1)
+    t.eq(await L(page, 'asked', 'build'), ['cover', 'template', 'none', 'twice', 'est', 'shy', 'notes', 'talk'].map((key) => 'build ' + key + ' ' + p1), 'opening a card builds each part once, for that card, zone by zone in the order of the dialog')
+    t.eq(await L(page, 'zones'), { top: [], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-on', 'link'] }, 'a part stands in its zone by its order: 15 between the first piece and the second, 25 between the second action and the third, 30 and more after the last')
+    const n1 = await numOf(p1)
+    t.eq(await L(page, 'box', 'meta', 'twice'), { seen: true, tag: 'DIV', cls: 'pf-dlg-field', title: 'Number, twice', head: 'pf-dlg-label', icon: false, tools: [], text: '#' + n1 + ' #' + n1 }, 'a part of zone meta is a box as "Labels" is one: the part\'s title as the quiet heading, and under it the element it built')
+    t.eq(await L(page, 'box', 'main', 'notes'), { seen: true, tag: 'SECTION', cls: 'pf-dlg-sec', title: 'Notes', head: 'pf-dlg-sec-title', icon: true, tools: [], text: 'About First of the parts' }, 'a part of zone main is a section as "Description" is one: icon, heading, and its element set in under them')
+    t.eq((await L(page, 'box', 'main', 'talk')).tools, ['part-talk-sort'], 'what a section gives as `tools` stands at the right of its heading')
+    const like = await inPage(page, () => {
+      const dlg = document.querySelector('[data-test="card-dialog"]')
+      const look = (el) => {
+        const cs = getComputedStyle(el)
+        const box = el.getBoundingClientRect()
+        return [cs.font, cs.color, Math.round(box.left), Math.round(box.height)].join(' | ')
+      }
+      const at = (sel) => dlg.querySelector(sel)
+      const top = (sel) => Math.round(at(sel).getBoundingClientRect().top)
+      return {
+        heading: look(at('[data-key="twice"] h3')).split(' | ').slice(0, 2).join() === look(at('[data-key="labels"] h3')).split(' | ').slice(0, 2).join(),
+        row: [top('[data-key="labels"] h3') === top('[data-key="twice"] h3'), top('[data-test="dialog-labels"]') === top('[data-test="part-twice"]')],
+        high: [at('[data-test="part-twice"]').offsetHeight, at('[data-test="dialog-labels"]').offsetHeight, at('[data-test="part-est"]').offsetHeight],
+        title: look(at('[data-key="notes"] h3')) === look(at('[data-key="description"] h3')),
+        left: [Math.round(at('[data-test="part-notes-box"]').getBoundingClientRect().left) === Math.round(at('[data-test="dialog-desc-add"]').getBoundingClientRect().left), Math.round(at('[data-test="dialog-act-cover"]').getBoundingClientRect().left) === Math.round(at('[data-test="dialog-act-move"]').getBoundingClientRect().left)],
+        button: [at('[data-test="dialog-act-cover"]').offsetHeight, at('[data-test="dialog-act-cover"]').offsetWidth === at('[data-test="dialog-act-move"]').offsetWidth, at('[data-test="dialog-act-cover"]').className === at('[data-test="dialog-act-move"]').className, !!at('[data-test="dialog-act-cover"] svg')],
+      }
+    })
+    t.eq(like, { heading: true, row: [true, true], high: [32, 32, 32], title: true, left: [true, true], button: [32, true, true, true] }, 'and they look the part: the same headings on the same lines, values and a field 32 px high, the section set in as the description is, the action a button like "Move" with its icon')
+    await T('dialog-act-link').click()
+    t.eq([await L(page, 'asked', 'run'), await log(page)], [['run link ' + p1 + ' dialog-act-link'], []], 'an action is run with the card and its own button; what it does not write is not written')
+    await reset()
+
+    // a card with a cover and a template mark: the band at the top
+    await openBy(p2)
+    const n2 = await numOf(p2)
+    t.eq([await L(page, 'zones'), (await L(page, 'box', 'meta', 'twice')).text, (await B(page, 'field', 'part-est')).value, (await L(page, 'box', 'top', 'template')).text], [{ top: ['cover', 'template'], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-off', 'link'] }, '#' + n2 + ' #' + n2 + ' · 3', '3', 'This is a template card.Open the next card'], 'for another card the parts show what that card has: a cover and a notice in the band at the top, its estimate, and the action that fits')
+    const band = await inPage(page, () => {
+      const dlg = document.querySelector('[data-test="card-dialog"]')
+      const box = (name) => dlg.querySelector('[data-test="' + name + '"]').getBoundingClientRect()
+      const [sheet, top, cover, note, head] = [dlg.getBoundingClientRect(), box('dialog-top'), box('part-cover'), box('part-template'), dlg.querySelector('.pf-dlg-head').getBoundingClientRect()]
+      const cs = getComputedStyle(dlg.querySelector('[data-test="dialog-top"]'))
+      return { edge: [top.left - sheet.left, top.top - sheet.top, top.width - sheet.width], cover: [cover.left - sheet.left, cover.top - sheet.top, cover.width - sheet.width, cover.height], order: cover.bottom <= note.top && note.bottom <= head.top, inside: note.left >= sheet.left + 12 && note.right <= sheet.right - 12, round: [cs.borderTopLeftRadius === getComputedStyle(dlg).borderTopLeftRadius, cs.overflow, parseFloat(cs.borderTopLeftRadius) > 0] }
+    })
+    t.eq(band, { edge: [0, 0, 0], cover: [0, 0, 0, 64], order: true, inside: true, round: [true, 'hidden', true] }, 'the band lies across the top of the sheet, edge to edge and cut to its round corners; its parts stand below one another, above the title')
+    await L(page, 'asked')
+    await T('dialog-act-template-off').click()
+    await seeL(page, 'zones', [], { top: ['cover'], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-on', 'link'] }, 'an action of a part writes: the notice goes, and the other action is offered in its place')
+    t.eq([await log(page), await B(page, 'focus'), await L(page, 'asked', 'build')], [['local:Stop being a template'], ['card-dialog', p2], []], 'that was one transaction under its label; the button that was pressed is gone, so the focus is on the dialog, not on the page; nothing was built again')
+    await undo()
+    await seeL(page, 'zones', [], { top: ['cover', 'template'], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-off', 'link'] }, 'and one Undo takes it back')
+    await reset()
+
+    // a part that arrives while a card is open is there at the next opening
+    await L(page, 'set', ['twice'])
+    await openBy(p1)
+    await inPage(page, () => window.__ctx.parts.dialog.push({ key: 'late', zone: 'meta', order: 90, title: 'Late', build: () => ({ el: Object.assign(document.createElement('span'), { className: 'pf-dlg-value', textContent: 'Here now' }) }) }))
+    await outside(page, (tx, id) => tx.update(id, { estimate: 1 }), p1)
+    await until(page, () => /· 1$/.test(window.__lab.box('meta', 'twice').text))
+    t.eq((await L(page, 'zones')).meta, ['labels', 'twice', 'due'], 'a part that is handed over while a card is open does not change the dialog under the user')
+    await reset()
+    await openBy(p1)
+    t.eq([(await L(page, 'zones')).meta, (await L(page, 'box', 'meta', 'late')).text], [['labels', 'twice', 'due', 'late'], 'Here now'], 'it is there the next time a card is opened')
+    await undo()
+    await reset()
+
+    // The workspace turns read-only while a card is open: a newer file arrives. No gesture of this page does that,
+    // so the context is told to say so, and to ask for a paint.
+    await L(page, 'set', ['cover-act', 'link'])
+    await openBy(p1)
+    t.eq((await L(page, 'zones')).action, ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'link'], 'two actions of parts among the dialog\'s own, one of them for a read-only workspace too')
+    await inPage(page, () => {
+      window.__was = window.__ctx.frozen
+      window.__ctx.frozen = () => true
+      window.__ctx.schedule()
+    })
+    await seeL(page, 'zones', [], { top: [], meta: [], main: [], action: ['link'] }, 'when the workspace turns read-only under an open card, the actions that write go at the next paint, a part\'s as the dialog\'s own; the one that says readOnly: true stays')
+    await inPage(page, () => {
+      window.__ctx.frozen = window.__was
+      window.__ctx.schedule()
+    })
+    await seeL(page, 'zones', [], { top: [], meta: ['labels', 'due'], main: ['description', 'checklist'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'link'] }, 'and they are back when it can be written again')
+    await reset()
+  })
+
+  await scenario('parts: built once, updated at every paint, never taken out under the focus', async () => {
+    const p2 = ids.part2
+    await L(page, 'set', ['cover', 'twice', 'est', 'shy', 'notes', 'talk', 'cover-act'])
+    await openBy(p2)
+    await L(page, 'asked')
+    await L(page, 'watch')
+    await T('part-est').click()
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('12')
+    await page.keyboard.press('ArrowLeft')
+    const made = await outside(page, (tx, [card, label]) => {
+      tx.update(card, { title: 'Second, renamed elsewhere', labels: [label], due: '2099-05-05' })
+      return tx.create('check', { card, text: 'Newest' })
+    }, [p2, fx.names.spare])
+    await see(page, 'text', ['dialog-title'], 'Second, renamed elsewhere', 'a change from elsewhere is drawn while a field of a part is being typed into')
+    const asked = await L(page, 'asked')
+    t.eq([asked.filter((line) => line.startsWith('build')), asked.filter((line) => line === 'update twice ' + p2).length > 0, await inPage(page, () => Array.from(document.querySelectorAll('[data-test="part-talk"] li')).map((li) => li.textContent)), (await L(page, 'box', 'main', 'notes')).text], [[], true, ['Older', 'Newer', 'Newest'], 'About Second, renamed elsewhere'], 'the parts were not built again: each was updated after the paint, and shows what the store has now')
+    t.eq([await B(page, 'field', 'part-est'), await L(page, 'gone')], [{ value: '12', focused: true, caret: [1, 1] }, []], 'the field kept its text, the focus and the caret, and no piece and no part was taken out of the page')
+    await page.keyboard.press('Enter')
+    await until(page, () => window.__lab.box('meta', 'twice').text.endsWith(' · 12'))
+    t.eq([await log(page), await B(page, 'focus'), (await L(page, 'box', 'meta', 'twice')).text.endsWith(' · 12')], [['local:From elsewhere', 'local:Set estimate'], ['part-est', p2], true], 'Enter in the field saves in one transaction; the focus stays in the field and the other part shows the new number')
+
+    // boxes come and go around a part that has the focus
+    await T('part-notes').click()
+    await page.keyboard.type('half a note')
+    await page.keyboard.press('ArrowLeft')
+    await outside(page, (tx, card) => tx.update(card, { done: true, doneAt: new Date().toISOString(), cover: null }), p2)
+    await seeL(page, 'zones', [], { top: [], meta: ['labels', 'twice', 'due', 'est', 'shy'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'move', 'duplicate', 'archive'] }, 'the card is finished elsewhere and loses its cover: a box appears, the band and an action go')
+    t.eq([await B(page, 'field', 'part-notes'), await L(page, 'gone'), (await L(page, 'box', 'meta', 'shy')).text], [{ value: 'half a note', focused: true, caret: [10, 10] }, [], 'Yes, all of it'], 'the part being typed into kept its text, focus and caret: boxes are shown and hidden, never taken out and put back')
+    await page.keyboard.press('Escape')
+    await closed()
+    t.eq([await B(page, 'count', 'card-dialog'), await B(page, 'focus')], [0, ['card-tile', p2]], 'Escape in a field of a part that keeps no Escape for itself closes the dialog, with the focus back on the tile')
+    await undo()
+    await undo()
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).title === 'Second of the parts', p2)
+    await reset()
+  })
+
+  await scenario('parts: what they open, and where the focus goes', async () => {
+    const p3 = ids.part3
+    await L(page, 'set', ['cover', 'twice', 'cover-act'])
+    await openBy(p3)
+    await L(page, 'asked')
+    await T('part-twice').click()
+    t.eq([await partCount(page, 'part-twice-pop'), await B(page, 'focus')], [1, ['part-twice-five', null]], 'a box of a part opens a popover of its own, hung from its button')
+    await page.keyboard.press('Escape')
+    t.eq([await partCount(page, 'part-twice-pop'), await B(page, 'count', 'card-dialog'), await B(page, 'focus')], [0, 1, ['part-twice', p3]], 'Escape closes the popover and nothing more; the focus is back on the button it hung from')
+    await T('part-twice').click()
+    await page.locator(q('part-twice-five')).click()
+    await until(page, (id) => window.planfile.store.get(id).estimate === 5, p3)
+    t.eq([await partCount(page, 'part-twice-pop'), await log(page), await B(page, 'focus')], [0, ['local:Set estimate'], ['part-twice', p3]], 'a choice closes it, writes one transaction, and the focus is on the button again')
+
+    await T('dialog-act-cover').click()
+    t.eq([await L(page, 'asked', 'run'), await partCount(page, 'part-cover-pop'), await inPage(page, () => document.querySelector('[data-test="dialog-act-cover"]').getAttribute('aria-expanded'))], [['run cover ' + p3 + ' dialog-act-cover'], 1, 'true'], 'an action is handed its own button, and what it opens hangs from that')
+    await page.locator(q('part-cover-blue')).click()
+    await seeL(page, 'zones', [], { top: ['cover'], meta: ['labels', 'twice', 'due'], main: ['description', 'checklist'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive'] }, 'the choice is made: the cover shows in the band at the top')
+    t.eq([await log(page), await B(page, 'focus')], [['local:Set cover'], ['dialog-act-cover', p3]], 'in one transaction, with the focus back on the action')
+
+    // the action goes while its popover is open
+    await T('dialog-act-cover').click()
+    await page.waitForSelector(q('part-cover-pop'))
+    await outside(page, (tx, card) => tx.update(card, { done: true }), p3)
+    await until(page, () => document.querySelectorAll('[data-test="part-cover-pop"]').length === 0)
+    t.eq([await partCount(page, 'part-cover-pop'), await B(page, 'visible', 'dialog-act-cover'), await B(page, 'focus')], [0, false, ['card-dialog', p3]], 'when an action can no longer be done while its popover is open, the popover goes with the button, and the focus is on the dialog, not on the page')
+    await undo()
+    await until(page, () => window.__b.visible('dialog-act-cover'))
+    await log(page)
+
+    // the card goes while a popover of a part is open
+    await hush()
+    await T('part-twice').click()
+    await page.waitForSelector(q('part-twice-pop'))
+    await outside(page, (tx, card) => tx.remove(card), p3)
+    await closed()
+    await until(page, () => window.__b.focus() !== null)
+    t.eq([await B(page, 'count', 'card-dialog'), await partCount(page, 'part-twice-pop'), await B(page, 'toasts'), await B(page, 'inCanvas'), await log(page)], [0, 0, [['note', 'The card you had open was deleted']], true, ['local:From elsewhere']], 'when the card is deleted elsewhere while a popover of a part is open, dialog and popover close, one toast says why, and the focus is on the board')
+    await undo()
+    await page.waitForSelector(q('card-tile') + '[data-id="' + p3 + '"]')
+    await undo()
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).estimate === undefined || window.planfile.store.get(id).estimate === null, p3)
+    await reset()
+  })
+
+  await scenario('parts: by keyboard alone', async () => {
+    const [p4, p5] = [ids.part4, ids.part5]
+    await L(page, 'set', ['template', 'twice', 'est', 'cover-act', 'template-on', 'template-off'])
+    await card(p4).focus()
+    await page.keyboard.press('Enter')
+    await see(page, 'focus', [], ['card-dialog', p4], 'Enter on the tile opens the card')
+    await L(page, 'asked')
+    await tabTo('part-twice')
+    await page.keyboard.press('Enter')
+    t.eq(await B(page, 'focus'), ['part-twice-five', null], 'Tab reaches the box of a part, and Enter opens what it opens')
+    await page.keyboard.press('ArrowDown')
+    t.eq(await B(page, 'focus'), ['part-twice-none', null], 'the arrows walk it')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Enter')
+    await until(page, (id) => window.planfile.store.get(id).estimate === 5, p4)
+    t.eq([await log(page), await B(page, 'focus')], [['local:Set estimate'], ['part-twice', p4]], 'Enter chooses, and the focus is back on the box')
+    await tabTo('part-est')
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('7')
+    await page.keyboard.press('Enter')
+    await until(page, (id) => window.planfile.store.get(id).estimate === 7, p4)
+    t.eq([await log(page), await B(page, 'focus')], [['local:Set estimate'], ['part-est', p4]], 'a field of a part is typed into and saved with Enter')
+    await tabTo('dialog-act-cover')
+    await page.keyboard.press('Enter')
+    t.eq(await B(page, 'focus'), ['part-cover-blue', null], 'Tab reaches an action of a part among the others, and Enter runs it')
+    await page.keyboard.press('Escape')
+    t.eq([await B(page, 'focus'), await B(page, 'count', 'card-dialog')], [['dialog-act-cover', p4], 1], 'Escape closes what it opened, back to the action')
+    await tabTo('dialog-act-template-on')
+    await page.keyboard.press('Enter')
+    await seeL(page, 'zones', [], { top: ['template'], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'checklist'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-off'] }, 'Enter on "Make template": the notice appears at the top, the action turns into its opposite')
+    t.eq([await log(page), await B(page, 'inDialog')], [['local:Make template'], true], 'one transaction; the focus stays in the dialog though the button is gone')
+    t.eq(await L(page, 'asked', 'build'), [], 'nothing was built again for all of that')
+
+    // a part opens another card from inside the dialog
+    await tabTo('part-template-open')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector(q('card-dialog') + '[data-id="' + p5 + '"]')
+    t.eq([await B(page, 'count', 'card-dialog'), await L(page, 'asked', 'build'), (await L(page, 'box', 'meta', 'twice')).text, await L(page, 'zones'), await B(page, 'focus')], [1, ['template', 'twice', 'est'].map((key) => 'build ' + key + ' ' + p5), '#' + (await numOf(p5)) + ' #' + (await numOf(p5)), { top: [], meta: ['labels', 'twice', 'due', 'est'], main: ['description', 'checklist'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-on'] }, ['card-dialog', p5]], 'a part opens another card from inside: one dialog, on that card, with every part built afresh for it')
+    t.eq([await L(page, 'api', p4, 'card'), await L(page, 'api', p5, 'card')], [p4, p5], 'the api a part was handed goes on answering for the card it was built for')
+    await L(page, 'api', p4, 'close')
+    t.eq(await B(page, 'count', 'card-dialog'), 1, 'api.close() of a part of the card before closes nothing')
+    await page.keyboard.press('Escape')
+    await closed()
+    t.eq([await B(page, 'count', 'card-dialog'), await B(page, 'focus')], [0, ['card-tile', p4]], 'Escape closes the dialog; the focus goes back to the tile the first card was opened from')
+    await card(p5).focus()
+    await page.keyboard.press('Enter')
+    await see(page, 'focus', [], ['card-dialog', p5], 'a card is opened once more')
+    await L(page, 'api', p5, 'close')
+    await closed()
+    await until(page, () => window.__b.focus() !== null)
+    t.eq([await B(page, 'count', 'card-dialog'), await B(page, 'focus')], [0, ['card-tile', p5]], 'api.close() closes the dialog of its card, as the close button does')
+    await undo()
+    await undo()
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).template !== true, p4)
+    await reset()
+  })
+
+  await scenario('parts: Duplicate', async () => {
+    const p6 = ids.part6
+    await L(page, 'set', ['twice', 'notes', 'cover-act', 'template-on'])
+    await openBy(p6)
+    await L(page, 'asked')
+    await T('part-notes').click()
+    await page.keyboard.type('not for the copy')
+    await T('dialog-act-duplicate').click()
+    await until(page, (x) => window.__b.dlg().id !== x, p6)
+    const copy = (await B(page, 'dlg')).id
+    const where = await inPage(page, ([orig, dup]) => {
+      const s = window.planfile.store
+      const all = s.children(s.value(s.get(orig), 'list'), 'card').map((r) => r.id)
+      return [all.indexOf(dup) - all.indexOf(orig), s.value(s.get(dup), 'title'), s.value(s.get(dup), 'num') !== s.value(s.get(orig), 'num')]
+    }, [p6, copy])
+    t.eq([where, await log(page), (await B(page, 'dlg')).title, (await B(page, 'dlg')).num, await B(page, 'focus')], [[1, 'Sixth of the parts', true], ['local:Duplicate card'], 'Sixth of the parts', '#' + (await numOf(copy)), ['dialog-title', copy]], 'Duplicate: the copy has the same title and lies right below the original; the dialog goes to the copy, with the focus on its title')
+    t.eq([await B(page, 'toasts'), await page.locator(q('toast') + ' ' + q('toast-action')).allTextContents()], [[['info', 'Card duplicated']], ['Undo']], 'one toast says "Card duplicated" and offers Undo')
+    t.eq([await L(page, 'asked', 'build'), (await L(page, 'box', 'meta', 'twice')).text, (await B(page, 'field', 'part-notes')).value, await B(page, 'count', 'dialog-part')], [['build twice ' + copy, 'build notes ' + copy], '#' + (await numOf(copy)) + ' #' + (await numOf(copy)), '', 2], 'the parts are built afresh for the copy: they show the copy, and what was typed into a part of the original did not come along')
+    await T('dialog-act-template-on').click()
+    await until(page, (id) => window.planfile.store.get(id).template === true, copy)
+    t.eq([await log(page), (await cardOf(page, p6)).title, await inPage(page, (id) => window.planfile.store.get(id).template === true, p6)], [['local:Make template'], 'Sixth of the parts', false], 'an action of a part pressed now acts on the copy, not on the card the dialog was opened on')
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).template !== true, copy)
+    await reset()
+
+    // Undo in the toast takes the copy back
+    await openBy(copy)
+    await T('dialog-act-duplicate').click()
+    await until(page, (x) => window.__b.dlg().id !== x, copy)
+    const second = (await B(page, 'dlg')).id
+    await log(page)
+    await page.locator(q('toast') + ':has-text("Card duplicated") ' + q('toast-action')).click()
+    await closed()
+    await until(page, () => window.__b.focus() !== null)
+    t.eq([await log(page), await cardOf(page, second), await B(page, 'count', 'card-dialog'), (await B(page, 'toasts')).filter((x) => /deleted/.test(x[1])), await B(page, 'focus')], [['undo:Duplicate card'], null, 0, [], ['card-tile', copy]], 'Undo in that toast takes the copy away: its dialog closes with it, nothing claims that a card was deleted, and the focus is on the tile the dialog was opened from')
+    await undo()
+    await until(page, (id) => !window.planfile.store.get(id), copy)
+    await reset()
+  })
+
+  await scenario('parts: standing in for the pieces of the dialog', async () => {
+    const p1 = ids.part1
+    await L(page, 'set', ['range', 'range2', 'tags', 'body', 'list2', 'dates', 'act-labels', 'act-move', 'act-duplicate', 'act-archive'])
+    await openBy(p1)
+    t.eq(await L(page, 'zones'), { top: [], meta: ['tags', 'range'], main: ['body', 'list2'], action: ['act-labels', 'dates', 'act-move', 'act-duplicate', 'act-archive'] }, 'a part that says `replaces` stands where the piece stood: both boxes, both sections and all five actions can be stood in for')
+    t.eq(await Promise.all(['dialog-labels', 'dialog-due', 'dialog-desc-section', 'dialog-check-section', 'dialog-act-labels', 'dialog-act-due', 'dialog-act-move', 'dialog-act-duplicate', 'dialog-act-archive'].map((name) => B(page, 'count', name))), [0, 0, 0, 0, 0, 0, 0, 0, 0], 'the pieces that are stood in for are not in the page at all')
+    t.eq([await L(page, 'asked', 'build'), await B(page, 'count', 'part-range2'), (await L(page, 'box', 'meta', 'range')).title, (await L(page, 'box', 'main', 'body')).title], [['build range ' + p1], 0, 'Dates', 'Story'], 'one part at most stands in for a piece: the second that names the due date is ignored, and is not even built')
+    for (const key of ['act-labels', 'dates', 'act-move', 'act-duplicate', 'act-archive']) await T('dialog-act-' + key).click()
+    t.eq([await L(page, 'asked', 'run'), await calls(page), await log(page), (await B(page, 'dlg')).id], [['act-labels', 'dates', 'act-move', 'act-duplicate', 'act-archive'].map((key) => 'run ' + key + ' ' + p1 + ' dialog-act-' + key), [], [], p1], 'the actions that stand in are run in place of the dialog\'s own: no picker is called, nothing is duplicated or archived')
+    await T('dialog-title').click()
+    await page.keyboard.type('First, renamed')
+    await page.keyboard.press('Enter')
+    await T('dialog-done').click()
+    await until(page, () => window.__b.dlg().done === 'true')
+    t.eq([await log(page), await B(page, 'text', 'dialog-title'), (await B(page, 'dlg')).done], [['local:Rename card', 'local:Mark card done'], 'First, renamed', 'true'], 'what is left of the dialog works as before: the title and the done tick')
+    await outside(page, (tx, id) => tx.update(id, { due: '2099-05-05', desc: 'Not shown here', labels: [] }), p1)
+    await until(page, () => window.__lab.box('meta', 'range').text === 'Until 2099-05-05')
+    t.eq([(await L(page, 'box', 'meta', 'range')).text, await B(page, 'count', 'dialog-due-badge'), await B(page, 'count', 'dialog-desc')], ['Until 2099-05-05', 0, 0], 'a change of what a piece showed is drawn by the part that stands in for it, and by nothing else')
+    await undo()
+    await undo()
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).title === 'First of the parts', p1)
+    await reset()
+
+    await L(page, 'set', ['range-first', 'est'])
+    await openBy(p1)
+    t.eq([(await L(page, 'zones')).meta, await B(page, 'count', 'dialog-due'), await B(page, 'visible', 'dialog-act-due')], [['range-first', 'labels', 'est'], 0, true], 'a part that stands in for a piece and gives an order of its own stands there instead; the action of the same name is another piece, and stays')
+    await reset()
+  })
+
+  await scenario('parts that throw, and hostile text in a part', async () => {
+    const p4 = ids.part4
+    await L(page, 'set', ['bad-build', 'bad-el', 'bad-update', 'bad-can', 'bad-run', 'twice', 'notes', 'hostile', 'print'])
+    await openBy(p4)
+    const HOSTILE = await inPage(page, () => window.__lab.HOSTILE)
+    t.eq(await L(page, 'zones'), { top: [], meta: ['labels', 'twice', 'due', 'hostile'], main: ['description', 'notes', 'bad-update', 'checklist'], action: ['labels', 'due', 'bad-run', 'move', 'duplicate', 'archive', 'print'] }, 'a part whose build throws, or gives no element, and an action whose can() throws are left out; the parts around them and the dialog\'s own pieces are all there')
+    t.eq(await B(page, 'toasts'), [['error', 'Part of this card could not be shown (bad-build): build broke'], ['error', 'Part of this card could not be shown (bad-el): build() gave no element'], ['error', 'Part of this card could not be shown (bad-can): can broke']], 'each is said in an error toast that names the part')
+    await T('dialog-title').click()
+    await page.keyboard.type('Fourth, still working')
+    await page.keyboard.press('Enter')
+    await T('part-twice').click()
+    await page.locator(q('part-twice-five')).click()
+    await until(page, () => window.__lab.box('meta', 'twice').text.endsWith(' · 5'))
+    t.eq([await log(page), await B(page, 'text', 'dialog-title'), (await L(page, 'box', 'meta', 'twice')).text.endsWith(' · 5')], [['local:Rename card', 'local:Set estimate'], 'Fourth, still working', true], 'the rest of the dialog works: the title is renamed, another part does its work')
+    await T('dialog-done').click()
+    await seeL(page, 'zones', [], { top: [], meta: ['labels', 'twice', 'due', 'hostile'], main: ['description', 'notes', 'checklist'], action: ['labels', 'due', 'bad-run', 'move', 'duplicate', 'archive', 'print'] }, 'a part whose update throws later is taken out then')
+    t.eq([(await B(page, 'toasts')).filter((x) => /bad-update/.test(x[1])), (await B(page, 'dlg')).done, await log(page), await B(page, 'focus')], [[['error', 'Part of this card could not be shown (bad-update): update broke']], 'true', ['local:Mark card done'], ['dialog-done', p4]], 'that is said once too; the tick that was pressed is drawn and keeps the focus')
+    await T('dialog-done').click()
+    await until(page, () => window.__b.dlg().done === 'false')
+    await T('dialog-done').click()
+    await until(page, () => window.__b.dlg().done === 'true')
+    t.eq((await B(page, 'toasts')).length, 4, 'further paints say nothing more')
+    await reset()
+    await openBy(p4)
+    t.eq([await B(page, 'toasts'), await L(page, 'zones')], [[], { top: [], meta: ['labels', 'twice', 'due', 'hostile'], main: ['description', 'notes', 'checklist'], action: ['labels', 'due', 'bad-run', 'move', 'duplicate', 'archive', 'print'] }], 'opening the card again leaves the same parts out and does not say it again: once is once')
+    await T('dialog-act-bad-run').click()
+    await until(page, () => window.__b.toasts().length === 1)
+    t.eq([await B(page, 'toasts'), await B(page, 'visible', 'dialog-act-bad-run'), await log(page)], [[['error', '\u201cBad run\u201d failed: <img src=x onerror=window.__pwned=1> run broke']], true, []], 'an action that throws when it is run says so in an error toast, as text, and is still there: the next press may do better')
+    await T('dialog-act-bad-run').click()
+    t.eq((await B(page, 'toasts')).length, 1, 'pressed again, it says the same in the same toast')
+
+    // hostile text in a part
+    const dom = await inPage(page, () => {
+      const el = document.querySelector('[data-test="card-dialog"]')
+      const sheet = el.getBoundingClientRect()
+      const over = Array.from(el.querySelectorAll('*')).filter((x) => x.getClientRects().length && (x.getBoundingClientRect().right > sheet.right + 0.5 || x.getBoundingClientRect().left < sheet.left - 0.5)).map((x) => x.getAttribute('data-test') || x.className || x.tagName)
+      return { planted: document.querySelectorAll('[data-test="card-dialog"] img, [data-test="card-dialog"] [onerror], [data-test="toast"] img').length, pwned: window.__pwned === undefined, over, wide: el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth, name: el.querySelector('[data-test="dialog-act-print"]').textContent }
+    })
+    t.eq([(await L(page, 'box', 'meta', 'hostile')).title, (await L(page, 'box', 'meta', 'hostile')).text, dom], [HOSTILE, HOSTILE, { planted: 0, pwned: true, over: [], wide: true, name: HOSTILE }], 'markup in the title of a part, in the label of an action and in the message of an error is shown as the text it is: nothing is planted, nothing runs, and the long words wrap inside the dialog')
+    await reset()
+    await undo()
+    await undo()
+    await undo()
+    await undo()
+    await undo()
+    await until(page, (id) => window.planfile.store.get(id).title === 'Fourth of the parts', p4)
+    await reset()
+
+    // a part that stands in for a piece of the dialog and throws: the piece comes back
+    await L(page, 'set', ['bad-range', 'bad-archive', 'bad-body', 'twice'])
+    await openBy(p4)
+    t.eq([await L(page, 'zones'), await B(page, 'toasts'), await B(page, 'text', 'dialog-due'), await B(page, 'visible', 'dialog-act-archive'), await B(page, 'count', 'dialog-desc-section')], [{ top: [], meta: ['labels', 'twice', 'due'], main: ['bad-body', 'checklist'], action: ['labels', 'due', 'move', 'duplicate', 'archive'] }, [['error', 'Part of this card could not be shown (bad-range): range broke'], ['error', 'Part of this card could not be shown (bad-archive): archive broke']], 'Add due date', true, 0], 'a part that stands in for a piece and throws gives the place back: the due box and the Archive button of the dialog are there, drawn, in their places; a part that stands in and works stays')
+    await T('dialog-due').click()
+    t.eq(await calls(page), [['duePicker', p4, 'dialog-due']], 'and the piece that came back works')
+    await T('dialog-done').click()
+    await seeL(page, 'zones', [], { top: [], meta: ['labels', 'twice', 'due'], main: ['description', 'checklist'], action: ['labels', 'due', 'move', 'duplicate', 'archive'] }, 'a part that stands in and throws later, when it is updated, gives the place back then')
+    t.eq([await B(page, 'text', 'dialog-desc-add'), (await B(page, 'toasts')).length, await B(page, 'focus'), await log(page)], ['Add a more detailed description…', 3, ['dialog-done', p4], ['local:Mark card done']], 'the description is drawn in the very paint in which its stand-in broke; that is said, and the tick that was pressed keeps the focus')
+    await undo()
+    await reset()
+
+    // a control of a part under a name full of quotes has the focus when it goes
+    await L(page, 'set', ['odd', 'twice'])
+    await openBy(p4)
+    await page.locator('[data-key="odd"] button').click()
+    await until(page, () => window.__b.dlg().done === 'true')
+    t.eq([await log(page), (await L(page, 'zones')).meta, await B(page, 'focus'), page.errors], [['local:Finish card'], ['labels', 'twice', 'due'], ['card-dialog', p4], []], 'a button of a part that goes when it is pressed, whatever its data-test: the box goes, the focus is on the dialog, and nothing broke')
+    await undo()
+    await L(page, 'set', [])
     await reset()
   })
 
@@ -1067,6 +1973,154 @@ try {
     await d.reset()
     await d.openHook(ids.archived)
     t.eq([(await B(p, 'dlg')).banner, await B(p, 'controls')], ['This card is archived.', ['dialog-close']], 'an archived card shows its banner')
+    await d.reset()
+
+    // the parts of other modules
+    await L(p, 'set', ['cover', 'template', 'twice', 'est', 'who', 'notes', 'talk', 'cover-act', 'template-on', 'template-off', 'link', 'print', 'act-archive'])
+    await d.openHook(ids.part2)
+    t.eq(await L(p, 'zones'), { top: ['cover', 'template'], meta: ['twice', 'est'], main: ['notes', 'checklist', 'talk'], action: ['link', 'print'] }, 'read-only, with parts: bands, boxes and sections are built and say for themselves what they offer (api.frozen()); of the actions only those whose part says readOnly: true are there, and none stands in for an action of the dialog')
+    t.eq([(await B(p, 'controls')).filter((name) => /^dialog-act-|^part-/.test(name)), await B(p, 'disabled', 'part-twice'), await B(p, 'disabled', 'part-est'), await B(p, 'disabled', 'part-notes'), await L(p, 'box', 'meta', 'who')], [['dialog-act-link', 'dialog-act-print', 'part-talk-sort', 'part-template-open'], true, true, true, null], 'nothing of a part that writes can be used: its fields and buttons are disabled or not there')
+    t.eq(await inPage(p, () => ['part-est', 'part-notes'].map((name) => { const cs = getComputedStyle(document.querySelector('[data-test="' + name + '"]')); return [cs.opacity, cs.cursor] })), [['0.6', 'default'], ['0.6', 'default']], 'and a field that cannot be typed into looks it: dimmed, without the text cursor')
+    await d.T('dialog-act-link').click()
+    await d.T('part-talk-sort').click()
+    t.eq([await L(p, 'asked', 'run'), await inPage(p, () => Array.from(document.querySelectorAll('[data-test="part-talk"] li')).map((li) => li.textContent)), await inPage(p, () => window.__log.slice()), await B(p, 'toasts')], [['run link ' + ids.part2 + ' dialog-act-link'], ['Newer', 'Older'], [], []], 'what writes nothing still works there: an action that copies, a section that sorts itself; no change, no complaint')
+    await d.reset()
+    await L(p, 'set', ['twice'])
+    await d.openHook(ids.plain)
+    t.eq([(await L(p, 'zones')).meta, await B(p, 'visible', 'dialog-meta'), await B(p, 'visible', 'dialog-actions'), await inPage(p, () => getComputedStyle(document.querySelector('[data-test="card-dialog"] .pf-dlg-cols')).gridTemplateColumns.split(' ').length)], [['twice'], true, false, 1], 'on an empty card the row of boxes is there for the box of a part alone, and with no action the dialog is one column')
+    await L(p, 'set', [])
+    await d.reset()
+  })
+
+  // =================================================================================================================
+  // The layout holds with what the extras will add: six boxes, five more actions, a band at the top.
+  // =================================================================================================================
+  const CROWD = ['cover', 'template', 'twice', 'est', 'who', 'sprint', 'notes', 'talk', 'cover-act', 'template-off', 'template-on', 'members', 'link', 'print']
+  for (const [name, viewport, more, cols, low] of [
+    ['2560 px, dark', { width: 2560, height: 1285 }, { colorScheme: 'dark' }, 2, 32],
+    ['1280 px, light', { width: 1280, height: 800 }, { colorScheme: 'light' }, 2, 32],
+    ['360 px, dark, a finger', { width: 360, height: 740 }, { colorScheme: 'dark', hasTouch: true }, 1, 40],
+  ]) {
+    await scenario('parts: the layout holds, ' + name, async () => {
+      const url = '/m8-dialog-crowd-' + viewport.width + '.html'
+      b.server.put(url, fx.text)
+      const p = await open(await b.newContext({ viewport, ...more }), url)
+      const d = drive(p)
+      await p.waitForSelector(q('card-tile'))
+      await standIns(p, true)
+      await L(p, 'set', CROWD)
+      await d.openHook(ids.part2)
+      t.eq(await L(p, 'zones'), { top: ['cover', 'template'], meta: ['labels', 'twice', 'due', 'est', 'who', 'sprint'], main: ['description', 'notes', 'checklist', 'talk'], action: ['labels', 'due', 'cover', 'move', 'duplicate', 'archive', 'template-off', 'members', 'link', 'print'] }, name + ': a band at the top, six boxes, two more sections and five more actions')
+      const geo = await inPage(p, () => {
+        const dlg = document.querySelector('[data-test="card-dialog"]')
+        const scrim = dlg.parentNode
+        const seen = (el) => el.getClientRects().length > 0
+        const rect = (el) => el.getBoundingClientRect()
+        const at = (sel) => dlg.querySelector(sel)
+        const apart = (list) => list.every((a, i) => list.every((c, j) => i >= j || a.right <= c.left + 0.5 || c.right <= a.left + 0.5 || a.bottom <= c.top + 0.5 || c.bottom <= a.top + 0.5))
+        const inside = (outer, list) => list.every((r) => r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5 && r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5)
+        const sheet = rect(dlg)
+        const boxes = Array.from(dlg.querySelectorAll('[data-test="dialog-meta"] > *')).filter(seen)
+        const acts = Array.from(dlg.querySelectorAll('[data-test="dialog-actions"] > button')).filter(seen)
+        const stack = ['[data-test="dialog-top"]', '.pf-dlg-head', '.pf-dlg-cols', '[data-test="dialog-times"]'].map((sel) => rect(at(sel)))
+        const parts = ['.pf-dlg-main > *', '[data-test="dialog-top"] > *'].flatMap((sel) => Array.from(dlg.querySelectorAll(sel)).filter(seen).map(rect))
+        const band = rect(at('[data-test="dialog-top"]'))
+        return {
+          boxes: [boxes.length, new Set(boxes.map((el) => Math.round(rect(el).top))).size > 1, apart(boxes.map(rect)), inside(rect(at('[data-test="dialog-meta"]')), boxes.map(rect))],
+          actions: [acts.length, apart(acts.map(rect)), inside(rect(at('[data-test="dialog-actions"]')), acts.map(rect)), acts.every((btn) => inside(rect(btn), Array.from(btn.children).map(rect)) && btn.scrollWidth <= btn.clientWidth + 1)],
+          high: [Math.min(...acts.map((btn) => rect(btn).height)), rect(at('[data-test="dialog-act-template-off"]')).height > rect(at('[data-test="dialog-act-move"]')).height],
+          band: [band.left - sheet.left, band.top - sheet.top, band.width - sheet.width, getComputedStyle(at('[data-test="dialog-top"]')).borderTopLeftRadius === getComputedStyle(dlg).borderTopLeftRadius],
+          stacked: stack.every((r, i) => i === 0 || r.top >= stack[i - 1].bottom - 0.5) && apart(parts),
+          over: Array.from(dlg.querySelectorAll('*')).filter((x) => seen(x) && (rect(x).right > sheet.right + 0.5 || rect(x).left < sheet.left - 0.5)).map((x) => x.getAttribute('data-test') || x.className || x.tagName),
+          sideways: scrim.scrollWidth <= window.innerWidth && document.documentElement.scrollWidth <= window.innerWidth,
+          cols: getComputedStyle(at('.pf-dlg-cols')).gridTemplateColumns.split(' ').length,
+        }
+      })
+      t.eq(geo, { boxes: [6, true, true, true], actions: [10, true, true, true], high: [low, true], band: [0, 0, 0, true], stacked: true, over: [], sideways: true, cols }, name + ': the six boxes wrap on to a second row and none lies on another; the ten actions stand apart inside their column, a long name on two lines and none cut off; the band lies across the top; nothing sticks out or overlaps')
+      await d.T('part-twice').click()
+      await p.waitForSelector(q('part-twice-pop'))
+      const pop = await inPage(p, () => {
+        const box = document.querySelector('[data-test="part-twice-pop"]').getBoundingClientRect()
+        return box.left >= 0 && box.right <= window.innerWidth && box.top >= 0 && box.bottom <= window.innerHeight && box.width > 0
+      })
+      await p.keyboard.press('Escape')
+      t.eq([pop, await B(p, 'focus'), await inPage(p, () => window.__log.slice())], [true, ['part-twice', ids.part2], []], name + ': what a box of a part opens lies inside the window, and Escape gives the focus back to the box')
+      await d.reset()
+    })
+  }
+
+  // =================================================================================================================
+  // The board of the open card is archived or deleted from elsewhere: the dialog does not stay behind.
+  // =================================================================================================================
+  await scenario('the board of the open card goes', async () => {
+    b.server.put('/m8-dialog-boards.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-dialog-boards.html')
+    const d = drive(p)
+    await p.waitForSelector(q('card-tile') + '[data-id="' + ids.rich + '"]')
+    await standIns(p, true)
+    await L(p, 'set', ['twice'])
+    const [first, second] = [fx.names.first, fx.names.second]
+    const onScreen = () => inPage(p, () => document.querySelector('[data-test="board-name"]').textContent)
+    const fresh = async () => {
+      const all = await inPage(p, () => window.__log.slice())
+      const news = all.slice(p.read || 0)
+      p.read = all.length
+      return news
+    }
+
+    // archived, the board on screen, with a popover of a part open over the dialog
+    await d.openBy(ids.rich)
+    await d.T('part-twice').click()
+    await p.waitForSelector(q('part-twice-pop'))
+    await outside(p, (tx, id) => tx.update(id, { archived: true }), ids.board)
+    await d.closed()
+    await until(p, (name) => window.__b.focus() !== null && document.querySelector('[data-test="board-name"]').textContent === name, second)
+    t.eq([await B(p, 'count', 'card-dialog'), await partCount(p, 'part-twice-pop'), await B(p, 'toasts'), await onScreen(), (await B(p, 'focus')) !== null, (await cardOf(p, ids.rich)).title, await fresh()], [0, 0, [['info', '\u201c' + first + '\u201d was archived. Showing \u201c' + second + '\u201d instead.']], second, true, 'Plan the spring release', ['local:From elsewhere']], 'the board of the open card is archived elsewhere: the dialog closes instead of staying over the next board, with what hung from it; ONE toast says what happened; the card is as it was, and the focus is not on the page')
+    await undo(p)
+    await until(p, (name) => document.querySelector('[data-test="board-name"]').textContent === name, first)
+    t.eq([await B(p, 'count', 'card-dialog'), (await B(p, 'toasts')).filter((x) => /card you had open/.test(x[1]))], [0, []], 'Undo brings the board back to the screen; no dialog opens by itself, and the dialog says nothing')
+    await hush(p)
+    await fresh()
+
+    // archived, a board that is not on screen
+    await d.openHook(ids.elsewhere)
+    t.eq((await B(p, 'dlg')).where[2], '(on board ' + second + ')', 'a card of another board is open over this one')
+    await outside(p, (tx, id) => tx.update(id, { title: 'Still open' }), ids.elsewhere)
+    await see(p, 'text', ['dialog-title'], 'Still open', 'a change of the card leaves it open')
+    await outside(p, (tx, id) => tx.update(id, { archived: true }), ids.second)
+    await d.closed()
+    await until(p, () => window.__b.focus() !== null)
+    t.eq([await B(p, 'count', 'card-dialog'), await B(p, 'toasts'), await onScreen(), await B(p, 'inCanvas')], [0, [['note', 'The board of the card you had open was archived']], first, true], 'its board is archived elsewhere: the dialog closes, and as the board on screen has nothing to say, the dialog says why, in ONE toast; the focus is on the board')
+    await undo(p)
+    await undo(p)
+    await hush(p)
+
+    // a card that leaves the board in the change that archives it stays open
+    await d.openHook(ids.elsewhere)
+    await outside(p, (tx, [id, list, board]) => {
+      tx.move(id, { parent: list })
+      tx.update(board, { archived: true })
+    }, [ids.elsewhere, ids.work, ids.second])
+    await until(p, () => !!window.__b.dlg() && window.__b.dlg().where[1] === 'Dialog')
+    t.eq([await B(p, 'count', 'card-dialog'), (await B(p, 'dlg')).where, await B(p, 'toasts')], [1, ['in list', 'Dialog', null], []], 'a card that is moved to another board in the very change that archives its own stays open, and nothing is said')
+    await d.reset()
+    await undo(p)
+    await hush(p)
+
+    // deleted, the board on screen
+    await d.openBy(ids.plain)
+    await d.T('dialog-desc-add').click()
+    await p.keyboard.type('typed before the board went')
+    await outside(p, (tx, id) => tx.remove(id), ids.board)
+    await d.closed()
+    await until(p, (name) => window.__b.focus() !== null && document.querySelector('[data-test="board-name"]').textContent === name, second)
+    t.eq([await B(p, 'count', 'card-dialog'), await B(p, 'toasts'), await onScreen(), await cardOf(p, ids.plain)], [0, [['info', '\u201c' + first + '\u201d was deleted. Showing \u201c' + second + '\u201d instead.']], second, null], 'the board is deleted elsewhere, and the open card with it: the dialog closes, and ONE toast says what happened, not two')
+    await undo(p)
+    await p.waitForSelector(q('card-tile') + '[data-id="' + ids.plain + '"]')
+    await d.openBy(ids.plain)
+    t.eq([await B(p, 'visible', 'dialog-desc-draft'), (await B(p, 'toasts')).filter((x) => /card you had open/.test(x[1]))], [true, []], 'Undo brings board and card back; what was being typed into the description is offered again')
+    await d.T('dialog-desc-discard').click()
+    await L(p, 'set', [])
     await d.reset()
   })
 
@@ -1139,11 +2193,18 @@ try {
   t.eq([sources.concat([['dialog.css', css]]).filter(([, src]) => src.includes('</' + 'script') || src.includes('<!' + '--')).map(([name]) => name), /#[0-9a-f]{3,8}\b|rgba?\(/i.test(css)], [[], false], 'no text that would end the script block, and the style sheet uses the tokens: no colour of its own')
   const names = new Set()
   for (const [, src] of sources) for (const m of src.matchAll(/\btest: '([^']+)'|'(dialog-[a-z-]+)'/g)) names.add(m[1] || m[2])
-  const kebab = /^[a-z]+(-[a-z]+)*$/
+  // A name that ends in a hyphen is the start of one: 'dialog-act-' goes on with the key of the action, the dialog's
+  // own (labels, due, move, duplicate, archive) or a part's.
+  const kebab = /^[a-z]+(-[a-z]+)*-?$/
   t.ok(names.size > 40 && Array.from(names).every((name) => kebab.test(name) && (name === 'card-dialog' || name.startsWith('dialog-'))), 'rule 10: the data-test names are kebab-case and all start with dialog- (' + names.size + ' of them)', Array.from(names).filter((name) => !kebab.test(name) || !(name === 'card-dialog' || name.startsWith('dialog-'))).join(' '))
+  t.eq([Array.from(names).filter((name) => name.endsWith('-')), names.has('dialog-part'), names.has('dialog-top')], [['dialog-act-'], true, true], 'the buttons of the Actions column are dialog-act-<key>; the box around a part of another module is dialog-part, the band at the top dialog-top')
   const others = fs.readdirSync(dir).filter((name) => name.endsWith('.js') && name !== 'dialog.js' && name !== 'actions-card.js').map(read).concat([fs.readFileSync(path.join(ROOT, 'src/app/workbench.js'), 'utf8')])
   const theirs = new Set(others.flatMap((src) => Array.from(src.matchAll(/'data-test',\s*'([^']+)'|test:\s*'([^']+)'|T\('([^']+)'/g)).map((m) => m[1] || m[2] || m[3])))
-  t.eq(Array.from(names).filter((name) => theirs.has(name)), [], 'and none of them is a name another module of the board or the workbench uses')
+  // A module whose part stands in for a piece of the dialog (replaces: 'due') may carry the names of that piece, so
+  // that what is written against the piece holds for the part. No module makes up a dialog- name of its own.
+  const PIECES = /^dialog-(labels?|due(-[a-z-]+)?|desc(-[a-z-]+)?|check(-[a-z-]+)?)$/
+  t.eq([Array.from(names).filter((name) => theirs.has(name) && !PIECES.test(name)), Array.from(theirs).filter((name) => name.startsWith('dialog-') && !names.has(name))], [[], []], 'and none of them is a name another module of the board or the workbench uses, the names of a piece a part may stand in for aside; no other module has a dialog- name that is not the dialog\'s')
+  t.eq([['dialog-labels', 'dialog-label', 'dialog-due', 'dialog-due-badge', 'dialog-desc', 'dialog-desc-section', 'dialog-check-item', 'dialog-check-section'].filter((name) => !PIECES.test(name) || !names.has(name)), ['dialog-title', 'dialog-act-', 'dialog-part', 'dialog-top', 'dialog-close', 'dialog-done', 'card-dialog'].filter((name) => PIECES.test(name))], [[], []], 'those are the names of the two boxes and the two sections, and of nothing else')
 }
 
 console.log('# m8-dialog took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')

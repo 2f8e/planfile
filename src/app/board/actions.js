@@ -5,6 +5,7 @@
 // The functions that can find nothing to do (a rename to the same name, a drop where the card already lies) make no
 // transaction then and answer false.
 import { cardDrop, listDrop } from './model.js'
+import { refFields } from '../../core/registry.js'
 
 /** The lists a first board can start with; the last one completes the cards dropped into it. */
 export const STARTER_LISTS = Object.freeze(['To do', 'Doing', 'Done'])
@@ -100,4 +101,46 @@ export function moveList(store, listId, beforeId) {
   const drop = listDrop(store, listId, beforeId)
   if (!drop) return false
   return changed(store, () => store.tx('Move list', (t) => t.move(listId, drop.before === null ? { parent: drop.parent } : { before: drop.before })))
+}
+
+/** Fields a copy of a card does not take over: what it is, where it lies, its number, and whether it was put away. */
+const NOT_COPIED = ['id', 'type', 'c', 'fu', 'deleted', 'pos', 'num', 'list', 'card', 'archived', 'archivedAt']
+
+const live = (store, id, type) => {
+  const rec = typeof id === 'string' ? store.get(id) : undefined
+  return rec && rec.type === type ? rec : null
+}
+
+/** The fields of `rec` a copy takes over, with the ones in `over` put in their place. */
+function copyOf(store, rec, over) {
+  const fields = {}
+  for (const key of Object.keys(rec)) if (!NOT_COPIED.includes(key)) fields[key] = rec[key]
+  // A copy may only name records that still exist: the store refuses a new record that points at a deleted one.
+  for (const { field, kind, of } of refFields(rec.type)) {
+    if (fields[field] === undefined) continue
+    if (kind === 'set') fields[field] = fields[field].filter((id) => live(store, id, of))
+    else if (!live(store, fields[field], of)) delete fields[field]
+  }
+  return { ...fields, ...over }
+}
+
+/**
+ * "Duplicate card": a copy of the card right below it in its list, with everything the card holds (title,
+ * description, labels, dates, done) and a copy of its checklist. The copy is a new card: the store gives it the next
+ * card number, as it does for a card typed into the composer, and it is not archived whatever the original is. The
+ * card menu and the card dialog both duplicate through this one function: the two cards are told apart by their
+ * numbers.
+ * → the id of the copy, or null when the card or its list is gone.
+ */
+export function duplicateCard(store, cardId) {
+  const card = live(store, cardId, 'card')
+  const list = card && live(store, store.value(card, 'list'), 'list')
+  if (!list) return null
+  const items = store.children(cardId, 'check')
+  return store.tx('Duplicate card', (t) => {
+    const copy = t.create('card', copyOf(store, card, { list: list.id }))
+    t.move(copy, { after: cardId })
+    for (const item of items) t.create('check', copyOf(store, item, { card: copy }))
+    return copy
+  })
 }

@@ -608,7 +608,7 @@ try {
     await until(page, () => window.__b.rows('boards-archived').length === 1)
     t.eq([await log(page), await shownOrder(), await B(page, 'holds', g)], [['local:Restore board'], ['Alpha', 'Beta 2', 'Gamma', 'Delta'], [3, 0, 0]], 'Restore opens it again at its old place, in one transaction')
 
-    // delete, and the two ways Undo brings a board back
+    // delete, and how Undo brings a board back
     await hush()
     await of(bId, 'board-row-delete').click()
     await until(page, () => window.__b.rows('boards-list').length === 3)
@@ -616,13 +616,19 @@ try {
     await T('toast-action').click()
     await until(page, () => window.__b.rows('boards-list').length === 4)
     t.eq([await log(page), await B(page, 'rows', 'boards-list').then((rows) => rows[1]), await B(page, 'holds', bId)], [['undo:Delete board'], [bId, 'Beta 2', '1 list, 1 card'], [1, 1, 1]], '"Undo" in the toast (reachable above the sheet) brings it all back in one step')
+    // The toast's Undo is the store's undo, as in every other module: it takes back the newest step, so the toast
+    // goes when another step is made here. The board is not lost: Ctrl+Z walks back to it, step by step.
     await hush()
     await of(bId, 'board-row-delete').click()
     await until(page, () => window.__b.rows('boards-list').length === 3)
-    await elsewhere(page, ['update', d, { name: 'Delta, renamed since' }])
-    await T('toast-action').click()
+    t.eq(await B(page, 'count', 'toast-action'), 1, 'deleted again: the toast with Undo is up')
+    await of(g, 'board-row-down').click()
+    await until(page, () => window.__b.rows('boards-list')[2][1] === 'Gamma')
+    t.eq([await B(page, 'toasts'), await B(page, 'count', 'toast-action')], [[], 0], 'another step made here (a board moved): the toast went with it, since its Undo would now take back the move, not the deletion')
+    await page.keyboard.press('Control+z')
+    await page.keyboard.press('Control+z')
     await until(page, () => window.__b.rows('boards-list').length === 4)
-    t.eq([await log(page), await B(page, 'holds', bId), await shownOrder()], [['local:Delete board', 'local:elsewhere', 'local:Restore board'], [1, 1, 1], ['Alpha', 'Beta 2', 'Gamma', 'Delta, renamed since']], 'when something else happened since, "Undo" still means this board: it is restored with everything, and the later change stays')
+    t.eq([await log(page), await B(page, 'holds', bId), await shownOrder(), await B(page, 'toasts').then((said) => said.filter((x) => !x.startsWith('Undone: ')))], [['local:Delete board', 'local:Move board', 'undo:Move board', 'undo:Delete board'], [1, 1, 1], ['Alpha', 'Beta 2', 'Gamma', 'Delta'], []], 'Ctrl+Z twice, with the sheet open: the move is undone, then the deletion; no step of its own was made to bring the board back')
     await hush()
     await of(o, 'board-row-delete').focus()
     await page.keyboard.press('Enter')
@@ -959,6 +965,215 @@ try {
       return [getComputedStyle(ws).visibility, document.activeElement === ws, ws.clientWidth >= 64]
     })
     t.eq(roomy, ['visible', true, true], 'with a short board name on screen the workspace is back, a readable piece of it at least (how much depends on the tools in the bar), and takes the focus')
+  })
+
+  // =================================================================================================================
+  // A name with line ends in it (a file edited by hand): a one-line field shows it without them. A field that is
+  // left as it was opened is no change, whatever its value: nothing is written, however the field is left.
+  // =================================================================================================================
+  await scenario('a name with line ends, left as it is', async () => {
+    const WS = 'Acme\nStudio'
+    const NAME = 'Alpha\r\nOne'
+    const fx = workspace({ name: WS, boards: { a: [NAME, [1]], b: ['Beta', [1]] } })
+    const { a } = fx.ids
+    const page = await fresh('/m8b-lines.html', fx.text)
+    const { T, of } = drive(page)
+    const held = () => inPage(page, (id) => [window.planfile.store.get('ws').name, window.planfile.store.get(id).name, window.planfile.store.version, window.planfile.store.canUndo], a)
+    const before = await held()
+    t.eq(before.slice(0, 2), [WS, NAME], 'the file holds a workspace name and a board name with line ends in them, and the store keeps them')
+    /** Leave the field that is open, in one of the ways a person leaves it, and say what that wrote. */
+    const leave = async (field, how) => {
+      const shown = await T(field).inputValue()
+      if (how === 'Enter' || how === 'Tab') await page.keyboard.press(how)
+      else await how()
+      await until(page, (name) => !document.querySelector('[data-test="' + name + '"]'), field)
+      return [/[\r\n]/.test(shown), await B(page, 'count', field), await log(page)]
+    }
+    const quiet = [false, 0, []]
+
+    // the workspace name, in the switcher
+    await T('workspace-name').click()
+    await T('workspace-rename').click()
+    t.eq([await T('workspace-name-input').inputValue(), await leave('workspace-name-input', 'Enter')], ['AcmeStudio', quiet], 'the workspace name in the switcher: the field shows the name without its line end; Enter with nothing typed writes nothing')
+    await T('workspace-rename').click()
+    t.eq(await leave('workspace-name-input', 'Tab'), quiet, 'Tab out of it: nothing')
+    await T('workspace-rename').click()
+    t.eq(await leave('workspace-name-input', () => page.mouse.click(900, 600)), quiet, 'a press somewhere else: nothing')
+    // … and in the "⋯" menu
+    await T('app-menu').click()
+    await T('workspace-rename').click()
+    t.eq(await leave('workspace-name-input', 'Enter'), quiet, 'the workspace name in the "⋯" menu, Enter: nothing')
+    await page.keyboard.press('Escape')
+
+    // the board name, in a row of the switcher
+    await T('board-picker').click()
+    await of(a, 'board-option-menu').click()
+    await of(a, 'board-rename').click()
+    t.eq([await T('board-option-input').inputValue(), await leave('board-option-input', 'Enter')], ['AlphaOne', quiet], 'the board name in the switcher: Enter with nothing typed writes nothing')
+    await of(a, 'board-option-menu').click()
+    await of(a, 'board-rename').click()
+    t.eq(await leave('board-option-input', () => page.mouse.click(900, 600)), quiet, 'a press somewhere else: nothing')
+
+    // the board name, in "Manage boards"
+    await T('app-menu').click()
+    await T('menu-boards').click()
+    await of(a, 'board-row-name').click()
+    t.eq([await T('board-row-input').inputValue(), await leave('board-row-input', 'Enter')], ['AlphaOne', quiet], 'the board name in "Manage boards": Enter with nothing typed writes nothing')
+    await of(a, 'board-row-name').click()
+    t.eq(await leave('board-row-input', 'Tab'), quiet, 'Tab out of it: nothing')
+    await of(a, 'board-row-name').click()
+    t.eq(await leave('board-row-input', () => T('boards-workspace').click()), quiet, 'a press somewhere else in the sheet: nothing')
+    await of(a, 'board-row-name').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
+    t.eq(await leave('board-row-input', 'Enter'), quiet, 'a letter typed and taken away again: the field holds what it opened with, and nothing is written')
+    t.eq([await held(), await writes(page)], [before, 0], 'after all of it both names are what the file holds, line ends and all; no transaction, no undo step, and the file was not written')
+
+    // a real edit is still written, once
+    await of(a, 'board-row-name').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' 2')
+    await page.keyboard.press('Enter')
+    await until(page, (id) => window.planfile.store.get(id).name === 'AlphaOne 2', a)
+    t.eq([await log(page), (await held())[1]], [['local:Rename board'], 'AlphaOne 2'], 'a name that was really edited is written in one transaction, as the field showed it')
+    await T('undo').focus()
+    await page.keyboard.press('Escape')
+  })
+
+  // =================================================================================================================
+  // "Manage boards": Tab takes the controls in the order they are seen in, top to bottom and left to right, at
+  // every width (the buttons of a row stand beside its name on a wide screen and under it on a narrow one).
+  // =================================================================================================================
+  for (const [width, height] of [[2560, 1285], [1280, 800], [360, 740]]) {
+    await scenario('the order of Tab in "Manage boards", ' + width + ' px', async () => {
+      const boards = { a: ['Alpha', [2, 1], { desc: 'What Alpha is for' }], b: ['Beta', [1], { desc: 'A longer description, which takes more than one line where the sheet is narrow, and so shows that the order holds when a row is tall' }], g: ['Gamma', [1]], o: ['Old one', [1], { archived: true }] }
+      const fx = workspace({ name: 'Acme', boards })
+      const page = await fresh('/m8b-tab-' + width + '.html', fx.text, { link: false, context: { viewport: { width, height } } })
+      const { T } = drive(page)
+      await T('app-menu').click()
+      await T('menu-boards').click()
+      await still(page, 'boards-sheet')
+      const at = () => inPage(page, () => {
+        const el = document.activeElement
+        const sheet = document.querySelector('[data-test="boards-sheet"]')
+        const base = sheet.getBoundingClientRect() // the sheet scrolls under the focus: places are taken inside it
+        const r = el.getBoundingClientRect()
+        const row = el.closest('[data-test="board-row"]')
+        return { name: el.getAttribute('data-test'), id: row ? row.getAttribute('data-id') : null, inside: sheet.contains(el), left: r.left - base.left, top: r.top - base.top, right: r.right - base.left, bottom: r.bottom - base.top }
+      })
+      const stops = []
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.press('Tab')
+        const stop = await at()
+        if (stops.length && stops[0].name === stop.name && stops[0].id === stop.id) break
+        stops.push(stop)
+      }
+      // After a stop comes one that is under it, or beside it to the right: never one above, never one to the left.
+      const wrong = []
+      for (let i = 1; i < stops.length; i++) {
+        const [a, z] = [stops[i - 1], stops[i]]
+        const under = z.top >= a.bottom - 1
+        const beside = z.top < a.bottom - 1 && z.bottom > a.top + 1 && z.left >= a.right - 1
+        if (!under && !beside) wrong.push(a.name + ' \u2192 ' + z.name)
+      }
+      const rowOf = (id) => stops.filter((x) => x.id === id).map((x) => x.name)
+      t.eq([wrong, stops.every((x) => x.inside), stops.slice(0, 2).map((x) => x.name)], [[], true, ['boards-new', 'boards-close']], width + ' px: from "New board" round to "New board", every Tab goes on to the right or down, as the sheet is read, and stays in the sheet', JSON.stringify(stops.map((x) => [x.name, Math.round(x.left), Math.round(x.top)])))
+      t.eq([rowOf(fx.ids.a), rowOf(fx.ids.b), rowOf(fx.ids.o)], [['board-grip', 'board-row-name', 'board-row-down', 'board-row-archive', 'board-row-delete', 'board-row-desc'], ['board-grip', 'board-row-name', 'board-row-up', 'board-row-down', 'board-row-archive', 'board-row-delete', 'board-row-desc'], ['board-row-restore', 'board-row-delete']], width + ' px: in a row: the grip, the name, the buttons beside or under it, then the description; an archived board has its two buttons')
+      const seen = await inPage(page, (id) => {
+        const row = document.querySelector('[data-test="board-row"][data-id="' + id + '"]')
+        const r = (name) => row.querySelector('[data-test="' + name + '"]').getBoundingClientRect()
+        return [r('board-row-archive').top >= r('board-row-name').bottom - 1, r('board-row-desc').top >= r('board-row-archive').bottom - 1]
+      }, fx.ids.b)
+      t.eq(seen, [width === 360, true], width === 360 ? '360 px: the buttons have a line of their own between the name and the description' : width + ' px: the buttons stand beside the name, the description under both')
+      await page.keyboard.press('Escape')
+    })
+  }
+
+  // =================================================================================================================
+  // A name that turns the direction of writing. A board's name can hold U+202E, the "right-to-left override" (a
+  // file edited by hand, a name pasted from somewhere): left open it turns everything after it, so that the toast
+  // of a deletion reads backwards. The toast closes what the name opened where the name's quotes close.
+  // =================================================================================================================
+  await scenario('a name that turns the direction of writing', async () => {
+    const TURNED = 'Plan \u202egnp.exe'
+    const fx = workspace({ name: 'Acme', boards: { t: [TURNED, [1]], o: ['Other', [0]] } })
+    const page = await fresh('/m8b-turned.html', fx.text, { link: false })
+    const { T, of } = drive(page)
+    await T('app-menu').click()
+    await T('menu-boards').click()
+    await still(page, 'boards-sheet')
+    await of(fx.ids.t, 'board-row-delete').click()
+    await until(page, () => document.querySelectorAll('[data-test="toast"]').length === 1)
+    const said = await inPage(page, () => {
+      const el = document.querySelector('[data-test="toast-text"]')
+      // where the letters of the app's own words stand on the screen: the first and the last letter of each
+      const word = (w) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.data.lastIndexOf(w)
+          if (at < 0) continue
+          const left = (i) => {
+            const range = document.createRange()
+            range.setStart(node, i)
+            range.setEnd(node, i + 1)
+            return range.getBoundingClientRect().left
+          }
+          return left(at) < left(at + w.length - 1)
+        }
+        return null
+      }
+      return { text: el.textContent, forwards: ['with', 'Undo', 'back'].map(word), elements: el.children.length }
+    })
+    t.eq(said, { text: 'Deleted \u201c' + TURNED + '\u202c\u201d with its 1 list and 1 card. Undo brings it all back.', forwards: [true, true, true], elements: 0 }, 'a board whose name leaves a right-to-left override open is deleted: the toast names it as it is, ends the override with the name, and its own words after it are written from left to right')
+    await T('toast-action').click()
+    await until(page, (id) => !window.planfile.store.get(id).deleted && window.__b.rows('boards-list').length === 2, fx.ids.t)
+    t.eq([await inPage(page, (id) => window.planfile.store.get(id).name, fx.ids.t), (await log(page)).slice(-2)], [TURNED, ['local:Delete board', 'undo:Delete board']], 'Undo in the toast brings the board back, under its name as it was: nothing was added to the name itself')
+    await T('boards-close').click()
+  })
+
+  // =================================================================================================================
+  // A toast and the sheet, on a phone: the toast of a board that was just archived does not lie over the rows.
+  // =================================================================================================================
+  await scenario('a toast over "Manage boards", 360 px', async () => {
+    const boards = Object.fromEntries(['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'].map((name, i) => ['n' + i, [name, [1], { desc: 'What ' + name + ' is for' }]]))
+    const fx = workspace({ name: 'Acme', boards })
+    const page = await fresh('/m8b-toast.html', fx.text, { link: false, context: { viewport: { width: 360, height: 740 }, hasTouch: true } })
+    const { T, of } = drive(page)
+    await T('app-menu').tap()
+    await T('menu-boards').tap()
+    await still(page, 'boards-sheet')
+    /** In one look: the toasts that are up, and the controls of the sheet that a toast lies over (as far as each can be seen). */
+    const look = () => inPage(page, () => {
+      const sheet = document.querySelector('[data-test="boards-sheet"]')
+      const el = sheet.parentElement
+      const top = el.getBoundingClientRect().top + el.clientTop
+      const shade = { top, bottom: top + el.clientHeight } // the room of the sheet: the shade without its lower border, where the toasts are
+      const toasts = Array.from(document.querySelectorAll('[data-test="toast"]')).map((el) => el.getBoundingClientRect())
+      const covered = Array.from(sheet.querySelectorAll('button, input, textarea')).filter((el) => {
+        const r = el.getBoundingClientRect()
+        const [top, bottom] = [Math.max(r.top, shade.top), Math.min(r.bottom, shade.bottom)] // what the scrolling shade lets through
+        return r.width > 0 && bottom > top && toasts.some((x) => x.left < r.right && x.right > r.left && x.top < bottom && x.bottom > top)
+      }).map((el) => el.getAttribute('data-test'))
+      return { toasts: toasts.length, covered, ends: Math.round(shade.bottom), toastTop: toasts.length ? Math.round(Math.min(...toasts.map((x) => x.top))) : null, height: window.innerHeight }
+    })
+    const calm = await look()
+    t.eq([calm.toasts, calm.ends], [0, 740], 'with no toast up the sheet has the whole screen')
+    await of(fx.ids.n5, 'board-row-archive').tap()
+    await until(page, () => document.querySelectorAll('[data-test="toast"]').length === 1)
+    const up = await look()
+    t.ok(up.toasts === 1 && up.covered.length === 0 && up.ends <= up.toastTop, 'a board archived with a tap: the toast with Undo is up, and it lies over no control of the sheet: the sheet ends above it', JSON.stringify(up))
+    // The lowest row can be scrolled clear of the toast and pressed: a real tap on its last button, with the toast up.
+    await of(fx.ids.n4, 'board-row-delete').scrollIntoViewIfNeeded()
+    const low = await look()
+    await of(fx.ids.n4, 'board-row-delete').tap()
+    await until(page, () => window.__b.rows('boards-list').length === 4)
+    t.eq([low.toasts, low.covered, (await log(page)).slice(-1)], [1, [], ['local:Delete board']], 'the last row scrolls into what is left of the sheet, clear of the toast, and its Delete takes a tap')
+    await T('toast-action').tap()
+    await until(page, () => window.__b.rows('boards-list').length === 5)
+    await until(page, () => document.querySelectorAll('[data-test="toast"]').length === 0)
+    t.eq((await look()).ends, 740, 'with the toast gone the sheet has the whole screen again')
+    await T('boards-close').tap()
   })
 
   // =================================================================================================================

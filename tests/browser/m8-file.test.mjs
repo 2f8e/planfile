@@ -122,6 +122,13 @@ async function seeText(page, method, args, part, name) {
   return t.ok(JSON.stringify(got).includes(JSON.stringify(part).slice(1, -1)), name, JSON.stringify(got))
 }
 
+/** Wait until a toast with exactly this text is up (of the kind `kind`, when one is given), then assert it. */
+async function seeToast(page, text, name, kind = null) {
+  await until(page, ([x, k]) => window.__b.toasts().some((toast) => toast[1] === x && (k === null || toast[0] === k)), [text, kind])
+  const got = await B(page, 'toasts')
+  return t.ok(got.some((toast) => toast[1] === text && (kind === null || toast[0] === kind)), name, JSON.stringify(got))
+}
+
 /** The change events since the last call, as `origin:label`. */
 async function log(page) {
   const all = await inPage(page, () => window.__log.slice())
@@ -217,6 +224,22 @@ function fixture() {
 }
 
 const fx = fixture()
+
+/** A card that is done, with a due date; and the same workspace as another copy left it: done at another moment, due on another day. */
+function timesFixture() {
+  let ms = Date.now() - 3600000
+  let seed = 7
+  const now = () => (ms += 1000)
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const store = createStore({ data: smallWorkspace(3), clock: createClock({ now, client: 'm8ft' }), now, rand })
+  const list = store.children(store.list('board')[0].id, 'list')[0]
+  const mine = '2026-12-23T08:05:09.000Z'
+  const theirs = '2026-12-24T17:45:30.000Z'
+  const id = store.tx('fixture', (tx) => tx.create('card', { list: list.id, title: 'Shipped on time', done: true, doneAt: mine, due: '2026-12-20' }))
+  const text = fileWith(html, serializeData(store.data()))
+  store.tx('elsewhere', (tx) => tx.update(id, { doneAt: theirs, due: '2026-12-27T16:30' }))
+  return { id, mine, theirs, num: store.get(id).num, text, elsewhereText: fileWith(html, serializeData(store.data())) }
+}
 const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
 if (!fx.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
 const newerText = fx.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
@@ -357,7 +380,7 @@ try {
     // Download a copy
     const [download] = await Promise.all([page.waitForEvent('download'), d.T('fm-download').click()])
     t.ok(/\.html$/.test(download.suggestedFilename()), '"Download a copy" hands the browser a file', download.suggestedFilename())
-    await seeText(page, 'toasts', [], 'A copy was downloaded', 'and says so')
+    await seeToast(page, 'A copy was downloaded, with everything in it as it is right now', 'and says so, in one sentence without a full stop', 'info')
     t.eq([await B(page, 'menu'), (await B(page, 'chip'))[0]], [null, 'linked'], 'the menu is closed and the page still saves where it did')
 
     // Problems opens the diagnostics screen
@@ -452,7 +475,7 @@ try {
     await until(page, () => window.planfile.file.status.fileName === 'copy.html')
     const after = await inPage(page, () => ({ name: window.planfile.file.status.fileName, state: window.planfile.file.status.state, docId: window.planfile.store.docId, copy: window.__t.dataOf(window.__copy.text).docId, old: window.__fake.writes, saves: window.__saves, suggested: window.__saveOpts && window.__saveOpts.suggestedName }))
     t.eq([after.name, after.state, after.docId, after.copy, after.old, after.saves], ['copy.html', 'linked', docId, docId, 0, 1], '"Save as\u2026" by keys: the picker was asked once, the copy holds the same workspace, the page is connected to the copy, and the old file was not touched')
-    await seeText(page, 'toasts', [], 'Saved as copy.html. This page now saves into that file; the file it used before stays as it is.', 'a toast says where the page saves now')
+    await seeToast(page, 'Saved as \u201ccopy.html\u201d. This page now saves into that file; the file it used before stays as it is.', 'a toast says where the page saves now')
     t.eq(await B(page, 'text', 'file-name'), 'copy.html', 'and the chip names the new file')
 
     // a sheet by keys: Snapshots
@@ -527,7 +550,7 @@ try {
     await inPage(page, () => {
       window.__fake.fail = 'getFile'
     })
-    await seeText(page, 'toasts', [], 'The file could not be checked: The file is no longer where it was: it was moved, renamed or deleted.', 'a file that can no longer be read: a toast says so in words, before the state changes')
+    await seeToast(page, 'The file could not be checked: The file is no longer where it was: it was moved, renamed or deleted', 'a file that can no longer be read: a toast says so in words, before the state changes')
     await inPage(page, () => {
       window.__fake.fail = null
     })
@@ -561,7 +584,7 @@ try {
     await d.T('fm-overwrite-go').click()
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], '"Overwrite the file" writes this page\u2019s workspace into the file and saving goes on')
     t.eq([await inPage(page, () => window.__t.dataOf(window.__fake.text).docId), (await d.writes()) - before, await B(page, 'banners')], [docId, 1, []], 'the file holds this workspace again, written once, and the banner is gone')
-    await seeText(page, 'toasts', [], 'f-conflict.html now holds what this page holds.', 'a toast says so')
+    await seeToast(page, '\u201cf-conflict.html\u201d now holds what this page holds', 'a toast says so, with the name of the file in quotes')
     // what the file held is kept as a snapshot; it belongs to another workspace, and restoring it says so
     await d.row('snapshots')
     const kept = page.locator(q('snap-item') + '[data-reason="overwrite"]')
@@ -705,7 +728,7 @@ try {
     const moved = await inPage(page, (id) => ({ picks: window.__picks, old: window.__t.dataOf(window.__fake.text).records.find((r) => r.id === id).title, drafts: Object.keys(localStorage).filter((k) => k.startsWith('planfile:draft:')), docId: window.planfile.store.docId, step: window.__b.step() }), fx.ids.login)
     t.eq([moved.picks, moved.old, moved.drafts, moved.docId !== docId], [1, 'Typed just before opening another file', [], true], 'with unsaved work that can be saved, "Open another file\u2026" saves it into the old file first and opens the picker in the same click: nothing is left behind, so nothing is asked')
     await see(page, 'text', ['board-name'], otherBoard, 'the page shows the other file\u2019s workspace')
-    await seeText(page, 'toasts', [], 'Opened other.html. This page now shows what it holds.', 'and a toast says which file was opened')
+    await seeToast(page, 'Opened \u201cother.html\u201d. This page now shows what it holds.', 'and a toast says which file was opened')
     t.eq(await B(page, 'chip'), ['linked', 'saved', 'Saved'], 'connected to it')
 
     // New workspace
@@ -731,7 +754,7 @@ try {
     const made = await inPage(page, () => ({ name: window.planfile.store.get('ws').name, boards: window.planfile.store.list('board').length, file: window.__t.dataOf(window.__fresh.text).records.find((r) => r.id === 'ws').name, state: window.planfile.file.status.state, undo: window.planfile.store.canUndo, bold: document.querySelectorAll('.pf-layers b').length }))
     t.eq(made, { name: 'Garden <b>plan</b>', boards: 0, file: 'Garden <b>plan</b>', state: 'linked', undo: false, bold: 0 }, 'the new workspace has the name as typed (as text), no boards, and its own file; the page is connected to it')
     await see(page, 'visible', ['empty-state'], true, 'the page shows the empty workspace')
-    await seeText(page, 'toasts', [], 'The new workspace is in garden.html, and this page now shows it.', 'and a toast says where it is')
+    await seeToast(page, 'The new workspace is in \u201cgarden.html\u201d, and this page now shows it', 'and a toast says where it is')
 
     // unsaved work that is in no file: said in one sentence before the picker opens
     b.server.put('/f-park.html', fx.text)
@@ -785,7 +808,7 @@ try {
     await until(page, () => window.planfile.file.status.fileName === 'template.html')
     const after = await inPage(page, () => ({ docId: window.planfile.store.docId, copy: window.__t.dataOf(window.__copy.text).docId, old: window.__t.dataOf(window.__fake.text).docId, oldWrites: window.__fake.writes, writes: window.__copy.writes }))
     t.ok(after.docId !== docId && after.copy === after.docId && after.old === docId && after.oldWrites === 0 && after.writes === 1, 'with the tick, the copy is a workspace of its own: a new identity, written once; the old file is untouched', JSON.stringify(after))
-    await seeText(page, 'toasts', [], 'Saved as template.html. This page now saves into that file, which is a workspace of its own from here on.', 'and the toast says so')
+    await seeToast(page, 'Saved as \u201ctemplate.html\u201d. This page now saves into that file, which is a workspace of its own from here on.', 'and the toast says so')
     // "Back" leaves the step without doing anything
     await d.row('save-as')
     await d.T('fm-back').click()
@@ -903,7 +926,7 @@ try {
     const restored = await inPage(page, ([gone]) => ({ back: !!window.planfile.store.get(gone), made: window.planfile.store.list('card').some((c) => c.title === 'Made after the snapshot'), last: window.__log[window.__log.length - 1] }), [fx.ids.doomed])
     t.eq(restored, { back: true, made: false, last: 'local:Restore snapshot' }, 'the workspace is what it was then: the deleted card is back, the card made since is gone, in one transaction')
     const toast = (await B(page, 'toasts')).find((x) => x[1].includes('was restored'))
-    t.ok(toast && /was restored: 2 items changed\.$/.test(toast[1]) && (await B(page, 'text', 'toast-action')) === 'Undo', 'a toast says how much changed and offers Undo', JSON.stringify(await B(page, 'toasts')))
+    t.ok(toast && /was restored: 2 items changed$/.test(toast[1]) && (await B(page, 'text', 'toast-action')) === 'Undo', 'a toast says how much changed and offers Undo', JSON.stringify(await B(page, 'toasts')))
     await d.saved()
     t.eq((await d.writes()) - before, 1, 'the restore was saved into the file once')
     await d.T('toast-action').click()
@@ -933,6 +956,58 @@ try {
     await seeText(page, 'text', ['snap-error'], 'That copy is no longer kept: Planfile keeps the newest 20 and lets older ones go.', 'a copy that is gone by the time it is asked for: said in plain words, inside the sheet')
     await see(page, 'count', ['snap-item'], 0, 'and the list is read again: the copy is no longer offered')
     t.eq(await inPage(page, () => !!document.activeElement && !!document.activeElement.closest('[data-test="snap-sheet"]')), true, 'the focus stays inside the sheet when the row it was on goes away')
+    await page.keyboard.press('Escape')
+  })
+
+  // =================================================================================================================
+  // The conflict journal says a moment as the card dialog says one ("Completed Dec 23, 2026, 8:05 AM"), never as
+  // the file spells it; the exact moment is in the tooltip.
+  // =================================================================================================================
+  await scenario('conflict journal: times', async () => {
+    const tf = timesFixture()
+    b.server.put('/f-times.html', tf.text)
+    const page = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-times.html', { init: linkedInit('f-times.html', tf.text) })
+    const d = drive(page)
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'connected')
+    /** How the card dialog words the moment the card was completed: [the words, what its <time> carries]. */
+    const inDialog = async () => {
+      await page.locator(q('card-tile') + '[data-id="' + tf.id + '"]').locator(q('card-title')).click()
+      const time = page.locator(q('dialog-completed') + ' time')
+      await time.waitFor()
+      const said = [await time.textContent(), await time.getAttribute('datetime')]
+      await page.keyboard.press('Escape')
+      await page.locator(q('card-dialog')).waitFor({ state: 'detached' })
+      return said
+    }
+    const mine = await inDialog()
+    await inPage(page, (text) => window.planfile.file.mergeFrom(text), tf.elsewhereText)
+    await until(page, (id) => window.planfile.store.get(id).due === '2026-12-27T16:30', tf.id)
+    const theirs = await inDialog()
+    t.eq([mine[1], theirs[1], mine[0] !== theirs[0], /\d{4}-\d\d-\d\d/.test(mine[0] + theirs[0])], [tf.mine, tf.theirs, true, false], 'the card dialog words the moment a card was completed, before the merge and after it ("' + mine[0] + '", "' + theirs[0] + '")')
+    t.eq(await inPage(page, () => window.planfile.journal.map((e) => e.field).sort()), ['doneAt', 'due'], 'another copy merged in: this page loses a completion time and a due date')
+    await d.menu()
+    await d.T('fm-journal').click()
+    const doneItem = page.locator(q('jr-item') + '[data-field="doneAt"]')
+    const dueItem = page.locator(q('jr-item') + '[data-field="due"]')
+    await doneItem.waitFor()
+    t.eq(await doneItem.locator(q('jr-text')).textContent(), 'Card #' + tf.num + ' \u201cShipped on time\u201d: your completion time \u201c' + mine[0] + '\u201d was replaced by \u201c' + theirs[0] + '\u201d from the merged file.', 'the journal says both moments in the very words of the card dialog')
+    const times = (item) => item.locator(q('jr-text') + ' time').evaluateAll((els) => els.map((el) => [el.textContent, el.getAttribute('datetime'), el.getAttribute('title'), new Date(el.getAttribute('datetime')).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })]))
+    const doneTimes = await times(doneItem)
+    t.eq(doneTimes.map((x) => [x[0], x[1], x[2] === x[3] && x[2] !== x[0] && /\d[:.]\d\d[:.]\d\d/.test(x[2])]), [[mine[0], tf.mine, true], [theirs[0], tf.theirs, true]], 'each is a <time> that carries the moment, with the exact time in its tooltip: the day of the week, the seconds, the time zone', JSON.stringify(doneTimes))
+    const all = await inPage(page, () => document.querySelector('[data-test="jr-sheet"]').textContent)
+    t.eq([/\d{4}-\d\d-\d\dT\d\d:\d\d/.test(all), all.includes('.000Z')], [false, false], 'nowhere in the journal is a time spelled as the file spells it')
+    const dueTimes = await dueItem.locator(q('jr-text') + ' time').evaluateAll((els) => els.map((el) => [el.textContent, el.getAttribute('datetime'), el.getAttribute('title')]))
+    const dueWant = await inPage(page, () => {
+      const day = { month: 'short', day: 'numeric', year: 'numeric' }
+      return [new Date(2026, 11, 20).toLocaleString(undefined, day), new Date(2026, 11, 27, 16, 30).toLocaleString(undefined, { ...day, hour: 'numeric', minute: '2-digit' })]
+    })
+    t.eq([dueTimes.map((x) => x.slice(0, 2)), dueTimes.every((x) => x[2] && x[2] !== x[0]), await dueItem.locator(q('jr-text')).textContent()], [[[dueWant[0], '2026-12-20'], [dueWant[1], '2026-12-27T16:30']], true, 'Card #' + tf.num + ' \u201cShipped on time\u201d: your due date \u201c' + dueWant[0] + '\u201d was replaced by \u201c' + dueWant[1] + '\u201d from the merged file.'], 'a due date reads as a day, with its time of day when it has one; the tooltip adds the day of the week')
+    const when = await doneItem.locator(q('jr-when') + ' time').evaluate((el) => [el.localName, !!el.getAttribute('datetime'), el.getAttribute('title') === new Date(el.getAttribute('datetime')).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }), el.textContent.length > 0])
+    t.eq(when, ['time', true, true, true], 'when the entry was made is a <time> too, with the exact moment in its tooltip')
+    // "Put it back" still writes the value itself, not its words
+    await doneItem.locator(q('jr-put')).click()
+    await until(page, ([id, at]) => window.planfile.store.get(id).doneAt === at, [tf.id, tf.mine])
+    t.eq([await inPage(page, (id) => window.planfile.store.get(id).doneAt, tf.id), (await log(page)).pop()], [tf.mine, 'local:Put back completion time'], '"Put it back" puts the moment itself back, as the file spells it, in one transaction')
     await page.keyboard.press('Escape')
   })
 
@@ -975,7 +1050,7 @@ try {
     t.eq((await d.writes()) - before, 1, 'saved into the file once')
     // Copy my version
     await titleItem.locator(q('jr-copy')).click()
-    await seeText(page, 'toasts', [], 'Copied.', '"Copy my version" copies the lost value')
+    await seeToast(page, 'Copied', '"Copy my version" copies the lost value', 'info')
     t.eq(await inPage(page, () => navigator.clipboard.readText()), 'Fix login', 'the clipboard holds it')
     // a browser that does not let the page write to the clipboard (stood in for here: the call is refused)
     await inPage(page, () => {
@@ -983,7 +1058,7 @@ try {
       navigator.clipboard.writeText = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
     })
     await titleItem.locator(q('jr-copy')).click()
-    await seeText(page, 'toasts', [], 'The browser did not allow copying. The text is selected: press Ctrl+C.', 'where the browser refuses the clipboard, the journal says so')
+    await seeToast(page, 'The browser did not allow copying. The text is selected: press Ctrl+C.', 'where the browser refuses the clipboard, the journal says so, in a note: nothing was copied', 'note')
     t.eq([await titleItem.locator(q('jr-mine')).textContent(), await inPage(page, () => String(window.getSelection()))], ['Fix login', 'Fix login'], 'and shows the lost value whole, selected, ready to be copied by hand')
     await inPage(page, () => {
       navigator.clipboard.writeText = window.__write
@@ -1017,7 +1092,7 @@ try {
       if (at < 0 || from < 0) throw new Error('the card is not in the file as expected')
       window.__fake.text = text.slice(0, from) + '"title":"Edited by hand in the file"' + text.slice(from + '"title":"Fix login"'.length)
     }, [fx.ids.login, HOSTILE])
-    await seeText(page, 'toasts', [], '1 change of yours was replaced by a later one from the file.', 'an unsaved edit that loses to a change in the file is told in a toast')
+    await seeToast(page, '1 change of yours was replaced by a later one from the file', 'an unsaved edit that loses to a change in the file is told in a toast')
     await page.locator(q('toast') + ':has-text("replaced by a later one")').locator(q('toast-action')).click()
     await see(page, 'count', ['jr-item'], 3, '"Show" in the toast opens the journal, with the new entry on top')
     const top = page.locator(q('jr-item')).first()
@@ -1083,7 +1158,7 @@ try {
     const done = await inPage(page, () => ({ build: /name="planfile-build" content="([^"]*)"/.exec(window.__fake.text)[1], docId: window.__t.dataOf(window.__fake.text).docId, cards: window.__t.dataOf(window.__fake.text).records.filter((r) => r.type === 'card').length, mine: window.planfile.store.data().records.filter((r) => r.type === 'card').length, heard: window.__heard.filter((x) => x === 'reload-required').length, running: window.planfile.build }))
     t.eq([done.build, done.docId, done.cards, done.heard, done.running, (await d.writes()) - before], [nextApp.build, docId, done.mine, 1, app.build, 1], 'the file carries the new app and the same data, written once; the page still runs the old app and was told to reload')
     await see(page, 'banners', [], ['banner-reload'], 'the reload banner appears')
-    t.ok((await B(page, 'text', 'banner-reload')).includes('The app in this file was updated') && (await B(page, 'toasts')).some((x) => x[1] === 'The app in f-update.html is now ' + buildWords(nextApp.build) + '. Reload this page to start using it.'), 'and a toast says which version the file now carries', JSON.stringify(await B(page, 'toasts')))
+    t.ok((await B(page, 'text', 'banner-reload')).includes('The app in this file was updated') && (await B(page, 'toasts')).some((x) => x[1] === 'The app in \u201cf-update.html\u201d is now ' + buildWords(nextApp.build) + '. Reload this page to start using it.'), 'and a toast says which version the file now carries', JSON.stringify(await B(page, 'toasts')))
     await d.menu()
     t.eq((await B(page, 'menu')).split(' ')[0], 'reload', 'the menu now starts with "Reload this page"')
     t.eq(await B(page, 'notes'), ['reload'], 'and lists the notice')
@@ -1197,7 +1272,7 @@ try {
     await p4.locator(q('fm-note') + '[data-name="draft"]').locator(q('fm-note-restore')).click()
     await until(p4, () => window.planfile.file.draft === null)
     await see(p4, 'notes', [], ['storage', 'problems'], '"Restore" in the menu restores the draft, and its notice is gone')
-    await seeText(p4, 'toasts', [], 'Unsaved changes restored: 1 item changed.', 'a toast says how much came back')
+    await seeToast(p4, 'Unsaved changes restored: 1 item changed', 'a toast says how much came back')
     await p4.keyboard.press('Escape')
     await see(p4, 'banners', [], ['banner-connect', 'banner-storage'], 'the banners follow')
     t.eq(await B(p4, 'text', 'banner-more'), '1 more', 'with one notice less waiting')

@@ -115,6 +115,34 @@ function installReaders() {
       return { value: sel.value, options: Array.from(sel.options).map((o) => o.value + ':' + o.textContent), note: seen(note) ? text(note) : null, ask: ask ? text(one('archive-cleanup-text')) : null, count: ask ? text(one('archive-cleanup-count')) : null, apply: ask ? text(one('archive-cleanup-apply')) : null, keep: ask ? text(one('archive-cleanup-cancel')) : null }
     },
     toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), text(one('toast-text', el)), text(one('toast-action', el))]),
+    /**
+     * In one look: the toasts that are up, and the controls of the sheet `name` that a toast lies over. A control
+     * counts as far as it can be seen: what a scrolling box around it cuts off is not there to be covered.
+     */
+    over(name) {
+      const sheet = one(name)
+      const shade = sheet.parentElement
+      const toasts = all('toast').map((el) => el.getBoundingClientRect())
+      const part = (el) => {
+        const r = el.getBoundingClientRect()
+        const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+        for (let up = el.parentElement; up && shade.contains(up); up = up.parentElement) {
+          const style = getComputedStyle(up)
+          if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+          // what the box lets through: its inside, without its borders (the shade's lower border is where the toasts are)
+          const outer = up.getBoundingClientRect()
+          const cut = { left: outer.left + up.clientLeft, top: outer.top + up.clientTop, right: outer.left + up.clientLeft + up.clientWidth, bottom: outer.top + up.clientTop + up.clientHeight }
+          Object.assign(box, { left: Math.max(box.left, cut.left), top: Math.max(box.top, cut.top), right: Math.min(box.right, cut.right), bottom: Math.min(box.bottom, cut.bottom) })
+        }
+        return box
+      }
+      const covered = Array.from(sheet.querySelectorAll('button, input, select, textarea, [tabindex]')).filter((el) => {
+        const r = part(el)
+        return r.right > r.left && r.bottom > r.top && toasts.some((x) => x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top)
+      }).map((el) => el.getAttribute('data-test'))
+      const foot = one('archive-tools', sheet)
+      return { toasts: window.__a.toasts(), covered, ends: Math.round(shade.getBoundingClientRect().top + shade.clientTop + shade.clientHeight), foot: foot ? Math.round(foot.getBoundingClientRect().bottom) : null, toastTop: toasts.length ? Math.round(Math.min(...toasts.map((x) => x.top))) : null }
+    },
     /** The canvas as it is drawn: [[list id, [card ids]]]. */
     canvas: () => all('list-column', one('canvas')).map((el) => [el.getAttribute('data-id'), all('card-tile', el).map((c) => c.getAttribute('data-id'))]),
     count: (name) => all(name).length,
@@ -379,7 +407,7 @@ try {
     await see(page, 'canvas', [], before, 'and the canvas is as before')
 
     await act([], 'archiveCards for a card that is gone makes no transaction and writes nothing', () => hook('archiveCards', ['c_nope']))
-    t.eq((await A(page, 'toasts')).filter((x) => x[1].startsWith('Nothing to archive')), [['info', 'Nothing to archive: that card is gone, or already in the archive.', null]], 'and says so, without an Undo')
+    t.eq((await A(page, 'toasts')).filter((x) => x[1].startsWith('Nothing to archive')), [['note', 'Nothing to archive: that card is gone, or already in the archive', null]], 'and says so in a note (nothing was done), without an Undo')
     await act([], 'nor does a card that is archived already', () => hook('archiveCards', [I.a1]))
 
     await act(['local:Archive list'], 'archiveList(id) is ONE transaction, "Archive list", saved once', () => hook('archiveList', I.l2))
@@ -420,7 +448,7 @@ try {
 
     // a card whose list is archived goes to the end of the first list, and the toast says so
     await act(['local:Restore card'], 'restoring a card whose list is archived is still one transaction', () => row(I.early).locator(q('archive-restore')).click())
-    t.eq((await A(page, 'toasts')).filter((x) => x[2]), [['info', 'Its list “Old stuff” is archived, so the card was restored to the end of “Backlog”.', 'Undo']], 'the toast says where the card went, and why')
+    t.eq((await A(page, 'toasts')).filter((x) => x[2]), [['info', 'Its list “Old stuff” is archived, so the card was restored to the end of “Backlog”', 'Undo']], 'the toast says where the card went, and why')
     t.eq([(await A(page, 'rec', I.early)).list, (await A(page, 'model'))[0][1].slice(-1), await inPage(page, (id) => window.planfile.store.children(id, 'check').length, I.early)], [I.l0, [I.early], 1], 'it is the last card of the first list of its board, with its checklist')
     await act(['undo:Restore card'], 'Undo in the toast puts it back in the archive, in its archived list', () => T('toast-action').click())
     t.eq([(await A(page, 'rec', I.early)).list, (await A(page, 'rec', I.early)).archived, (await A(page, 'cards')).includes(I.early)], [I.old, true, true], 'archived again, in "Old stuff"')
@@ -691,7 +719,7 @@ try {
     t.eq([(await A(page, 'toasts')).filter((x) => x[2]), await A(page, 'doneOnCanvas'), Number((await A(page, 'counts'))[0])], [[['info', '3 completed cards archived', 'Undo']], [], count0 + 3], 'the toast has the count and Undo; the cards are in the drawer and off the canvas')
     t.eq((await A(page, 'cards')).slice(0, 3).sort(), I.shipped.slice().sort(), 'at the top, as the newest')
     await act([], 'a second click finds nothing: no transaction, nothing written', () => T('archive-completed').click())
-    t.eq((await A(page, 'toasts')).filter((x) => x[1].startsWith('No completed')), [['info', 'No completed cards on this board to archive.', null]], 'and says so')
+    t.eq((await A(page, 'toasts')).filter((x) => x[1].startsWith('No completed')), [['note', 'No completed cards on this board to archive', null]], 'and says so, in a note')
     t.eq((await A(page, 'toasts')).filter((x) => x[2]), [['info', '3 completed cards archived', 'Undo']], 'the earlier toast still offers its Undo, which is still the newest step')
     await act(['undo:Archive 3 completed cards'], 'that Undo takes all three back in one step', () => T('toast-action').click())
     t.eq([(await A(page, 'doneOnCanvas')).length, Number((await A(page, 'counts'))[0])], [3, count0], 'they are back on the canvas')
@@ -743,7 +771,7 @@ try {
     await T('archive-cleanup').selectOption('0')
     t.eq([(await A(page, 'clean')).ask, (await A(page, 'clean')).apply, (await A(page, 'clean')).keep], ['Archived cards will be kept until you delete them.', 'Apply', 'Keep “After 60 days”'], 'going back to Never is asked too, with nothing to warn about')
     await act(['local:Change archive clean-up'], 'and applied in one transaction', () => T('archive-cleanup-apply').click())
-    t.eq([await A(page, 'settings'), (await A(page, 'clean')).options.length, (await A(page, 'toasts')).filter((x) => x[2])], [{ purgeDays: 36500, archiveDays: 0 }, 4, [['info', 'Clean-up is off: archived cards are kept until you delete them.', 'Undo']]], 'never is written as 0, and the fifth choice is gone')
+    t.eq([await A(page, 'settings'), (await A(page, 'clean')).options.length, (await A(page, 'toasts')).filter((x) => x[2])], [{ purgeDays: 36500, archiveDays: 0 }, 4, [['info', 'Clean-up is off: archived cards are kept until you delete them', 'Undo']]], 'never is written as 0, and the fifth choice is gone')
     await page.keyboard.press('Escape')
   })
 
@@ -796,7 +824,7 @@ try {
     await d.row(ids.card).locator(q('archive-restore')).click()
     await until(p, () => window.__a.canvas().length === 1)
     const made = await A(p, 'model')
-    t.eq([await inPage(p, () => window.__log.slice()), made.length, made[0][1], (await A(p, 'rec', made[0][0])).name, (await A(p, 'toasts')).filter((x) => x[2])], [['local:Restore card'], 1, [ids.card], 'Restored', [['info', 'This board had no list to take the card, so it was restored to a new list, “Restored”.', 'Undo']]], 'restoring a card when the board has no list makes the list "Restored" in the same transaction, and the toast says so')
+    t.eq([await inPage(p, () => window.__log.slice()), made.length, made[0][1], (await A(p, 'rec', made[0][0])).name, (await A(p, 'toasts')).filter((x) => x[2])], [['local:Restore card'], 1, [ids.card], 'Restored', [['info', 'This board had no list to take the card, so it was restored to a new list, “Restored”', 'Undo']]], 'restoring a card when the board has no list makes the list "Restored" in the same transaction, and the toast says so')
     await see(p, 'note', [], ['archive-empty', 'No archived cards'], 'an empty archive says so in a friendly line')
     t.eq([await A(p, 'text', 'archive-empty'), await A(p, 'counts'), await A(p, 'focus')], ['No archived cardsCards you archive wait here, out of the way, until you restore or delete them.', ['0', '1'], ['archive-tab-cards', null]], 'with the counts at 0, and the focus on the tab, since no row is left')
     await d.T('archive-tab-lists').click()
@@ -827,7 +855,7 @@ try {
     await p.keyboard.press('Escape')
     await inPage(p, () => window.__hooks.openArchive())
     await p.waitForTimeout(150)
-    t.eq([await A(p, 'isOpen'), (await A(p, 'toasts')).filter((x) => x[1].startsWith('Open a board'))], [false, [['info', 'Open a board first: every board has its own archive.', null]]], 'and openArchive() says why it has nothing to open')
+    t.eq([await A(p, 'isOpen'), (await A(p, 'toasts')).filter((x) => x[1].startsWith('Open a board'))], [false, [['note', 'Open a board first: every board has its own archive', null]]], 'and openArchive() says why it has nothing to open, in a note')
   })
 
   // =================================================================================================================
@@ -961,6 +989,113 @@ try {
   })
 
   // =================================================================================================================
+  // A sheet opened from a sheet: the dialog of an archived card over the drawer. One sheet is seen at a time; the
+  // one underneath is not shown and cannot be reached, and it is back, with the focus where it was, when the one
+  // on top closes.
+  // =================================================================================================================
+  await scenario('the card dialog over the drawer', async () => {
+    b.server.put('/m8-archive-over.html', main.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-archive-over.html')
+    const d = drive(p)
+    await d.openMenu()
+    const closeAt = await d.T('archive-close').boundingBox() // where a control of the drawer is drawn
+    const point = [closeAt.x + closeAt.width / 2, closeAt.y + closeAt.height / 2]
+    /** What is painted, and where the keyboard is. */
+    const state = () => inPage(p, () => {
+      const drawer = document.querySelector('[data-test="archive-drawer"]')
+      const dialog = document.querySelector('[data-test="card-dialog"]')
+      const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible'
+      const at = document.activeElement
+      return { drawer: shown(drawer), dialog: shown(dialog), focus: drawer && drawer.contains(at) ? 'drawer' : dialog && dialog.contains(at) ? 'dialog' : !at || at === document.body ? 'body' : 'elsewhere' }
+    })
+    const closed = () => until(p, () => !document.querySelector('[data-test="card-dialog"]'))
+    await d.row(I.a1).focus()
+    await p.keyboard.press('Enter')
+    await p.waitForSelector(q('card-dialog'))
+    t.eq([await state(), await d.T('archive-drawer').isVisible(), await d.T('archive-close').isVisible(), await d.T('card-dialog').isVisible()], [{ drawer: false, dialog: true, focus: 'dialog' }, false, false, true], 'Enter on an archived card opens its dialog on top: the dialog is seen and the drawer underneath is not (no part of it peeks out), and the keyboard is in the dialog')
+    const walk = []
+    for (const key of [...Array(24).fill('Tab'), ...Array(24).fill('Shift+Tab')]) {
+      await p.keyboard.press(key)
+      walk.push((await state()).focus)
+    }
+    t.eq(Array.from(new Set(walk)), ['dialog'], 'Tab, 24 times on and 24 times back, stays in the dialog: nothing of the drawer underneath is reached')
+    const under = await inPage(p, ([x, y]) => {
+      const el = document.elementFromPoint(x, y)
+      return !!el && !!el.closest('[data-test="archive-drawer"]')
+    }, point)
+    await p.mouse.click(point[0], point[1])
+    await closed()
+    t.eq([under, await A(p, 'isOpen'), await state(), await A(p, 'focus')], [false, true, { drawer: true, dialog: false, focus: 'drawer' }, ['archive-card', I.a1]], 'a press where the close button of the drawer is drawn does not reach that button: it lands beside the dialog and closes the dialog, as a press there does. The drawer is back, and the keyboard is on the row the dialog was opened from')
+
+    await p.keyboard.press('Enter')
+    await p.waitForSelector(q('card-dialog'))
+    await p.keyboard.press('Escape')
+    await closed()
+    t.eq([await state(), await A(p, 'focus'), await A(p, 'isOpen')], [{ drawer: true, dialog: false, focus: 'drawer' }, ['archive-card', I.a1], true], 'by keyboard: Enter opens the dialog, Escape closes it and nothing else: the drawer is seen again, with the focus where it was')
+
+    // the row the dialog was opened from goes away underneath it (the card is restored somewhere else)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector(q('card-dialog'))
+    await inPage(p, (id) => window.planfile.store.tx('elsewhere', (tx) => tx.update(id, { archived: false, archivedAt: null })), I.a1)
+    await until(p, (id) => !window.__a.cards().includes(id), I.a1)
+    t.eq([(await state()).dialog, (await A(p, 'cards')).includes(I.a1)], [true, false], 'the card is restored elsewhere while its dialog is open: the dialog stays, and the row leaves the drawer underneath')
+    await p.keyboard.press('Escape')
+    await closed()
+    t.eq([await state(), await A(p, 'isOpen')], [{ drawer: true, dialog: false, focus: 'drawer' }, true], 'the dialog closes with nothing left to give the focus back to: the keyboard is in the drawer all the same, never on the page behind it')
+    await p.keyboard.press('Escape')
+    await see(p, 'isOpen', [], false, 'and the next Escape closes the drawer')
+    t.eq(await A(p, 'at'), 'app-menu', 'with the focus back on the button it was opened from')
+  })
+
+  // =================================================================================================================
+  // Single-key shortcuts switched off (the shortcuts sheet): the drawer names no such key and takes none.
+  // =================================================================================================================
+  await scenario('single-key shortcuts off', async () => {
+    const hints = () => inPage(page, () => Array.from(document.querySelectorAll('[data-test="archive-drawer"] [title], [data-test="archive-drawer"] [aria-label]')).flatMap((el) => [el.getAttribute('title'), el.getAttribute('aria-label')]).filter((said) => /\(.\)/.test(said || '')))
+    const single = async () => {
+      await T('app-menu').click()
+      await T('menu-shortcuts').click()
+      const was = await T('shortcuts-single').getAttribute('aria-checked')
+      await T('shortcuts-single').click()
+      await until(page, (old) => document.querySelector('[data-test="shortcuts-single"]').getAttribute('aria-checked') !== old, was)
+      const on = await T('shortcuts-single').getAttribute('aria-checked')
+      await page.keyboard.press('Escape')
+      await until(page, () => !document.querySelector('[data-test="shortcuts-single"]'))
+      return on
+    }
+    await openMenu()
+    const rows = await A(page, 'cards')
+    t.eq([await row(rows[1]).locator(q('archive-restore')).getAttribute('title'), (await hints()).length > 0], ['Put this card back on the board (R)', true], 'with single-key shortcuts on, Restore names its key: (R)')
+    await page.keyboard.press('Escape')
+    t.eq(await single(), 'false', 'single-key shortcuts are switched off in the shortcuts sheet')
+    await openMenu()
+    t.eq([await row(rows[1]).locator(q('archive-restore')).getAttribute('title'), await hints(), await row(rows[1]).locator(q('archive-delete')).getAttribute('aria-label')], ['Put this card back on the board', [], 'Delete this card for good (Delete)'], 'off: no title and no name in the drawer shows a single key any more (Delete, a key with a name, is still named)')
+    await row(rows[1]).focus()
+    await log(page)
+    await page.keyboard.press('r')
+    await page.keyboard.press('R')
+    await page.waitForTimeout(150)
+    t.eq([await log(page), await A(page, 'cards'), await A(page, 'focus')], [[], rows, ['archive-card', rows[1]]], 'and R on a focused row does nothing')
+    await page.keyboard.press('Tab')
+    await act(['local:Restore card'], 'the Restore button of the row is still a Tab away, and Enter presses it', () => page.keyboard.press('Enter'))
+    await act(['local:Delete card'], 'Delete on a row still deletes: it is not a single-character key', () => page.keyboard.press('Delete'))
+    await page.keyboard.press('Control+z')
+    await page.keyboard.press('Control+z')
+    await see(page, 'cards', [], rows, 'both undone')
+    await page.keyboard.press('Escape')
+    t.eq(await single(), 'true', 'switched on again')
+    await openMenu()
+    t.eq(await row(rows[1]).locator(q('archive-restore')).getAttribute('title'), 'Put this card back on the board (R)', 'on again: the key is named again')
+    await row(rows[1]).focus()
+    await act(['local:Restore card'], 'and R restores again', () => page.keyboard.press('r'))
+    await page.keyboard.press('Control+z')
+    await see(page, 'cards', [], rows, 'undone')
+    await page.keyboard.press('Escape')
+    await inPage(page, () => window.__t.saved())
+    await log(page)
+  })
+
+  // =================================================================================================================
   // Sizes: a phone, and a very wide screen.
   // =================================================================================================================
   await scenario('a phone', async () => {
@@ -989,21 +1124,30 @@ try {
     await d.T('toast-action').tap()
     await until(p, (id) => window.__a.cards().includes(id), I.fresh)
 
-    // on a phone the toasts stand where the foot of the drawer stands
+    // On a phone the toasts stand where the foot of the drawer stood. A toast covers nothing of the drawer: the
+    // drawer ends above it for as long as it is up, with its foot whole.
     while (await A(p, 'count', 'toast')) await d.T('toast-close').first().tap()
+    await until(p, () => window.__a.over('archive-drawer').ends === window.innerHeight)
+    t.eq((await A(p, 'over', 'archive-drawer')).ends, 740, 'with no toast up the drawer has the whole height')
     await d.row(I.spare[0]).locator(q('archive-delete')).tap()
     await until(p, () => window.__a.toasts().some((x) => x[2]))
-    t.eq(await A(p, 'toasts'), [['info', 'Card deleted. This can be undone.', 'Undo']], 'a card deleted with a tap: the toast is up, over the foot of the drawer')
+    const up = await A(p, 'over', 'archive-drawer')
+    t.eq([up.toasts, up.covered, up.ends <= up.toastTop, up.foot <= up.toastTop], [[['info', 'Card deleted. This can be undone.', 'Undo']], [], true, true], 'a card deleted with a tap: the toast with Undo is up and lies over nothing of the drawer, which ends above it with the clean-up setting at its foot whole', JSON.stringify(up))
     await d.T('archive-cleanup').selectOption('30')
-    await until(p, () => window.__a.toasts().length === 0)
-    const free = await inPage(p, () => ['archive-cleanup-apply', 'archive-cleanup-cancel'].map((name) => {
+    await until(p, () => !!window.__a.clean().ask)
+    const asked = await A(p, 'over', 'archive-drawer')
+    const free = await inPage(p, () => ['archive-cleanup', 'archive-cleanup-apply', 'archive-cleanup-cancel'].map((name) => {
       const el = document.querySelector('[data-test="' + name + '"]')
       const r = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) && r.bottom <= window.innerHeight
     }))
-    t.eq([await A(p, 'toasts'), free, (await A(p, 'clean')).count], [[], [true, true], '4 archived cards are'], 'when the question about the clean-up age appears, the archive\'s own toast makes way for it: both buttons of the question can be reached')
+    t.eq([asked.toasts, asked.covered, asked.foot <= asked.toastTop, free, (await A(p, 'clean')).count], [[['info', 'Card deleted. This can be undone.', 'Undo']], [], true, [true, true, true], '4 archived cards are'], 'the question about the clean-up age appears in the foot and the toast stays, with its Undo: the setting and both buttons of the question are above it and can be reached', JSON.stringify(asked))
     await d.T('archive-cleanup-cancel').tap()
-    t.eq([(await A(p, 'clean')).value, await A(p, 'settings')], ['0', { purgeDays: 36500 }], 'a tap on "Keep Never" drops the choice')
+    t.eq([(await A(p, 'clean')).value, await A(p, 'settings')], ['0', { purgeDays: 36500 }], 'a tap on "Keep Never" drops the choice, with the toast still up')
+    await d.T('toast-action').tap()
+    await until(p, (id) => window.__a.cards().includes(id), I.spare[0])
+    await until(p, () => window.__a.count('toast') === 0)
+    t.eq([(await A(p, 'over', 'archive-drawer')).ends, await inPage(p, () => window.__log.slice(-2))], [740, ['local:Delete card', 'undo:Delete card']], 'a tap on Undo in the toast brings the card back; with the toast gone the drawer has the whole height again')
     await d.T('archive-tab-lists').tap()
     t.eq([(await A(p, 'lists')).length, await A(p, 'tab')], [2, 'lists'], 'a tap on "Lists" shows the lists')
     await d.T('archive-close').tap()

@@ -77,7 +77,6 @@
 .pf-bm-row[data-dragging] { position: relative; z-index: 1; box-shadow: inset 0 0 0 2px var(--pf-accent), var(--pf-shadow-raised); }
 .pf-bm-list[data-drag], .pf-bm-list[data-drag] * { cursor: grabbing !important; }
 .pf-icon-btn.pf-bm-grip { grid-area: 1 / 1; color: var(--pf-muted); cursor: grab; touch-action: none; }
-.pf-bm-main { display: contents; }
 .pf-bm-line { grid-area: 1 / 2; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
 .pf-bm-desc, .pf-bm-text { grid-area: 2 / 2 / 3 / 4; }
 .pf-bm-title { flex: 0 1 auto; min-width: 0; display: flex; }
@@ -131,8 +130,9 @@ textarea.pf-bm-desc:hover { box-shadow: inset 0 0 0 1px var(--pf-line-strong); }
   .pf-bm-row { grid-template-columns: auto minmax(0, 1fr); }
   .pf-bm-line { flex-wrap: wrap; gap: 0 8px; }
   .pf-bm-counts { margin-left: 0; }
-  .pf-bm-desc, .pf-bm-text { grid-area: 2 / 2; }
-  .pf-bm-tools { grid-area: 3 / 1 / 4 / 3; justify-content: flex-end; flex-wrap: wrap; }
+  /* The buttons have a line of their own, between the name and the description: the order Tab takes them in. */
+  .pf-bm-tools { grid-area: 2 / 1 / 3 / 3; justify-content: flex-end; flex-wrap: wrap; }
+  .pf-bm-desc, .pf-bm-text { grid-area: 3 / 2; }
 }
 @media (hover: none) {
   .pf-icon-btn.pf-bs-more, .pf-ws-row .pf-menu-item > .pf-i:last-child { opacity: 1; }

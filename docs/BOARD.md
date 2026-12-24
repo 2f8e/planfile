@@ -233,16 +233,134 @@ One part at most may replace a piece; a second one is ignored and a test says so
 | `tile` | `lists.js` | `{ key, order, zone, sig(card), paint(card, view) }`. `zone`: `cover` (a band across the top of the tile, above the labels), `flag` (in the row of label chips, after them), `badge` (in the row under the title, after the built-in badges), `face` (at the right end of that row). `sig(card)` gives a short string of everything the part's look depends on besides the card record itself (for example the ids and stamps of the members it shows); the canvas draws the tile again only when the card record or a `sig` changes. `paint` gives a node or `null`. `view` is `{ now, day, frozen }`. |
 | `list` | `lists.js` | `{ key, order, zone, sig(list, shown, all), paint(list, shown, all, view) }`. `zone`: `head` (next to the card count) or `foot` (next to "Add a card"). `shown` are the cards of the list in view, `all` the cards on it whatever the filter. A collapsed list shows its `head` parts on the strip. |
 | `dialog` | `dialog.js` | Zone `top` (a band across the top of the dialog, above the title: a cover, a notice), zone `meta` (a labelled box in the row of Labels and Due date) and zone `main` (a section with a heading, below the description): `{ key, order, zone, title, icon, build(api) }`, where `build` gives `{ el, update() }` or `null`; it is called once when a card is opened, `update()` after every paint while it stays open, and `api` is `{ cardId, card(), frozen(), close() }`. Zone `action` (a button in the Actions column): `{ key, order, zone: 'action', label, icon, can(card), run(cardId, buttonEl) }`. |
-| `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu) }`: gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`; `menu.close(refocus)` closes the menu. Called again whenever the open menu is brought in line with the store. |
+| `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu), rule, readOnly }`. `rows` gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`. It is called when the menu opens and again whenever the open menu is brought in line with the store, so a row reads as the store has the record now; give every row a `data-test` of its own, because that is how the keyboard stays on a row that is made again. `order` among the built-in rows: in the card menu Open card is 10, Labels… 20, Due date… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, Mark as done 80, Archive 90 (under a line); in the list menu Add a card is 10, Rename list 20, Copy list 30, Move all cards to… 40 (under a line), Sort by… 50, Card limit 60, the done rule 70, Move list left and right 80, Collapse list 90, the three archive rows 100 (under a line). A part with the number of a built-in row comes after it, and nothing comes between the rows of one number; the second views of the list menu ("Move all cards to…", "Sort by…") show no parts. `rule: true` draws a line above the part's rows, unless they are the first of the menu. `menu` is `{ anchor, close(refocus) }`: `menu.close(true)` closes the menu and gives the focus back to its button; it closes nothing when the menu is closed already. A row that opens a popover of its own in place of the menu ("Members…") does `const at = menu.anchor; menu.close(false); ctx.layers.open(at, build, opts)`: `menu.anchor` is the element that outlives a redraw (the tile of the card, the "⋯" of the list). The popover hangs under it, where the label picker opens from the card menu (under the left edge of the tile, not under the quick-edit button the menu hung on), it stays through a redraw of the card, and Escape there gives the focus back to the card or the list button. In a read-only workspace a part is asked only if it says `readOnly: true` (a menu left without a row does not open; a toast says why). A part that throws is left out and named once in an error toast; the rest of the menu works. |
 | `keys` | `keys.js` | A row of the shortcut table, in the shape the built-in rows have: `{ id, group, text, keys, on, can(), run(cardId, tileEl) }`. `group` is `card` or `board`; `on: 'card'` means it needs a focused card. It appears in the shortcuts sheet. No two rows share a key: a test holds that for the table with every module mounted. |
 | `filter` | `filter.js`, `model.js` | A facet: `{ key, order, title, options(), test(card, values) }`. `options()` gives `[{ value, label, color, icon }]` as the store has them now; what the user picked is kept in the filter as `filter.more[key] = [values]`; `test` says whether a card passes for those values. `ctx.parts.filter` is the array `FACETS` that `model.js` exports, and `matches()` asks every facet with picked values, so the canvas, the keys and the counts follow without knowing about it. A value that is no longer among the options is dropped. |
 | `text` | `model.js` | `{ key, strings(card) }`: more text of a card for the filter field to search (the bodies of its comments, the names of its members). `ctx.parts.text` is the array `TEXTS` that `model.js` exports. |
 | `lanes` | `lists.js` (step B) | A way to group the board into rows: `{ key, order, title, lanes(), of(card), put(cardId, laneId) }`. `lanes()` gives `[{ id, title, color }]` in order, the last one being the lane for cards that belong to none; `of(card)` the id of the one lane the card is shown in; `put` is called inside the transaction of a drop into another lane and makes the card belong there (sets the label, the member). |
 
+For the author of a part of the card dialog (`ctx.parts.dialog`):
+
+- **When.** The dialog reads the array each time it goes on show for a card: when a card is opened (also from
+  inside an open dialog) and when Duplicate hands the dialog to the copy. Every part is then built afresh for that
+  card; `update()` runs right after `build` and after every paint. A part pushed while a card is open is there from
+  the next opening.
+- **Order.** The built-in pieces count per zone: the boxes `labels` 10, `due` 20; the sections `description` 10,
+  `checklist` 20; the actions `labels` 10, `due` 20, `move` 30, `duplicate` 40, `archive` 50. A part with the order
+  of a piece stands right after it, one without a number last. A key stands once in a zone (a box and an action
+  may share one, as `labels` and `due` do); a second part of that key is left out.
+- **`replaces`** names a piece of the part's own zone. A part that gives no zone stands in for the action of that
+  key if it has `run`, for the box or section if it has `build`. The piece is then not in the page at all, so the
+  part may carry its `data-test` names. The first part in the array that names a piece gets it.
+- **`api`**: `cardId`; `card()`, the record as the store has it now, or `null`; `frozen()`, whether the workspace
+  is read-only; `close()`, which closes the dialog (and does nothing once the dialog shows another card).
+- **What stands around `el`.** Zone `meta`: `div.pf-dlg-field`, the part's `title` as its quiet heading. Zone
+  `main`: `section.pf-dlg-sec` with `icon` and `title` in its head and `el` set in under them; `build` may also
+  give `tools`, a node or nodes for the right end of the head (buttons of class `pf-btn pf-quiet pf-dlg-small`).
+  Zone `top`: `div.pf-dlg-band`, edge to edge above the title, cut to the round corners of the sheet. Each of the
+  three carries `data-test="dialog-part"`, `data-zone` and `data-key`; an action is the button
+  `dialog-act-<key>`. A part hides its box by setting `el.hidden`; the row of boxes, the band and the Actions
+  column go when nothing in them shows.
+- **Classes for `el`** (`dialog.css`). In a box: `pf-dlg-value` on a `button` that shows what the card has there,
+  as chips (`pf-chip`) or inside a `pf-badge`, and opens what changes it, with `data-empty="true"` for the quiet
+  "Add …" target; on a `span` for a value that cannot be pressed; a field typed into in place is a `pf-input`
+  (dimmed while `disabled`). In
+  the band: `pf-dlg-notice` for a notice (a `span` of text, then its buttons); a cover needs a height and a
+  background and nothing more. In a section: `pf-dlg-note` for a quiet line, `pf-dlg-link` for a button that
+  reads as a link.
+- **Focus.** `el` is never taken out of the page or moved while its card is on show: a field in it keeps its
+  text, focus and caret through every paint. A popover hangs from the part's own button
+  (`ctx.layers.open(buttonEl, …)`; an action is handed its button): closing it with `close(true)`, and Escape,
+  give the focus back to that button, and the dialog stays open. When the button is hidden or gone by then (`can`
+  turned false, the part threw), the dialog closes the popover and takes the focus itself; it never falls to the
+  page.
+- **Read-only.** Bands, boxes and sections are built in a read-only workspace too: they disable what writes
+  (`api.frozen()`) or give `null`. An action is offered there only when its part says `readOnly: true`.
+- **Failures.** A part whose `build`, `update` or `can` throws is left out of the dialog, and an error toast says
+  so once; a piece it stood in for comes back in its place. A `run` that throws or rejects is said in an error
+  toast like any failed action; the button stays.
+
 Selecting several cards is state of its own, kept by `select.js` and offered as `ctx.selection`:
 `{ ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, with `ids()` in board order. Nothing else
 keeps a selection. A module that acts on "the card" from the keyboard or a menu acts on that card only; the bar
 that `select.js` shows is what acts on all of them.
+
+#### The filter's parts as built (`filter.js`, `model.js`)
+
+- A facet is a section of the Filter menu: its `title` as a heading, then one tick box for each option. The
+  built-in pieces count as `labels` 10, `due` 20 and `done` (the row "Hide completed cards") 90, and "Clear filter"
+  is always last: an `order` from 21 to 89 puts a facet after Due date and above that row, which is where a facet
+  belongs. A facet without an `order` comes last; of two with one `key` the first that was added counts; a facet
+  whose `options()` is empty has no section.
+- An option is `{ value, label, color, icon }`. `value` is a string, a number or a boolean, unique in its facet (it
+  is remembered as JSON and compared with `===`). `color` (a colour name of the registry) shows the label as a chip
+  of that colour, the way a label is shown; `icon` (a name of `dom.js`, or path data) stands in front. Give every
+  option of a facet an icon, or none, so that the texts line up.
+- More than eight options fold: the first six and the picked ones show, then "Show n more". Put first what is asked
+  for most ("Assigned to me", "No members").
+- `test(card, values)` is called for every card of the open board at every paint while something is picked in the
+  facet; `values` is the picked values, never empty. Answer true when the card passes for any of them. Facets are
+  combined with "and", with each other and with the rest of the filter. Keep it quick: no walk through the store
+  for each card.
+- `options()` is called whenever the menu is drawn and, while values are picked in the facet, at every change of the
+  store or of the interface state. A picked value it no longer gives is dropped from the filter at once, quietly.
+- What is picked is remembered with the filter (`filter.more`). It survives a reload for a facet that is added
+  while its module is mounted; a facet that is added after the first paint starts with nothing picked.
+- A text part's `strings(card)` gives an array of strings, or null. It is asked only while the field holds a text
+  that the card's own text does not have, once for each such card at every paint.
+- `model.js` also exports `facetsOf()` (the facets in the order they are shown) and `optionsOf(facet)`.
+- `data-test`: the heading `filter-facet` (`data-id` is the key), a row `filter-option-<key>` (`data-id` is the
+  value as text, `aria-checked`), the row that folds `filter-fold` (`data-id` is the key).
+- A test reaches the context by adding a line to a module's own mount function in the text of the built file it
+  serves (`m8-filter` does so at `function mountFilter(ctx) {` and, for parts added by a later module, at
+  `function mountKeys(ctx) {`).
+
+#### Key rows as built (`parts.keys`)
+
+`keys.js` reads the array at every key press and every time the shortcuts sheet is drawn, so a row may be handed in
+at any time. A row is `{ id, group, text, keys, on, can(), run(cardId, tileEl) }` (`key` will do for `id`), and
+optionally `order`, `groupTitle`, `repeat`:
+
+- **`keys`** are names as a key press has them: a letter in lower case (`'m'`: what the key types, or the place of
+  the key on a layout without Latin letters); a symbol as it is typed, never with Shift (`'+'`, `'?'`); or one of
+  `Enter`, `Space`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, the four
+  `Arrow…` and `F1` to `F12`. `Shift+` goes in front of a letter or a named key (`'Shift+x'`), `Ctrl+` in front of
+  any of these (`'Ctrl+a'`, `'Ctrl+Shift+a'`; Cmd counts on a Mac). There is no `Alt+`.
+- **`on: 'card'`** means the keyboard has to be on a card or inside one, and `run` gets that card's id and its
+  tile (`on: 'tile'`: on the card itself, not on a button inside it). Without `on` the row works anywhere, and
+  `run` gets the focused card when there is one, else `null, null`. The name of the key that was pressed is its
+  third argument. What it returns is ignored and the key counts as taken. A throw, or a promise that fails, becomes
+  one error toast, and so does a `can()` that throws (once). A row that writes makes its one labelled transaction
+  in `run`.
+- **`can()`** says whether the row is available now (left out: always). A row that is not neither acts nor is
+  listed, so a row that writes asks `!ctx.frozen()` there, and `ctx.board()` if it needs a board.
+- **For free:** the key rests while somebody types, while a popover or a sheet is open, during a drag and on the
+  diagnostics screen (a key with Ctrl too: in a text field `Ctrl+a` selects the text); pressed before the canvas
+  has repainted after a change, it waits for the repaint behind the keys pressed before it; held down, it acts once
+  unless the row says `repeat: true`; a key that is one character (with or without Shift: `'m'`, `'+'`,
+  `'Shift+x'`) obeys the switch "Single-key shortcuts" of the sheet (interface state `singleKeys`, WCAG 2.1.4), and
+  a named key or a key with Ctrl does not. A key is taken from the browser only when its row runs: while the row
+  is not available, or the keyboard is not where `on` asks, `Ctrl+a` selects the page as ever.
+- **In the sheet** the row is listed in its `group`: `card` or `board`, or a word of the module's own together with
+  a `groupTitle`, which makes a group after the built-in four. Within a group rows go by `order` (the built-in
+  rows count 10, 20, 30, …; a row without one counts 100), then by `id`.
+- **No two rows share a key.** The built-in rows come first, then the handed-in ones by `order` and `id`: a key
+  that an earlier row has stays with that row whether or not it is available now, and is left out of the later
+  one, as is a name that is none of the above (`'M'`, `'Alt+m'`, `'Shift+?'`, `'Esc'`, `'Tab'`), a second row with
+  the same `id`, and whatever lacks `id`, `keys` or `run`. Each is said once as an error on the console
+  (`console.error('Planfile: the shortcut row "…" asks for the key …')`): for the rows handed in while the modules
+  mount, as soon as all have mounted, whether or not a key is ever pressed; for a row pushed later, the next time a
+  key of the board is pressed or the sheet is drawn. The test library listens for console errors from the first
+  moment of a page, so a clash in the build turns every browser test red, and `m8-keys` checks the table of the
+  build with every module mounted. Hand rows in when the module is mounted, not later, so that the check at
+  mounting sees them.
+- **Taken:** the four arrows, the same with `Shift+`, `Home`, `End`, `Escape`, `Space`, `Enter` (with Shift or Ctrl
+  too: the canvas opens the card), `,` `.` `/` `?`, `e` `l` `d` `c` `n` `f` `b`, and `Ctrl+z`, `Ctrl+y`, `Ctrl+s`,
+  each with Shift too. `Tab` is the browser's, as are `Ctrl+f`, `Ctrl+p`, `Ctrl+r`, `Ctrl+t`, `Ctrl+w`, `F5` and
+  their like: leave them alone. `Escape` stays the built-in row's (it lets go of the card) and cannot be a part's
+  key: a module that has something of its own for Escape uses `ctx.layers.onEscape(fn)`, which is asked first. A
+  module with a passing state, like a selection, registers it while that state lasts and takes it off after (with
+  the function `onEscape` returns): as long as one is registered, Escape does not reach the board.
 
 ### Step A: the surfaces learn to show parts
 
@@ -250,7 +368,7 @@ that `select.js` shows is what acts on all of them.
 | --- | --- | --- |
 | canvas | `lists.js`, `drag.js`, `board.css`, `actions-canvas.js`, `tests/browser/m8-canvas.test.mjs`, `m8-scale`, `m8-sizes` | `parts.tile` and `parts.list` |
 | dialog | `dialog.js`, `dialog.css`, `actions-card.js`, `tests/*/m8-dialog.test.mjs` | `parts.dialog` |
-| menus | `menus.js`, `menus.css`, `actions-list.js`, `tests/*/m8-menus.test.mjs` | `parts.cardMenu`, `parts.listMenu` |
+| menus | `menus.js`, `menus.css`, `actions-list.js`, `tests/*/m8-menus.test.mjs`, `tests/browser/m8-menus-card.test.mjs`, `tests/lib/m8-menus.mjs` | `parts.cardMenu`, `parts.listMenu` |
 | keys | `keys.js`, `keys.css`, `tests/browser/m8-keys.test.mjs` | `parts.keys` |
 | filter | `filter.js`, `model.js`, `tests/browser/m8-filter.test.mjs`, `tests/unit/m8-model.test.mjs` | `parts.filter`, `FACETS`, `filter.more` |
 

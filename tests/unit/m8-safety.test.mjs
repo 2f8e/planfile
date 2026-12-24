@@ -546,7 +546,7 @@ function run() {
           const value = m[2]
           const strings = value.match(/'[^']*'/g) || []
           const fromNumbers = strings.every((s) => /^'[a-zA-Z0-9(),.% -]*'$/.test(s)) && !/`|store\b|\.value\(|textContent|\.(name|title|text|desc|color)\b/.test(value)
-          if (!fromNumbers || !['height', 'width', 'top', 'left', 'maxHeight', 'transform', 'marginTop', 'overflow', 'display'].includes(m[1])) hit(N.style, f, m.index)
+          if (!fromNumbers || !['height', 'width', 'top', 'left', 'borderBottomWidth', 'maxHeight', 'transform', 'marginTop', 'overflow', 'display', 'visibility'].includes(m[1])) hit(N.style, f, m.index)
         }
       }
       scan(N.address, /\.\s*(href|src|srcset|action|formAction|data|poster|background|codeBase)\s*=[^=]/, 'code', (f, m) => f.rel === 'src/app/main.js' && f.plain.slice(m.index - 4).startsWith('link.href = URL.createObjectURL(new Blob('))

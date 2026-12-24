@@ -77,7 +77,7 @@ function installPage() {
   // ---- nothing but what the board makes: every element and attribute, from the first one on ----
   const FORBIDDEN = new Set(['script', 'img', 'image', 'picture', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'link', 'style', 'base', 'meta', 'video', 'audio', 'source', 'track', 'math', 'template', 'portal', 'marquee', 'noscript', 'title', 'head', 'body', 'html', 'area', 'map', 'slot', 'canvas', 'dialog', 'details', 'summary', 'foreignobject', 'use', 'animate', 'set'])
   const ATTRS = new Set(['class', 'title', 'type', 'role', 'tabindex', 'hidden', 'inert', 'disabled', 'checked', 'value', 'placeholder', 'maxlength', 'min', 'max', 'step', 'rows', 'autocomplete', 'spellcheck', 'accept', 'start', 'datetime', 'lang', 'dir', 'draggable', 'enterkeyhint', 'inputmode', 'wrap', 'readonly', 'multiple', 'selected', 'autocapitalize', 'autocorrect'])
-  const STYLE_PROPS = new Set(['height', 'width', 'top', 'left', 'max-height', 'transform', 'margin-top', 'overflow', 'overflow-x', 'overflow-y', 'display'])
+  const STYLE_PROPS = new Set(['height', 'width', 'top', 'left', 'border-bottom-width', 'max-height', 'transform', 'margin-top', 'overflow', 'overflow-x', 'overflow-y', 'display', 'visibility'])
   const INPUT_TYPES = new Set(['text', 'checkbox', 'date', 'time', 'file', 'search', 'radio'])
   const OWN_IDS = new Set(['planfile-app', 'planfile-css', 'planfile-data', 'planfile-js'])
   const note = (what, el) => {
@@ -232,6 +232,29 @@ function installPage() {
     const r = el.getBoundingClientRect()
     if (!loose && (r.left < -0.5 || r.right > window.innerWidth + 0.5)) out.say(what + ': it reaches from ' + Math.round(r.left) + ' to ' + Math.round(r.right) + ' px in a window of ' + window.innerWidth)
   }
+  /**
+   * A word of the app's own that stands after a name in `el` is written from left to right: a name can hold a mark
+   * that turns the direction of writing (U+202E), and left open it turns the words after it too, so that a warning
+   * reads backwards. Measured on the screen: the first letter of the word lies left of its last.
+   */
+  const reads = (out, what, el, word) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.data.lastIndexOf(word)
+      if (at < 0) continue
+      const box = (i) => {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        return range.getBoundingClientRect()
+      }
+      const first = box(at)
+      const last = box(at + word.length - 1)
+      if (!(first.width > 0 && last.width > 0 && first.left < last.left)) out.say(what + ': the word "' + word + '" after the name is written backwards (its first letter at ' + Math.round(first.left) + ' px, its last at ' + Math.round(last.left) + ' px)')
+      return
+    }
+    out.say(what + ': the word "' + word + '" is not there')
+  }
   const squeeze = (s) => s.replace(/\u0000/g, '\ufffd').replace(/[ \t\r\n]+/g, '')
   /** A rendered description against what the corpus says of the entry. */
   const markdownOk = (out, what, el, entry) => {
@@ -244,7 +267,7 @@ function installPage() {
     const odd = Array.from(el.querySelectorAll('*')).map((x) => x.localName).filter((tag) => !['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'input', 'a'].includes(tag))
     if (odd.length) out.say(what + ': elements ' + odd.join(' '))
   }
-  window.__s = ({ esc, one, all, byId, shown, until, store, val, fit, findings, inField, quotes, fits, squeeze, markdownOk })
+  window.__s = ({ esc, one, all, byId, shown, until, store, val, fit, findings, inField, quotes, fits, reads, squeeze, markdownOk })
 
   // ---- the walks: each gives a list of findings, [] when all is as it should be ----
   const W = (window.__w = {})
@@ -860,6 +883,7 @@ function installPage() {
       const banner = await until(() => (file.status.state === how ? one(test) : null), 'the banner of a file in the state ' + how)
       await arrived()
       named('banner', banner.textContent)
+      if (how === 'error') reads(out, how + ', what the banner says after the name', banner, 'trying')
       fits(out, how + ', banner', banner)
       const chip = one('file-chip')
       named('chip tooltip', chip.getAttribute('title'))
@@ -870,6 +894,7 @@ function installPage() {
       const menu = await until(() => one('file-menu'), 'the file menu')
       await arrived()
       named('file menu', one('fm-status', menu).textContent)
+      reads(out, how + ', file menu', one('fm-status-title', menu), how === 'error' ? 'failed' : 'paused')
       fits(out, how + ', file menu', menu)
       menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
       await until(() => !one('file-menu'), 'the file menu to close')
@@ -891,6 +916,83 @@ function installPage() {
     } catch (err) {
       out.say(how + ': not saved again: ' + String(err.message))
     }
+    return out
+  }
+
+  /**
+   * The file this page saves into now holds another workspace: the banner, the chip, the status of the file menu,
+   * its "Overwrite" row and what that row says it will do all name the file as text. Then the right file is back,
+   * and the page carries on by itself.
+   */
+  W.conflict = async (fx, name, shown) => {
+    const out = findings()
+    const fake = window.__fake
+    const file = window.planfile.file
+    const right = fake.text
+    const docId = window.__t.dataOf(right).docId
+    const other = right.replace('"docId":"' + docId + '"', '"docId":"' + docId.slice(0, -4) + 'zzzz"')
+    if (other === right) return ['the fixture: the file could not be given another workspace']
+    const named = (what, text) => {
+      if (!text || !text.includes(name)) out.add('conflict, ' + what, text, '\u2026' + name + '\u2026')
+    }
+    const wsName = val('ws', 'name')
+    fake.text = other
+    try {
+      const banner = await until(() => (file.status.state === 'conflict' ? one('banner-conflict') : null), 'the banner of a file that holds another workspace', 30000)
+      await arrived()
+      out.add('conflict, the banner', banner.querySelector('strong').textContent, shown + ' now holds a different workspace.')
+      if (banner.querySelector('strong').children.length) out.say('conflict: the name made elements in the banner')
+      reads(out, 'conflict, the banner', banner.querySelector('strong'), 'different')
+      reads(out, 'conflict, what the banner says under it', banner, 'browser')
+      fits(out, 'conflict, banner', banner)
+      const chip = one('file-chip')
+      named('chip tooltip', chip.getAttribute('title'))
+      named('chip aria-label', chip.getAttribute('aria-label'))
+      out.add('conflict, the workspace in the bar', one('brand').textContent, wsName)
+      fits(out, 'conflict, top bar', document.querySelector('.pf-top'))
+      if (document.scrollingElement.scrollWidth > window.innerWidth) out.say('conflict: the page scrolls sideways')
+      one('banner-options', banner).click()
+      const menu = await until(() => one('file-menu'), 'the file menu')
+      await arrived()
+      out.add('conflict, the status in the file menu', one('fm-status-title', menu).textContent, shown + ' now holds a different workspace')
+      reads(out, 'conflict, the status in the file menu', one('fm-status-title', menu), 'different')
+      const row = await until(() => one('fm-overwrite', menu), 'the row "Overwrite"')
+      named('the row "Overwrite"', row.textContent)
+      if (row.querySelectorAll('img, a, script, iframe').length) out.say('conflict: the name made elements in the row "Overwrite"')
+      fits(out, 'conflict, file menu', menu)
+      row.click()
+      const step = await until(() => one('fm-step'), 'what "Overwrite" will do')
+      await arrived()
+      named('what "Overwrite" will do', step.textContent)
+      reads(out, 'conflict, what "Overwrite" will do', step, 'snapshot')
+      fits(out, 'conflict, what "Overwrite" will do', one('file-menu') || step)
+      await closeLayers()
+      // the way out the status names: the right file is put back, and the page carries on by itself
+      fake.text = right
+      await until(() => file.status.state === 'linked' && !one('banner-conflict'), 'the page to carry on once the right file is back', 30000)
+    } catch (err) {
+      out.say(String(err.message))
+    }
+    fake.text = right
+    if (val('ws', 'name') !== wsName) out.add('conflict, the workspace name after it', val('ws', 'name'), wsName)
+    return out
+  }
+
+  /** A page that can only show its workspace: the banner says so, and the bar names the workspace as text. */
+  W.readOnly = async (fx, wsName, boardName) => {
+    const out = findings()
+    await arrived()
+    const banner = one('banner-readonly')
+    if (!banner) return ['there is no read-only banner']
+    out.add('the read-only banner', banner.textContent, 'Read-only. This file was saved by a newer Planfile. You can look around, but changes need the newer app.')
+    fits(out, 'the read-only banner', banner)
+    out.add('workspace name in the store', val('ws', 'name'), wsName)
+    out.add('workspace in the bar', one('brand').textContent, wsName)
+    out.add('board in the bar', one('board-name').textContent, boardName)
+    out.add('page title', document.querySelector('title').textContent, boardName + ' \u00b7 ' + wsName)
+    out.add('the chip', one('file-status', one('file-chip')).textContent, 'Read-only')
+    fits(out, 'the top bar', document.querySelector('.pf-top'))
+    if (document.scrollingElement.scrollWidth > window.innerWidth) out.say('the page scrolls sideways')
     return out
   }
 
@@ -1063,6 +1165,30 @@ function installPage() {
         const text = seen[seen.length - 1] || ''
         if (text.split('"').length < 5 && text.split('\u201c').length < 3) out.say(name + ': the toast of a move to another board names one thing only: "' + esc(text) + '"')
       })
+      // The same move, to a list with a plain name: what the toast quotes after "on" is the board, and nothing else is.
+      await step(name + ', the board in "Card moved to \u2026 on \u2026"', async () => {
+        const was = val(row.far, 'name')
+        s.tx('outside', (tx) => tx.update(row.far, { name: 'Plain list' }))
+        try {
+          await press(() => one('card-menu', byId('card-tile', from.card)), 'the card menu')
+          await press(() => one('card-menu-move'), '"Move"')
+          const pop = await until(() => one('move-pop'), 'the move picker')
+          choose(one('move-to-board', pop), row.other)
+          await until(() => Array.from(one('move-to-list', pop).options).some((o) => o.value === row.far), 'the lists of the other board')
+          choose(one('move-to-list', pop), row.far)
+          const version = s.version
+          one('move-go', pop).click()
+          await told(name + ', the board in "Card moved to \u2026 on \u2026"', 'Plain list', fit(i, 200))
+          const text = seen[seen.length - 1] || ''
+          const said = /^Card moved to ["\u201c]Plain list["\u201d] on ["\u201c]([\s\S]*)["\u201d]$/.exec(text)
+          if (!said || !quotes(said[1], fit(i, 200)) || !(said[1] === fit(i, 200) || said[1].endsWith('\u2026'))) out.say(name + ': the toast of a move to another board does not name the board, whole or cut short, between its quotes: "' + esc(text) + '"')
+          await closeLayers()
+          if (s.version !== version && s.canUndo) s.undo()
+          await until(() => val(from.card, 'list') === from.list, 'the undo of the move', 20000)
+        } finally {
+          s.tx('outside', (tx) => tx.update(row.far, { name: was }))
+        }
+      }, true)
       await step(name + ', a label deleted', async () => {
         await press(() => one('card-menu', byId('card-tile', row.card)), 'the card menu')
         await press(() => one('card-menu-labels'), '"Labels"')
@@ -1212,6 +1338,27 @@ function fixture() {
 }
 
 const F = fixture()
+
+/**
+ * A small workspace in which every name is markup, a quote break-out, a right-to-left override and an emoji; and
+ * the same workspace as another copy left it later: one card renamed, one card deleted.
+ */
+function smallHostile() {
+  const odd = '<img src=x onerror=' + P + '> " onmouseover="' + P + ' \u202e\ud83d\ude00'
+  const { store } = newStore()
+  const ids = store.tx('fixture', (tx) => {
+    tx.update('ws', { name: odd + ' workspace' })
+    const board = tx.create('board', { name: odd + ' board', desc: odd })
+    const list = tx.create('list', { board, name: odd + ' list' })
+    return { board, list, kept: tx.create('card', { list, title: odd + ' kept', desc: odd }), doomed: tx.create('card', { list, title: odd + ' doomed' }) }
+  })
+  const data = JSON.parse(JSON.stringify(store.data()))
+  store.tx('elsewhere', (tx) => {
+    tx.update(ids.kept, { title: '<svg onload=' + P + '> renamed elsewhere' })
+    tx.remove(ids.doomed)
+  })
+  return { ids, ws: odd + ' workspace', board: odd + ' board', kept: odd + ' kept', doomed: odd + ' doomed', text: fileWith(html, serializeData(data)), elsewhere: fileWith(html, serializeData(store.data())) }
+}
 const FX = 'window.__fx = ' + JSON.stringify(F.fx) + ';\n'
 
 // =====================================================================================================================
@@ -1460,9 +1607,9 @@ try {
     if (!main) return
     // the two runs of emoji (a cut at any fixed length halves a character in one of them), and a handful of the others
     const sample = ['a run of emoji', 'a run of emoji after one character', 'quote then tag', 'a title of 500 characters in one word', 'end of the data block'].map(index)
-    t.eq(await walk(main, 'quoting', sample, sample.slice(0, 3), sample.slice(0, 2)), [], 'the toasts that quote a name ("Copied …", "Moved … to …", "Card moved to … on …", "Deleted the label …", "Archived …", "Deleted …", "List … restored", "Card restored to …", "… was archived. Showing … instead."): each names the list, label or board as text, whole or cut short with an ellipsis and never through the middle of a character, and stays inside the window')
+    t.eq(await walk(main, 'quoting', sample, sample.slice(0, 3), sample.slice(0, 2)), [], 'the toasts that quote a name ("Copied …", "Moved … to …", "Card moved to … on …" with the name on the list and then on the board alone, "Deleted the label …", "Archived …", "Deleted …", "List … restored", "Card restored to …", "… was archived. Showing … instead."): each names the list, label or board as text, whole or cut short with an ellipsis and never through the middle of a character, and stays inside the window')
     const said = await inPage(main, () => window.__w.quoted.length)
-    t.eq(said, sample.length * 4 + 3 * 4 + 2, 'that is ' + said + ' toasts read, each action undone again')
+    t.eq(said, sample.length * 5 + 3 * 4 + 2, 'that is ' + said + ' toasts read, each action undone again')
     t.eq(await walk(main, 'held'), [], 'and after the undos every field is what it was, character for character')
     t.eq(await scan(main), [], 'nothing but text came of it')
   })
@@ -1818,7 +1965,7 @@ try {
     await page.waitForSelector(q('merge-sheet'))
     await choose(page, 'merge-file', asFile(HOSTILE_FILE, F.elsewhere))
     await page.waitForSelector(q('merge-done'))
-    t.eq(await T(page, 'merge-done').textContent(), 'Merged \u201c' + HOSTILE_FILE + '\u201d', 'another copy of the workspace, in a file with a hostile name, merged by the sheet: the sheet names the file as text')
+    t.eq(await T(page, 'merge-done').textContent(), 'Merged \u201c' + HOSTILE_FILE + '\u202c\u201d', 'another copy of the workspace, in a file with a hostile name, merged by the sheet: the sheet names the file as text')
     t.eq([await walk(page, 'fit', 'merge-sheet'), (await page.locator(q('merge-line')).allTextContents()).filter((line) => !/^(Added|Changed|Deleted|Brought back): [0-9a-z ,\u2019]+\.$/.test(line))], [[], []], 'its summary is counts in plain words, and the sheet stays inside the window')
     t.eq(await walk(page, 'merged', MERGED), [], 'what the other copy brought is in the store character for character: every label name and description it had changed, the workspace and board it had renamed, and its own board with every entry as label, list, card title, description and checklist item')
     await T(page, 'merge-journal').click()
@@ -1868,7 +2015,7 @@ try {
     await page.waitForSelector(q('imp-sheet'))
     await choose(page, 'imp-file', asFile(HOSTILE_FILE, notes))
     await page.waitForSelector(q('imp-found'))
-    t.eq(await T(page, 'imp-found').textContent(), corpus.length + 1 + ' boards found in \u201c' + HOSTILE_FILE + '\u201d', 'an offidia file with a hostile name, a page titled with every entry, and one board that holds the entries of 100,000 characters in every field: the sheet names the file as text')
+    t.eq(await T(page, 'imp-found').textContent(), corpus.length + 1 + ' boards found in \u201c' + HOSTILE_FILE + '\u202c\u201d', 'an offidia file with a hostile name, a page titled with every entry, and one board that holds the entries of 100,000 characters in every field: the sheet names the file as text')
     t.eq(await walk(page, 'importPreview', ['Everything'].concat(corpus.map((entry) => entry.name))), [], 'the preview offers each board under the title of its page, as text in its name field and in the label of its tick box, and no row is wider than the sheet')
     await T(page, 'imp-go').click()
     await gone(page, 'imp-sheet')
@@ -1917,6 +2064,83 @@ try {
     const page = filePage
     t.eq([await walk(page, 'banner', HOSTILE_FILE, 'error'), await walk(page, 'banner', HOSTILE_FILE, 'needs-permission')], [[], []], 'a file with that name that cannot be written, and then one the browser wants to be asked about: the banner, the tooltip and aria-label of the chip and the status in the file menu name the file as text and stay inside the window; "Try again" and "Allow saving" bring the page back to a saved file')
     t.eq(await scan(page), [], 'nothing but text came of the banners')
+  })
+
+  await scenario('file: the banner of a file that now holds another workspace', async () => {
+    if (!filePage) return
+    const page = filePage
+    const wsName = await inPage(page, () => window.planfile.store.get('ws').name)
+    t.ok(wsName.includes('<img') || wsName.includes('<'), 'the workspace of this page has a hostile name by now (the merge brought it)', wsName.slice(0, 60))
+    t.eq(await walk(page, 'conflict', HOSTILE_FILE, HOSTILE_FILE + '\u202c'), [], 'the file with the hostile name is swapped for one that holds another workspace: the conflict banner, the tooltip and aria-label of the chip, the status of the file menu, its row "Overwrite \u2026" and the paragraph that says what overwriting does all name the file as text and stay inside the window; the right-to-left override in the name ends with the name, so that the words of the app after it are still written from left to right; the bar still names the workspace as text; with the right file back the page carries on by itself')
+    t.eq(await scan(page), [], 'nothing but text came of the conflict')
+  })
+
+  await scenario('file: a read-only page with hostile names', async () => {
+    const S = smallHostile()
+    const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
+    const newer = S.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
+    if (newer === S.text) throw new Error('the fixture: the file could not be made newer')
+    b.server.put('/newer.html', newer)
+    const page = await open(ctx, '/newer.html')
+    await page.waitForSelector(q('banner-readonly'))
+    t.eq(await walk(page, 'readOnly', S.ws, S.board), [], 'a file saved by a newer Planfile, whose workspace and board are named in markup, a quote break-out, a right-to-left override and an emoji: the page boots read-only, the banner says so in its own words, the bar and the page title name the workspace and the board as text, and all of it stays inside the window')
+    await T(page, 'file-chip').click()
+    await page.waitForSelector(q('file-menu'))
+    t.eq([await walk(page, 'fit', 'file-menu'), await T(page, 'fm-status-title').textContent()], [[], 'Read-only'], 'the file menu says "Read-only" and stays inside the window')
+    await closeAll(page)
+    t.eq(await scan(page), [], 'nothing but text came of the read-only page')
+    await leave(page)
+  })
+
+  await scenario('file: the buttons of the conflict journal', async () => {
+    const S = smallHostile()
+    b.server.put('/journal.html', S.text)
+    const page = await open(ctx, '/journal.html')
+    await page.waitForSelector(q('canvas'))
+    t.eq(await inPage(page, async (text) => {
+      await window.planfile.file.mergeFrom(text)
+      return window.planfile.journal.map((entry) => entry.field).sort()
+    }, S.elsewhere), ['deleted', 'title'], 'a small workspace with hostile names, and another copy of it merged in: this page loses a hostile title to another one, and a card with a hostile title is deleted')
+    await T(page, 'file-chip').click()
+    await T(page, 'fm-journal').click()
+    await page.waitForSelector(q('jr-sheet'))
+    const titleItem = page.locator(q('jr-item') + '[data-field="title"]')
+    const goneItem = page.locator(q('jr-item') + '[data-field="deleted"]')
+    t.eq(await inPage(page, ([kept, doomed]) => [window.__s.quotes(window.__s.one('jr-text', document.querySelector('[data-test="jr-item"][data-field="title"]')).textContent, kept), window.__s.quotes(window.__s.one('jr-text', document.querySelector('[data-test="jr-item"][data-field="deleted"]')).textContent, doomed)], [S.kept, S.doomed]), [true, true], 'both entries quote the hostile titles as text')
+
+    // "Copy my version": the clipboard gets the lost value, character for character
+    await titleItem.locator(q('jr-copy')).click()
+    await page.waitForFunction(() => window.__s.all('toast-text').some((el) => el.textContent === 'Copied'))
+    t.eq(await inPage(page, () => navigator.clipboard.readText()), S.kept, '"Copy my version", pressed: the clipboard holds the lost title character for character (markup, quotes, the right-to-left override and the emoji)')
+    // … and where the browser refuses the clipboard, the value is shown whole, as text, selected
+    await inPage(page, () => {
+      window.__write = navigator.clipboard.writeText
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
+    })
+    await titleItem.locator(q('jr-copy')).click()
+    await titleItem.locator(q('jr-mine')).waitFor()
+    t.eq(await inPage(page, () => {
+      const mine = document.querySelector('[data-test="jr-item"][data-field="title"] [data-test="jr-mine"]')
+      const picked = window.getSelection()
+      return [mine.textContent, mine.querySelectorAll('*').length, picked.rangeCount > 0 && mine.contains(picked.anchorNode) && mine.contains(picked.focusNode)]
+    }), [S.kept, 0, true], 'with the clipboard refused it shows the lost title whole and selected: text, and no element came of it')
+    await inPage(page, () => {
+      navigator.clipboard.writeText = window.__write
+    })
+
+    // "Bring it back": the deleted card is there again with its title, character for character
+    await goneItem.locator(q('jr-bring')).click()
+    await page.waitForFunction((id) => !!window.planfile.store.get(id) && !!window.__s.byId('card-tile', id), S.ids.doomed)
+    t.eq(await inPage(page, (id) => {
+      const s = window.planfile.store
+      const tile = window.__s.byId('card-tile', id)
+      return [s.value(s.get(id), 'title'), tile ? window.__s.one('card-title', tile).textContent : null, s.problems.length]
+    }, S.ids.doomed), [S.doomed, S.doomed, 0], '"Bring it back", pressed: the card is in the store and on the board again, its title character for character and shown as text')
+    await goneItem.locator(q('jr-bring')).waitFor({ state: 'detached' })
+    t.eq([await walk(page, 'fit', 'jr-sheet'), await goneItem.locator(q('jr-copy')).count()], [[], 0], 'the journal stays inside the window; an entry about a deletion has nothing to copy')
+    await closeAll(page)
+    t.eq(await scan(page), [], 'nothing but text came of the journal or its buttons')
+    await leave(page)
   })
 
   await scenario('problems: entries a file brings that are no records, and the plain view of everything', async () => {

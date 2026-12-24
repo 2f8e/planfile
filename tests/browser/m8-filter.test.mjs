@@ -6,6 +6,14 @@
 // What a browser remembers from another time is put into localStorage before the page starts (the remembered filter
 // of a workspace lives under planfile:ui:<docId>). The board's hook table is reached through a one-time setter (see
 // HOOKS) to call `focusFilter` the way the keyboard module will.
+//
+// Fourth round ("ctx.parts"): other modules hand the filter facets (`ctx.parts.filter`) and more text to search
+// (`ctx.parts.text`). The facets and the text part here are made up for the test (see installParts): one that keeps
+// the cards with an even number, one that offers the lists of the store, one with forty members. No page script can
+// reach the board context, so this file adds two lines to the text of the built file it serves: one at the top of
+// mountFilter (this module's own entry point, before it looks at what is remembered) and one at the top of mountKeys
+// (the module that is mounted last: after the filter, before the first paint). Each hands the context to
+// `window.__parts`, which adds the parts a scenario asks for at that moment.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,8 +26,19 @@ import { SCHEMA } from '../../src/core/version.js'
 
 const t = suite('m8-filter')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const html = distText()
 const q = (name) => '[data-test="' + name + '"]'
+
+// ---- the built file with the board context handed to the page ----
+const TAPS = [
+  ['function mountFilter(ctx) {', "window.__ctx = ctx; if (window.__parts) window.__parts('early', ctx)"],
+  ['function mountKeys(ctx) {', "if (window.__parts) window.__parts('late', ctx)"],
+]
+const built = distText()
+let html = built
+for (const [anchor, line] of TAPS) {
+  if (built.split(anchor).length !== 2) throw new Error('m8-filter: the built file does not hold "' + anchor + '" exactly once')
+  html = html.replace(anchor, anchor + '\n  ' + line)
+}
 const startedAt = Date.now()
 
 const HOOKS = `Object.defineProperty(Object.prototype, 'focusFilter', { configurable: true, set(fn) { delete Object.prototype.focusFilter; window.__hooks = this; this.focusFilter = fn } });`
@@ -62,6 +81,35 @@ function installReaders() {
       return box ? Array.from(box.querySelectorAll('button')).map((el) => el.getAttribute('data-test') + (el.getAttribute('data-id') ? ' ' + el.getAttribute('data-id') : '') + (el.getAttribute('aria-checked') === 'true' ? '+' : '') + (el.disabled ? '!' : '')) : null
     },
     labels: () => all('filter-label').map((el) => [el.textContent, el.querySelector('.pf-chip').getAttribute('data-color'), el.getAttribute('aria-label')]),
+    /** The headings of the open filter menu, top to bottom. */
+    heads: () => (one('filter-pop') ? Array.from(one('filter-pop').querySelectorAll('.pf-menu-head')).map(text) : null),
+    /** What the open filter menu is made of, child by child: the tag, and the data-test where there is one. */
+    made: () => (one('filter-pop') ? Array.from(one('filter-pop').children).map((el) => el.tagName.toLowerCase() + (el.getAttribute('data-test') ? ' ' + el.getAttribute('data-test').replace(/^filter-due-.*/, 'filter-due') : '')) : null),
+    /** The options a facet shows: [value, text, ticked, the colour of its chip, whether an icon stands in front, role]. */
+    opts: (key) => all('filter-option-' + key).map((el) => [el.getAttribute('data-id'), el.textContent, el.getAttribute('aria-checked') === 'true', el.querySelector('.pf-chip') ? el.querySelector('.pf-chip').getAttribute('data-color') : null, el.firstElementChild.tagName.toLowerCase() === 'svg', el.getAttribute('role')]),
+    /** The row that folds a facet: [its text, aria-expanded], or null. */
+    fold(key) {
+      const el = all('filter-fold').find((row) => row.getAttribute('data-id') === key)
+      return el ? [el.textContent, el.getAttribute('aria-expanded')] : null
+    },
+    /** The open filter menu as a box that scrolls: [scrolled by, can scroll, lies inside the window, lies under the Filter button]. */
+    pop() {
+      const box = one('filter-pop')
+      const r = box.getBoundingClientRect()
+      return [Math.round(box.scrollTop), box.scrollHeight > box.clientHeight + 1, r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5, r.top >= one('filter-button').getBoundingClientRect().bottom - 0.5]
+    },
+    /** Whether what has the keyboard lies in the part of the open filter menu that is in view. */
+    inPop() {
+      const r = document.activeElement.getBoundingClientRect()
+      const box = one('filter-pop').getBoundingClientRect()
+      return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5
+    },
+    /** Whether the open filter menu has come to rest (it opens with a short movement, which a measurement must not catch). */
+    still: () => !!one('filter-pop') && one('filter-pop').getAnimations().length === 0,
+    /** What every list says it shows. */
+    counts: () => all('list-count', one('canvas')).map(text),
+    /** The cards that are in view although the filter would hide them. */
+    kept: () => all('card-kept', one('canvas')).map((el) => [el.closest(q('card-tile')).getAttribute('data-id'), el.textContent]),
     focus() {
       const el = document.activeElement
       return el && el !== document.body ? el.getAttribute('data-test') + (el.getAttribute('data-id') ? ' ' + el.getAttribute('data-id') : '') : null
@@ -74,6 +122,72 @@ function installReaders() {
       return { left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5 }
     },
     toasts: () => all('toast').map((el) => text(one('toast-text', el))),
+  }
+}
+
+/**
+ * Runs in the page before its scripts: the facets and the text part of this test, and `window.__parts`, which the
+ * two lines added to the built file call with the board context. `window.__mount` (set by a scenario) says which
+ * facets are added when: `{ early: [keys], late: [keys], texts }`.
+ */
+function installParts() {
+  const s = () => window.planfile.store
+  const num = (card) => s().value(card, 'num')
+  const COLORS = ['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'teal', 'pink', 'gray']
+  const live = (rec) => s().value(rec, 'archived') !== true
+  window.__notes = {} // card id → the strings the text part gives for it
+  window.__stars = [] // the cards the facet "starred" lets through
+  window.__crew = 40 // how many members the facet "crew" offers
+  window.__facets = {
+    // the facet that keeps the cards with an even number (or the odd ones)
+    parity: {
+      key: 'parity',
+      order: 40,
+      title: 'Number',
+      options: () => [
+        { value: 'even', label: 'Even', icon: 'hash' },
+        { value: 'odd', label: 'Odd', color: 'purple' },
+      ],
+      test: (card, values) => values.includes(num(card) % 2 === 0 ? 'even' : 'odd'),
+    },
+    // a second facet with the key of the first: it is not to be shown or asked
+    twin: { key: 'parity', order: 1, title: 'Second parity', options: () => [{ value: 'even', label: 'Never' }], test: () => false },
+    // options that come from the store: the lists there are
+    home: { key: 'home', order: 25, title: 'List', options: () => s().list('list').filter(live).map((list) => ({ value: list.id, label: s().value(list, 'name') })), test: (card, values) => values.includes(s().value(card, 'list')) },
+    // what it says hangs on something that is no part of the card record
+    starred: { key: 'starred', title: 'Starred', options: () => [{ value: 'yes', label: 'Starred', icon: 'star' }], test: (card) => window.__stars.includes(card.id) },
+    empty: { key: 'empty', order: 5, title: 'Nothing to offer', options: () => [], test: () => false },
+    nulls: { key: 'nulls', order: 6, title: 'No array', options: () => null, test: () => false },
+    // many options: card number n is member n's
+    crew: { key: 'crew', order: 50, title: 'Members', options: () => Array.from({ length: window.__crew }, (_, i) => ({ value: 'm' + (i + 1), label: 'Member ' + (i + 1), color: COLORS[i % COLORS.length], icon: 'user' })), test: (card, values) => values.includes('m' + num(card)) },
+    // added after the first paint; its order puts it between Labels (10) and Due date (20)
+    tone: {
+      key: 'tone',
+      order: 15,
+      title: 'Tone',
+      options: () => [
+        { value: 'warm', label: 'Warm', color: 'orange' },
+        { value: 'cold', label: 'Cold', color: 'blue' },
+      ],
+      test: (card, values) => values.includes(num(card) <= 4 ? 'warm' : 'cold'),
+    },
+    // hostile words, and an option that has no label and the empty text for its value
+    evil: {
+      key: 'evil',
+      order: 60,
+      title: window.__words.EVIL,
+      options: () => [
+        { value: 'x', label: window.__words.EVIL, color: 'red' },
+        { value: 'y', label: window.__words.LONG + window.__words.LONG, icon: 'tag' },
+        { value: '', label: '' },
+      ],
+      test: (card, values) => values.includes(num(card) === 2 ? 'x' : 'y'),
+    },
+  }
+  window.__parts = (when, ctx) => {
+    const want = window.__mount || {}
+    for (const key of want[when] || []) ctx.parts.filter.push(window.__facets[key])
+    if (when === 'early' && want.texts) ctx.parts.text.push({ key: 'notes', strings: (card) => window.__notes[card.id] || null })
   }
 }
 
@@ -93,7 +207,7 @@ const pages = []
 const b = await launch()
 
 async function open(ctx, url, { init = '', linked = false } = {}) {
-  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' + HOOKS + WRITES + init })
+  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();window.__words = ' + JSON.stringify({ EVIL, LONG }) + ';(' + installParts.toString() + ')();' + HOOKS + WRITES + init })
   page.setDefaultTimeout(8000)
   page.warnings = []
   page.on('console', (m) => {
@@ -131,15 +245,19 @@ function drive(page) {
     for (const key of keys) await page.keyboard.press(key)
   }
   const label = (id) => page.locator(q('filter-label') + '[data-id="' + id + '"]')
-  return { T, press, label }
+  const option = (key, value) => page.locator(q('filter-option-' + key) + '[data-id="' + value + '"]')
+  const fold = (key) => page.locator(q('filter-fold') + '[data-id="' + key + '"]')
+  return { T, press, label, option, fold }
 }
 
 async function scenario(name, fn) {
+  const from = Date.now()
   try {
     await fn()
   } catch (err) {
     t.ok(false, name + ': ran to the end', String((err && err.stack) || err))
   }
+  console.log('# ' + name + ': ' + Math.round((Date.now() - from) / 100) / 10 + ' s')
 }
 
 // ---- the fixture: three labels (one without a name), cards with and without labels, due dates and ticks ----
@@ -188,8 +306,15 @@ const remembered = (state) => 'localStorage.setItem(' + JSON.stringify('planfile
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } })
 const OFF = ['', false, null, ['false', 'false', 'false']]
 const MENU = ['filter-label ' + ids.bug, 'filter-label ' + ids.design, 'filter-label ' + ids.plain, 'filter-due-overdue', 'filter-due-week', 'filter-due-none', 'filter-hide-done', 'filter-clear']
-/** MENU with these rows ticked; "Clear filter" can be pressed when anything is on. */
-const menu = (ticked, on = ticked.length > 0) => MENU.map((row) => (ticked.some((name) => row === name || row.endsWith(' ' + name)) ? row + '+' : row === 'filter-clear' && !on ? row + '!' : row))
+/** These rows with some of them ticked; "Clear filter" can be pressed when anything is on. */
+const marked = (rows, ticked, on = ticked.length > 0) => rows.map((row) => (ticked.some((name) => row === name || row.endsWith(' ' + name)) ? row + '+' : row === 'filter-clear' && !on ? row + '!' : row))
+const menu = (ticked, on) => marked(MENU, ticked, on)
+/** The menu with sections of facets: `more` maps the row after which rows are put in to those rows. */
+const menuWith = (more) => MENU.flatMap((row) => [row].concat(more[row] || []))
+/** Which made-up facets a page gets, and when (see installParts). */
+const mount = (want) => 'window.__mount = ' + JSON.stringify(want) + ';'
+/** What the filter menu is made of when no module has handed it a facet: as it was before there were facets. */
+const PLAIN = ['div', 'button filter-label', 'button filter-label', 'button filter-label', 'div', 'button filter-due', 'button filter-due', 'button filter-due', 'hr', 'button filter-hide-done', 'hr', 'button filter-clear']
 
 try {
   // =================================================================================================================
@@ -238,14 +363,44 @@ try {
     await d.press('/')
     t.eq([from, await B(p, 'focus')], ['card-tile ' + ids.c1, 'filter-text'], 'an arrow key puts the keyboard on a card, and "/" takes it from there into the field')
     await d.press('Enter')
-    t.eq(await B(p, 'focus'), 'card-tile ' + ids.c1, 'Enter leaves the field for the card the keyboard came from')
-    // … unless the filter has taken that card off the canvas meanwhile
+    await see(p, 'focus', [], 'card-tile ' + ids.c1, 'Enter leaves the field for the card the keyboard came from')
+    // … also when what was typed took that card off the canvas meanwhile: its tile is a new one by then
     await d.press('/')
     await p.keyboard.type('login')
     await see(p, 'shown', [], [ids.c2], 'from the card again, a text that hides the card the keyboard came from')
     await d.press('Escape', 'Escape')
-    await see(p, 'shown', [], ALL, 'the first Escape takes the text off, the second leaves the field')
-    t.eq(await B(p, 'focus'), 'filter-button', 'the tile the keyboard came from was taken off the canvas (the card is drawn anew): the keyboard goes to the Filter button instead')
+    await see(p, 'focus', [], 'card-tile ' + ids.c1, 'Escape twice in one breath (the text off, then out of the field): the keyboard is back on the card it came from, though the card was off the canvas meanwhile')
+    t.eq([await B(p, 'shown'), await B(p, 'control')], [ALL, OFF], 'with every card back and nothing on')
+    await d.press('/')
+    await p.keyboard.type('login')
+    await see(p, 'shown', [], [ids.c2], 'once more, this time with time between the two')
+    await d.press('Escape')
+    await see(p, 'shown', [], ALL, 'the first Escape takes the text off')
+    t.eq(await B(p, 'focus'), 'filter-text', 'and the keyboard stays in the field')
+    await d.press('Escape')
+    await see(p, 'focus', [], 'card-tile ' + ids.c1, 'the second Escape, after the canvas was painted: back on the card as well')
+    // Enter while the text still hides that card: the first card in view
+    await d.press('/')
+    await p.keyboard.type('blog')
+    await d.press('Enter')
+    await see(p, 'focus', [], 'card-tile ' + ids.c6, 'Enter while the text hides the card the keyboard came from: the first card in view takes the keyboard')
+    t.eq([await B(p, 'shown'), (await B(p, 'control'))[0]], [[ids.c6], 'blog'], 'and the filter stays on')
+    await d.press('/')
+    await p.keyboard.type('zzz')
+    await d.press('Enter')
+    await see(p, 'focus', [], 'filter-button', 'with no card in view at all the keyboard goes to the Filter button, never to the bare page')
+    t.eq(await B(p, 'shown'), [], 'no card is in view')
+    // the way back is forgotten once the keyboard has been somewhere else
+    await d.T('filter-text-clear').click()
+    await see(p, 'shown', [], ALL, 'the × takes the text off')
+    await d.press('Escape', 'ArrowDown')
+    await see(p, 'focus', [], 'card-tile ' + ids.c1, 'out of the field and onto a card again')
+    await d.press('/')
+    await p.mouse.click(1200, 650)
+    await until(p, () => window.__b.focus() !== 'filter-text')
+    await d.T('filter-text').click()
+    await d.press('Escape')
+    t.eq(await B(p, 'focus'), 'filter-button', 'from a card into the field, a press on the empty board, a press into the field, Escape: the card is no longer where the keyboard came from, and the bare board is no place to go back to, so the Filter button takes it')
 
     await d.T('filter-text').click()
     await p.keyboard.type('blog')
@@ -276,6 +431,7 @@ try {
     await d.T('filter-button').click()
     await see(p, 'rows', [], menu([]), 'the Filter button opens a menu: the labels of the workspace, three due choices, "Hide completed cards", and "Clear filter" (not to be pressed while nothing is on)')
     t.eq([await B(p, 'labels'), (await B(p, 'box', 'filter-pop')).inside], [[['bug', 'red', null], ['design', 'blue', null], ['', 'green', 'A green label without a name']], true], 'the labels are shown in their colours; one without a name is named for a screen reader')
+    t.eq([await B(p, 'made'), await B(p, 'heads'), await inPage(p, () => window.__ctx.parts.filter.length + window.__ctx.parts.text.length)], [PLAIN, ['Labels', 'Due date'], 0], 'with no part handed in, the menu is made of what it was made of before there were parts: two headings, their rows, a line, "Hide completed cards", a line, "Clear filter"')
 
     await d.label(ids.design).click()
     await see(p, 'shown', [], [ids.c1, ids.c3, ids.c6], 'a label ticked: the cards that carry it')
@@ -436,7 +592,7 @@ try {
     const e = evil.ids
     await d.T('filter-button').click()
     await see(p, 'labels', [], [[EVIL, 'red', null], [LONG, 'blue', null], ['', 'green', 'A green label without a name']], 'label names with markup and a 60-letter word are shown as the text they are')
-    await p.waitForTimeout(250)
+    await until(p, () => window.__b.still())
     const fit = await inPage(p, () => {
       const box = document.querySelector('[data-test="filter-pop"]')
       const r = box.getBoundingClientRect()
@@ -470,7 +626,7 @@ try {
     await see(p, 'shown', [], [ids.c1, ids.c3], 'text typed there filters')
     await d.T('filter-button').tap()
     await see(p, 'rows', [], menu([], true), 'a tap on the Filter button opens the menu')
-    await p.waitForTimeout(250)
+    await until(p, () => window.__b.still())
     t.eq([(await B(p, 'box', 'filter-pop')).inside, await B(p, 'visible', 'filter-text')], [true, true], 'inside the screen, and the field stays open underneath')
     await d.label(ids.plain).tap()
     await see(p, 'shown', [], [ids.c3], 'a label ticked there filters')
@@ -491,6 +647,339 @@ try {
     t.eq(await wrote(p), [[], 0], 'nothing was changed')
   })
 
+  // =================================================================================================================
+  // Fourth round: facets and a text part that other modules hand in (here: made up, see installParts).
+  // =================================================================================================================
+  await scenario('facets', async () => {
+    b.server.put('/m8f-facets.html', fix.text)
+    const p = await open(await wide(), '/m8f-facets.html', { linked: true, init: mount({ early: ['parity', 'empty', 'nulls', 'twin'], late: ['home', 'starred'], texts: true }) })
+    const d = drive(p)
+    const HOME = [ids.todo, ids.doing, ids.done].map((id) => 'filter-option-home ' + id)
+    const EVEN = 'filter-option-parity even'
+    const ODD = 'filter-option-parity odd'
+    const STAR = 'filter-option-starred yes'
+    const ROWS = menuWith({ 'filter-due-none': HOME.concat(EVEN, ODD), 'filter-hide-done': [STAR] })
+    await see(p, 'shown', [], ALL, 'facets: with nothing picked every card is shown')
+    t.eq([await B(p, 'control'), await B(p, 'filter'), await inPage(p, () => [window.__ctx.parts.filter.length, window.__ctx.parts.text.length])], [OFF, undefined, [6, 1]], 'six facets and a text part were pushed onto ctx.parts.filter and ctx.parts.text while the modules were mounted; nothing is on')
+    await d.T('filter-button').click()
+    await see(p, 'rows', [], marked(ROWS, []), 'the menu has a section for each facet, placed by its order among Labels (10), Due date (20) and "Hide completed cards" (90): the lists (25) and the numbers (40) after Due date, the stars (a facet that names no order) after that row; "Clear filter" stays last')
+    t.eq(await B(p, 'heads'), ['Labels', 'Due date', 'List', 'Number', 'Starred'], 'each section under its title. A facet that offers nothing (an empty array, no array at all) has no section, and of two facets with one key the first that was added is the one shown')
+    t.eq([await B(p, 'opts', 'parity'), await B(p, 'opts', 'home')], [[['even', 'Even', false, null, true, 'menuitemcheckbox'], ['odd', 'Odd', false, 'purple', false, 'menuitemcheckbox']], [[ids.todo, 'Todo', false, null, false, 'menuitemcheckbox'], [ids.doing, 'Doing', false, null, false, 'menuitemcheckbox'], [ids.done, 'Done', false, null, false, 'menuitemcheckbox']]], 'an option shows its label: with its icon in front, as a chip in its colour, or plain; each is a tick box of its own; the options of the second facet are the lists of the store')
+    t.eq((await B(p, 'box', 'filter-pop')).inside, true, 'the menu lies inside the window')
+
+    await d.option('parity', 'even').click()
+    await see(p, 'shown', [], [ids.c2, ids.c4, ids.c6, ids.c8], 'the facet that keeps even numbers, picked: the cards with an even number are shown')
+    t.eq([await B(p, 'rows'), await B(p, 'control'), await B(p, 'filter'), await B(p, 'focus'), await B(p, 'counts')], [marked(ROWS, [EVEN]), ['', false, '1', ['true', 'false', 'true']], { more: { parity: ['even'] } }, EVEN, ['2 of 5', '1 of 2', '1 of 1']], 'the row is ticked and keeps the keyboard, the menu stays open, the button counts 1 and is marked as on, the filter is remembered as more.parity, and every list counts "shown of all"')
+    await d.option('parity', 'odd').click()
+    await see(p, 'shown', [], ALL, 'both values of one facet: a card passes for either')
+    t.eq([(await B(p, 'control'))[2], await B(p, 'filter'), await d.T('filter-button').getAttribute('aria-label')], ['2', { more: { parity: ['even', 'odd'] } }, 'Filter: 2 conditions are on'], 'the button counts each value that is picked, and says so')
+    await d.option('parity', 'even').click()
+    await see(p, 'shown', [], [ids.c1, ids.c3, ids.c5, ids.c7], 'a press on a ticked option takes it off: the odd numbers are left')
+    await d.option('home', ids.todo).click()
+    await see(p, 'shown', [], [ids.c1, ids.c3, ids.c5], 'a second facet on top: a card must pass both')
+    t.eq(JSON.stringify(await B(p, 'filter')), JSON.stringify({ more: { home: [ids.todo], parity: ['odd'] } }), 'in the remembered filter the facets stand in their order, whichever was picked first')
+    await d.label(ids.design).click()
+    await see(p, 'shown', [], [ids.c1, ids.c3], 'a label on top of both')
+    await d.T('filter-hide-done').click()
+    await d.T('filter-due-week').click()
+    await see(p, 'shown', [], [ids.c1], '"Hide completed cards" and "Due this week" on top of that')
+    t.eq([await B(p, 'rows'), (await B(p, 'control'))[2]], [marked(ROWS, [ids.design, 'filter-due-week', HOME[0], 'filter-hide-done', ODD]), '5'], 'five conditions are on, and the button counts them all')
+    await d.T('filter-due-week').click()
+    await d.T('filter-hide-done').click()
+    await d.T('filter-text').click()
+    await p.keyboard.type('pric')
+    await see(p, 'shown', [], [ids.c3], 'and the text of the field applies together with the facets')
+    t.eq([await B(p, 'control'), await B(p, 'filter')], [['pric', true, '3', ['true', 'true', 'true']], { text: 'pric', labels: [ids.design], more: { home: [ids.todo], parity: ['odd'] } }], 'the field shows the text, the button the three conditions of the menu')
+    await d.T('filter-button').click()
+    await d.T('filter-clear').click()
+    await see(p, 'shown', [], ALL, '"Clear filter" takes the facets off with everything else')
+    t.eq([await B(p, 'rows'), await B(p, 'control'), await B(p, 'filter'), await B(p, 'focus')], [null, OFF, null, 'filter-button'], 'the menu is closed, nothing is on, the remembered filter is null, and the keyboard is on the Filter button')
+
+    // ---- the text part ----
+    await inPage(p, (a) => (window.__notes = { [a.c4]: ['Ask Friday about the CDN', 7, null], [a.c7]: ['<b>friday</b> again'] }), ids)
+    await d.T('filter-text').click()
+    await p.keyboard.type('FRIDAY')
+    await see(p, 'shown', [], [ids.c4, ids.c7], 'a text part: the filter field finds a card by text that another module holds for it, whatever the capitals')
+    await d.press('Control+a')
+    await p.keyboard.type('the')
+    await see(p, 'shown', [], [ids.c1, ids.c2, ids.c4, ids.c6, ids.c7, ids.c8], 'along with what the field searched before: "the" is in five titles and in the text held for a sixth card')
+    await d.T('filter-button').click()
+    await d.option('parity', 'even').click()
+    await see(p, 'shown', [], [ids.c2, ids.c4, ids.c6, ids.c8], 'a text part and a facet apply together')
+    await d.T('filter-clear').click()
+    await see(p, 'shown', [], ALL, 'cleared again')
+    t.eq(await wrote(p), [[], 0], 'none of this changed the workspace or wrote the file')
+
+    // ---- what a facet says may hang on more than the card record ----
+    await d.T('filter-button').click()
+    await d.option('starred', 'yes').click()
+    await see(p, 'shown', [], [], 'a facet that lets no card through: none is shown')
+    t.eq(await B(p, 'counts'), ['0 of 5', '0 of 2', '0 of 1'], 'every list says so')
+    await inPage(p, (a) => (window.__stars = [a.c3, a.c8]), ids)
+    await outside(p, (tx, a) => tx.update(a.board, { desc: 'Changed elsewhere' }), ids)
+    await see(p, 'shown', [], [ids.c3, ids.c8], 'what the facet says changed while no card record did: the canvas asks again at the next change, and shows the two cards')
+    t.eq(await B(p, 'rows'), marked(ROWS, [STAR]), 'the menu is still open, the option ticked')
+    // the keys go where the facet lets them
+    await d.press('Escape')
+    await see(p, 'focus', [], 'filter-button', 'Escape closes the menu and returns to the Filter button')
+    await d.press('ArrowDown')
+    await see(p, 'focus', [], 'card-tile ' + ids.c3, 'the keys follow: Down lands on the first card the facet shows')
+    await d.press('ArrowRight', 'ArrowRight')
+    await see(p, 'focus', [], 'card-tile ' + ids.c8, 'and Right, twice, goes by way of the list that shows no card (its "Add a card") to the next card in view')
+    // from a card into the field and back, with a facet on
+    await d.press('/')
+    await p.keyboard.type('pricing')
+    await see(p, 'shown', [], [ids.c3], 'from that card into the field, a text that hides it')
+    await d.press('Enter')
+    await see(p, 'focus', [], 'card-tile ' + ids.c3, 'Enter: the card the keyboard came from is hidden, so the first card in view takes it')
+    await d.press('/', 'Escape', 'Escape')
+    await see(p, 'focus', [], 'card-tile ' + ids.c3, 'and Escape twice goes back to the card it came from')
+    t.eq((await wrote(p))[0], ['local:outside'], 'the filter itself changed nothing in the workspace: the one change is the one this test made from outside')
+
+    // ---- a card made while a facet hides it stays in view, marked ----
+    await d.T('filter-button').click()
+    await d.option('starred', 'yes').click()
+    await d.option('parity', 'even').click()
+    await see(p, 'shown', [], [ids.c2, ids.c4, ids.c6, ids.c8], 'the even numbers again')
+    await d.press('Escape')
+    await p.locator(q('list-column') + '[data-id="' + ids.done + '"] ' + q('composer-open')).click()
+    await p.keyboard.type('Number ten')
+    await d.press('Enter')
+    await until(p, () => window.__b.shown().length === 5)
+    await p.keyboard.type('Number eleven')
+    await d.press('Enter')
+    await until(p, () => window.__b.shown().length === 6)
+    const [ten, eleven] = (await B(p, 'shown')).slice(4)
+    t.eq([await B(p, 'kept'), (await B(p, 'counts'))[2], await inPage(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'num'), eleven)], [[[eleven, 'Not in the filter']], '3 of 3', 11], 'two cards typed under the facet: number 10 passes it and is an ordinary card; number 11 does not, and stays in view marked "Not in the filter"; the count takes both in')
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    await d.option('parity', 'odd').click()
+    await see(p, 'kept', [], [], 'with the filter changed (odd numbers pass too) the mark goes')
+    t.eq((await wrote(p))[0], ['local:Add card', 'local:Add card'], 'the two cards were the only changes')
+
+    // ---- the store changes underneath: what a facet offers follows, and a value that is offered no more is dropped ----
+    await d.option('parity', 'odd').click()
+    await d.option('home', ids.doing).click()
+    await see(p, 'shown', [], [ids.c6], 'the even cards of one list')
+    const made = await outside(p, (tx, a) => {
+      tx.update(a.doing, { name: 'In progress' })
+      return tx.create('list', { board: a.board, name: 'Later' })
+    }, ids)
+    await see(p, 'opts', ['home'], [[ids.todo, 'Todo', false, null, false, 'menuitemcheckbox'], [ids.doing, 'In progress', true, null, false, 'menuitemcheckbox'], [ids.done, 'Done', false, null, false, 'menuitemcheckbox'], [made, 'Later', false, null, false, 'menuitemcheckbox']], 'a list renamed outside and one made outside show in the open menu: the facet is asked again for what it offers')
+    t.eq([await B(p, 'focus'), await B(p, 'shown')], ['filter-option-home ' + ids.doing, [ids.c6]], 'the tick and the keyboard stay where they were')
+    await outside(p, (tx, a) => tx.remove(a.doing), ids)
+    await see(p, 'filter', [], { more: { parity: ['even'] } }, 'the list behind a ticked option is deleted outside: its value is dropped from the filter quietly')
+    await see(p, 'shown', [], [ids.c2, ids.c4, ids.c8, ten], 'the cards follow (those of the deleted list are gone with it)')
+    t.eq([(await B(p, 'opts', 'home')).map((o) => o[0]), (await B(p, 'control'))[2], await B(p, 'toasts'), await B(p, 'visible', 'filter-pop'), (await B(p, 'focus')) !== null], [[ids.todo, ids.done, made], '1', [], true, true], 'the row is gone, the button counts one condition, nothing is said about it, the menu is still open, and the keyboard is on one of its rows')
+
+    // ---- a facet that is added after the first paint ----
+    await inPage(p, () => window.__ctx.parts.filter.push(window.__facets.tone))
+    await d.press('Escape')
+    await d.T('filter-button').click()
+    await see(p, 'heads', [], ['Labels', 'Tone', 'Due date', 'List', 'Number', 'Starred'], 'a facet added after the first paint is there the next time the menu opens; its order 15 puts it between Labels and Due date')
+    t.eq(await B(p, 'opts', 'tone'), [['warm', 'Warm', false, 'orange', false, 'menuitemcheckbox'], ['cold', 'Cold', false, 'blue', false, 'menuitemcheckbox']], 'with its options as chips in their colours')
+    await d.option('tone', 'warm').click()
+    await see(p, 'shown', [], [ids.c2, ids.c4], 'and it filters like the others: the warm even cards')
+    t.eq(JSON.stringify(await B(p, 'filter')), JSON.stringify({ more: { tone: ['warm'], parity: ['even'] } }), 'in the remembered filter it stands where its order puts it')
+    await d.T('filter-clear').click()
+    await see(p, 'shown', [], [ids.c1, ids.c2, ids.c3, ids.c4, ids.c5, ids.c8, ten, eleven], 'cleared: every card that is left is shown')
+
+    // ---- by keyboard alone ----
+    await d.T('filter-button').focus()
+    await d.press('Enter')
+    await see(p, 'focus', [], 'filter-label ' + ids.bug, 'keyboard: Enter on the Filter button opens the menu on its first row')
+    for (let i = 0; i < 30 && (await B(p, 'focus')) !== ODD; i++) await d.press('ArrowDown')
+    t.eq(await B(p, 'focus'), ODD, 'the arrow keys reach the options of a facet')
+    await d.press('Space')
+    await see(p, 'shown', [], [ids.c1, ids.c3, ids.c5, eleven], 'Space ticks the option')
+    t.eq([await B(p, 'focus'), (await B(p, 'opts', 'parity'))[1][2]], [ODD, true], 'and the keyboard stays on the row, which says that it is ticked')
+    await d.press('ArrowUp', 'Enter')
+    await see(p, 'shown', [], [ids.c1, ids.c2, ids.c3, ids.c4, ids.c5, ids.c8, ten, eleven], 'Up and Enter: the option above is ticked as well')
+    await d.press('Escape')
+    t.eq([await B(p, 'rows'), await B(p, 'focus'), (await B(p, 'control'))[2]], [null, 'filter-button', '2'], 'Escape closes the menu and returns to the Filter button, which counts the two')
+    await d.press('Enter', 'End', 'Enter')
+    await see(p, 'filter', [], null, 'Enter, End, Enter: "Clear filter"')
+    t.eq(await B(p, 'focus'), 'filter-button', 'and the keyboard is on the Filter button')
+  })
+
+  // =================================================================================================================
+  // Facets and what is remembered from another time.
+  // =================================================================================================================
+  await scenario('facets, remembered', async () => {
+    // `home` is added by the module that is mounted last, after the filter has looked at what is remembered
+    const parts = mount({ early: ['parity'], late: ['home'] })
+    b.server.put('/m8f-facets-kept.html', fix.text)
+    const p = await open(await wide(), '/m8f-facets-kept.html', { init: parts + remembered({ filter: { hideDone: true, more: { parity: ['even', 'prime', 'even'], ghost: ['x'], home: [ids.todo, 'l_gone000000000', ids.done] } } }) })
+    await see(p, 'shown', [], [ids.c2, ids.c4], 'remembered: what was picked in two facets is applied, also in the facet of a module that is mounted after the filter')
+    t.eq([await B(p, 'control'), JSON.stringify(await B(p, 'filter'))], [['', false, '4', ['true', 'false', 'true']], JSON.stringify({ hideDone: true, more: { home: [ids.todo, ids.done], parity: ['even'] } })], 'and it is plain to see: the button counts four conditions. A value the facet does not offer (any more), a value named twice and a facet that is not there were dropped, and the facets stand in their order')
+    const d = drive(p)
+    await d.T('filter-button').click()
+    await see(p, 'rows', [], marked(menuWith({ 'filter-due-none': [ids.todo, ids.doing, ids.done].map((id) => 'filter-option-home ' + id).concat('filter-option-parity even', 'filter-option-parity odd') }), [ids.todo, ids.done, 'filter-hide-done', 'filter-option-parity even']), 'the menu shows what is on')
+
+    const cases = [
+      ['a facet that is not there', { more: { ghost: ['x'] } }],
+      ['values that no facet offers', { more: { parity: ['prime'], home: ['l_gone000000000'] } }],
+      ['picks of the wrong kind', { more: { parity: 'even', home: { 0: ids.todo } } }],
+      ['a `more` that is no object', { more: [['even']] }],
+    ]
+    for (const [name, filter] of cases) {
+      const url = '/m8f-facets-stale-' + cases.findIndex((c) => c[0] === name) + '.html'
+      b.server.put(url, fix.text)
+      const stale = await open(await wide(), url, { init: parts + remembered({ filter }) })
+      await see(stale, 'shown', [], ALL, 'remembered: ' + name + ': every card is shown')
+      await see(stale, 'filter', [], null, name + ': what is remembered is put right (null)')
+      t.eq([await B(stale, 'control'), await B(stale, 'counts')], [OFF, ['5', '2', '1']], name + ': nothing is marked as on, and the lists count as they do without a filter')
+    }
+    t.eq(await wrote(p), [[], 0], 'putting the remembered filter right changed nothing in the workspace')
+  })
+
+  // =================================================================================================================
+  // A facet with many options: it folds, and the menu still fits.
+  // =================================================================================================================
+  await scenario('many options', async () => {
+    b.server.put('/m8f-many.html', fix.text)
+    const p = await open(await wide(), '/m8f-many.html', { init: mount({ early: ['crew', 'parity'] }) + remembered({ filter: { more: { crew: ['m30'] } } }) })
+    const d = drive(p)
+    const crew = async () => (await B(p, 'opts', 'crew')).map((o) => o[0] + (o[2] ? '+' : ''))
+    await see(p, 'shown', [], [], 'many: the remembered pick (member 30, who has no card) is applied')
+    await d.T('filter-button').click()
+    await see(p, 'fold', ['crew'], ['Show 33 more', 'false'], 'a facet with forty options is folded: a row says how many more there are')
+    await until(p, () => window.__b.still())
+    t.eq([await crew(), (await B(p, 'opts', 'crew'))[0], (await B(p, 'pop')).slice(2)], [['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm30+'], ['m1', 'Member 1', false, 'green', true, 'menuitemcheckbox'], [true, true]], 'it shows its first six options and the one that is picked (a tick is never folded away); an option with a colour and an icon shows both; the menu lies inside the window, under its button')
+    await d.fold('crew').click()
+    await see(p, 'fold', ['crew'], ['Show fewer', 'true'], 'a press unfolds it: the row now folds it again')
+    t.eq([(await crew()).length, (await B(p, 'pop')).slice(1)], [40, [true, true, true]], 'all forty options are there, and the menu scrolls inside the window, still under its button, instead of growing out of the window or over the field')
+    t.eq([(await B(p, 'pop'))[0], await B(p, 'focus'), await B(p, 'inPop')], [0, 'filter-option-crew m7', true], 'the others came in where the row was: the menu did not jump to the end of them, and the keyboard is on the first of them, in view')
+    await d.option('crew', 'm8').scrollIntoViewIfNeeded()
+    await d.option('crew', 'm38').scrollIntoViewIfNeeded()
+    const before = await B(p, 'pop')
+    await d.option('crew', 'm38').click()
+    await until(p, () => window.__b.opts('crew')[37][2])
+    t.eq([await B(p, 'pop'), await B(p, 'focus'), (await crew()).filter((o) => o.endsWith('+'))], [before, 'filter-option-crew m38', ['m30+', 'm38+']], 'an option far down is ticked: the menu stays scrolled where it was (' + before[0] + ' px), with the keyboard on that row')
+    t.ok(before[0] > 0, 'and it was scrolled', JSON.stringify(before))
+    await d.option('crew', 'm8').click()
+    await see(p, 'shown', [], [ids.c8], 'member 8 picked as well: the card with number 8')
+    await d.fold('crew').click()
+    await see(p, 'fold', ['crew'], ['Show 31 more', 'false'], '"Show fewer" folds it')
+    t.eq([await crew(), await B(p, 'focus'), (await B(p, 'control'))[2]], [['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm8+', 'm30+', 'm38+'], 'filter-fold crew', '3'], 'to the first six and the three that are picked; the button counts those')
+    await d.option('crew', 'm30').click()
+    await until(p, () => !window.__b.opts('crew')[7][2])
+    t.eq([await crew(), await B(p, 'focus')], [['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm8+', 'm30', 'm38+'], 'filter-option-crew m30'], 'an option of the folded section that is unticked stays where it is, under the pointer and the keyboard, while the menu is open')
+    await d.press('Escape')
+    await d.press('Enter')
+    await see(p, 'fold', ['crew'], ['Show 32 more', 'false'], 'the next time the menu opens it is folded to the first six and the picked ones')
+    t.eq(await crew(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm8+', 'm38+'], 'without the option that was unticked')
+    // by keyboard: the row that folds is reached with the arrows and answers to Enter
+    for (let i = 0; i < 40 && (await B(p, 'focus')) !== 'filter-fold crew'; i++) await d.press('ArrowDown')
+    await d.press('Enter')
+    await see(p, 'fold', ['crew'], ['Show fewer', 'true'], 'keyboard: the arrows reach the row, Enter unfolds')
+    t.eq([(await crew()).length, await B(p, 'focus'), await B(p, 'inPop')], [40, 'filter-option-crew m7', true], 'all forty, the keyboard on the first that came in')
+    await d.press('End', 'ArrowUp')
+    for (let i = 0; i < 50 && (await B(p, 'focus')) !== 'filter-fold crew'; i++) await d.press('ArrowUp')
+    await d.press('Enter')
+    await see(p, 'fold', ['crew'], ['Show 32 more', 'false'], 'keyboard: Enter on "Show fewer" folds')
+    t.eq([await B(p, 'focus'), await B(p, 'inPop')], ['filter-fold crew', true], 'the keyboard stays on that row, in view')
+    await d.press('Enter')
+    await see(p, 'fold', ['crew'], ['Show fewer', 'true'], 'and Enter unfolds again')
+    // how many is many: eight options are shown as they are, nine fold
+    await inPage(p, () => (window.__crew = 8))
+    await outside(p, (tx, a) => tx.update(a.board, { desc: 'Eight' }), ids)
+    await until(p, () => window.__b.opts('crew').length === 8)
+    await d.press('Escape')
+    await d.press('Enter')
+    t.eq([await crew(), await B(p, 'fold', 'crew'), await B(p, 'filter')], [['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8+'], null, { more: { crew: ['m8'] } }], 'a facet with eight options shows them all and has no row to fold it; the member who is offered no more (38) went out of the filter')
+    await inPage(p, () => (window.__crew = 9))
+    await outside(p, (tx, a) => tx.update(a.board, { desc: 'Nine' }), ids)
+    await see(p, 'fold', ['crew'], ['Show 1 more', 'false'], 'with nine it folds, while the menu is open, without taking away a row that was in view: the ninth is behind "Show 1 more"')
+    await d.press('Escape')
+    await d.press('Enter')
+    await see(p, 'fold', ['crew'], ['Show 2 more', 'false'], 'opened anew it shows six, the picked one, and "Show 2 more"')
+    t.eq(await crew(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm8+'], 'the first six and the picked one')
+  })
+
+  // =================================================================================================================
+  // Facets in a read-only workspace, with hostile words, and on a phone.
+  // =================================================================================================================
+  await scenario('facets, read-only', async () => {
+    b.server.put('/m8f-facets-newer.html', newerText)
+    const p = await open(await wide(), '/m8f-facets-newer.html', { init: mount({ early: ['parity', 'home'], texts: true }) })
+    const d = drive(p)
+    await see(p, 'shown', [], ALL, 'read-only, facets: every card is shown')
+    t.eq(await inPage(p, () => window.planfile.store.readonly), true, 'the workspace is read-only')
+    await d.T('filter-button').click()
+    await d.option('parity', 'even').click()
+    await d.option('home', ids.todo).click()
+    await see(p, 'shown', [], [ids.c2, ids.c4], 'the facets filter all the same: they write nothing')
+    await inPage(p, (a) => (window.__notes = { [a.c4]: ['sizes for the retina screens'] }), ids)
+    await d.T('filter-text').click()
+    await p.keyboard.type('retina')
+    await see(p, 'shown', [], [ids.c4], 'and so does the text part')
+    t.eq([await B(p, 'control'), await B(p, 'filter')], [['retina', true, '2', ['true', 'true', 'true']], { text: 'retina', more: { home: [ids.todo], parity: ['even'] } }], 'all of it is shown on the control and remembered')
+    await d.T('filter-button').click()
+    await d.T('filter-clear').click()
+    await see(p, 'shown', [], ALL, 'and is cleared')
+    t.eq([await wrote(p), await B(p, 'toasts')], [[[], 0], []], 'nothing was changed, and nothing complained')
+  })
+
+  await scenario('facets, hostile text', async () => {
+    b.server.put('/m8f-facets-evil.html', evil.text)
+    const p = await open(await wide(), '/m8f-facets-evil.html', { init: mount({ early: ['evil', 'parity'] }) })
+    const d = drive(p)
+    const e = evil.ids
+    await see(p, 'shown', [], [e.c1, e.c2, e.c3, e.c4, e.c5, e.c6, e.c7, e.c8], 'hostile: every card is shown')
+    await d.T('filter-button').click()
+    await see(p, 'heads', [], ['Labels', 'Due date', 'Number', EVIL], 'a facet title with markup in it is shown as the text it is')
+    t.eq(await B(p, 'opts', 'evil'), [['x', EVIL, false, 'red', false, 'menuitemcheckbox'], ['y', LONG + LONG, false, null, true, 'menuitemcheckbox'], ['', EVIL, false, null, false, 'menuitemcheckbox']], 'and so are its options: markup, a word of 120 letters, and one with no label and the empty text for a value, which is named after its facet instead of being a row without a name')
+    await until(p, () => window.__b.still())
+    const fit = await inPage(p, () => {
+      const box = document.querySelector('[data-test="filter-pop"]')
+      const r = box.getBoundingClientRect()
+      const rows = Array.from(box.querySelectorAll('[data-test="filter-option-evil"]'))
+      return [r.width <= 320, box.scrollWidth <= Math.ceil(r.width), rows.every((row) => row.getBoundingClientRect().right <= r.right && Array.from(row.children).every((kid) => kid.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5)), rows[1].title.length]
+    })
+    t.eq(fit, [true, true, true, 120], 'the long words are cut short inside the menu, which keeps its width; the whole text is the tooltip of the row')
+    await d.option('evil', 'x').click()
+    await see(p, 'shown', [], [e.c2], 'such an option filters like any other')
+    await d.option('evil', '').click()
+    await see(p, 'filter', [], { more: { evil: ['x', ''] } }, 'and the empty text is a value like any other: it is ticked and remembered')
+    t.eq([(await B(p, 'opts', 'evil')).map((o) => o[2]), await B(p, 'focus'), (await B(p, 'control'))[2]], [[true, false, true], 'filter-option-evil', '2'], 'the row is ticked and keeps the keyboard; the button counts two')
+    t.eq(await inPage(p, () => [window.__pwned, document.querySelectorAll('.pf-layers img, .pf-top img').length]), [undefined, 0], 'no markup was made of any of it and nothing ran')
+  })
+
+  await scenario('facets, a phone', async () => {
+    b.server.put('/m8f-facets-phone.html', fix.text)
+    const p = await open(await b.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, colorScheme: 'dark' }), '/m8f-facets-phone.html', { init: mount({ early: ['crew', 'parity', 'home'] }) })
+    const d = drive(p)
+    await see(p, 'shown', [], ALL, '360 x 740, facets: every card is shown')
+    const fits = () => inPage(p, () => [document.querySelector('.pf-top').getBoundingClientRect().right <= window.innerWidth, document.documentElement.scrollWidth <= window.innerWidth])
+    await d.T('filter-open').tap()
+    await d.T('filter-button').tap()
+    await see(p, 'heads', [], ['Labels', 'Due date', 'List', 'Number', 'Members'], 'a tap on the Filter button opens the menu with its three facets')
+    await until(p, () => window.__b.still())
+    t.eq([(await B(p, 'pop')).slice(2), await B(p, 'fold', 'crew'), (await B(p, 'opts', 'crew')).length], [[true, true], ['Show 34 more', 'false'], 6], 'it lies inside the screen, under the field and its button; the forty members are folded to six')
+    await d.fold('crew').scrollIntoViewIfNeeded()
+    const at = (await B(p, 'pop'))[0]
+    await d.fold('crew').tap()
+    await see(p, 'fold', ['crew'], ['Show fewer', 'true'], 'a tap unfolds them')
+    t.eq([(await B(p, 'pop'))[0], await B(p, 'focus'), await B(p, 'inPop')], [at, 'filter-option-crew m7', true], 'the others come in where the row was: the menu has not jumped (' + at + ' px), and the first of them is the one in hand')
+    const sizes = await inPage(p, () => {
+      const box = document.querySelector('[data-test="filter-pop"]')
+      const rows = Array.from(box.querySelectorAll('button'))
+      return [box.getBoundingClientRect().width <= window.innerWidth - 16, box.getBoundingClientRect().height <= window.innerHeight - 16, Math.min(...rows.map((row) => row.getBoundingClientRect().height)) >= 40, rows.length]
+    })
+    t.eq([(await B(p, 'pop')).slice(1), sizes], [[true, true, true], [true, true, true, 54]], 'with all forty in it the menu still fits the phone: it scrolls inside the screen, under the field and its button, and each of its 54 rows is 40 px tall for a finger')
+    await d.option('crew', 'm7').tap()
+    await see(p, 'shown', [], [ids.c7], 'a member far down is ticked with a tap: the card of member 7')
+    await d.option('home', ids.doing).tap()
+    await d.option('parity', 'odd').tap()
+    await see(p, 'filter', [], { more: { home: [ids.doing], parity: ['odd'], crew: ['m7'] } }, 'and the other facets with it')
+    t.eq([await B(p, 'shown'), (await B(p, 'control'))[2], (await B(p, 'pop'))[2], await B(p, 'visible', 'filter-text')], [[ids.c7], '3', true, true], 'the card is still shown, the button counts three, the menu is inside the screen and the field stays open underneath')
+    await p.touchscreen.tap(8, 732)
+    await until(p, () => !window.__b.visible('filter-text') && !window.__b.visible('filter-pop'))
+    t.eq([await B(p, 'visible', 'filter-pop'), await B(p, 'visible', 'filter-open'), await d.T('filter').getAttribute('data-on'), await fits(), await B(p, 'counts')], [false, true, 'true', [true, true], ['0 of 5', '1 of 2', '0 of 1']], 'a tap beside the menu puts it and the field away; the button in the top bar shows that a filter is on, the top bar fits, and the lists count what they show')
+    t.eq(await wrote(p), [[], 0], 'nothing was changed')
+  })
+
   for (const [url, p] of pages) t.eq([p.errors, p.warnings, p.dialogs], [[], [], []], url + ': no console error, no warning from the engine, no browser dialog')
 } finally {
   await b.close()
@@ -506,7 +995,7 @@ try {
   t.ok(!/\b(alert|confirm|prompt)\s*\(/.test(code), 'rule 6: no browser dialogs')
   t.ok(!/from\s+['"][^'"]*platform\//.test(code), 'rule 1: nothing is imported from src/platform')
   t.ok(!/store\.tx\(|\.tx\(/.test(code), 'rule 8: the filter is interface state: this module makes no transaction')
-  t.eq(Array.from(code.matchAll(/from '\.\/([a-z-]+)\.js'/g)).map((m) => m[1]).sort(), ['dom', 'menus', 'popover'], 'rule 13: only shared modules and files of its own are imported')
+  t.eq(Array.from(code.matchAll(/from '\.\/([a-z-]+)\.js'/g)).map((m) => m[1]).sort(), ['dom', 'menus', 'model', 'popover'], 'rule 13: only shared modules and files of its own are imported')
   const names = Array.from(src.matchAll(/\btest: '([^']+)'/g)).map((m) => m[1])
   const kebab = /^[a-z]+(-[a-z]+)*-?$/
   t.ok(names.length >= 10 && names.every((name) => kebab.test(name)), 'rule 10: the data-test names are kebab-case (' + names.length + ' of them)', names.filter((name) => !kebab.test(name)).join(' '))

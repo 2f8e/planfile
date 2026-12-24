@@ -65,19 +65,6 @@ export function copyList(store, listId) {
   })
 }
 
-/** "Duplicate card": a copy of the card with its checklist, right below it. → the id of the copy, or null when the card is gone. */
-export function duplicateCard(store, cardId) {
-  const card = live(store, cardId, 'card')
-  const listId = card && store.value(card, 'list')
-  if (!card || !live(store, listId, 'list')) return null
-  const plan = cardPlan(store, card)
-  return store.tx('Duplicate card', (t) => {
-    const copy = makeCard(t, plan, listId)
-    t.move(copy, { after: cardId })
-    return copy
-  })
-}
-
 /**
  * "Move 3 cards": every card of the list goes to the end of list `toId`, in the order it had. A list that completes
  * its cards marks them done on the way in and not done on the way out, as a single card that is moved is.

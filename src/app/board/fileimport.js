@@ -6,7 +6,7 @@
 // Sets ctx.hooks.openImport().
 import { button, fill, h } from './dom.js'
 import { filePick, readFileText, sheetFrame } from './filesheets.js'
-import { count, errorWords, importCounts, importDone } from './filewords.js'
+import { closedName, count, errorWords, importCounts, importDone } from './filewords.js'
 import { applyImport, parsePluginBoards, planImport } from './import.js'
 import { extractParts } from '../../core/format.js'
 import { fieldDef } from '../../core/registry.js'
@@ -23,7 +23,7 @@ const WHERE = { trash: 'From a page in the trash', template: 'From a page templa
 export function mountImport(ctx) {
   const { planfile, store, layers } = ctx
 
-  /** The toast after an import, with Undo: one undo step for each board that was imported. */
+  /** The toast after an import, with Undo: one undo step for each board that was imported (so it is not ctx.sayUndo, which takes back one). */
   function offerUndo(results) {
     const n = results.length
     const toast = layers.toast(importDone(results), {
@@ -42,7 +42,7 @@ export function mountImport(ctx) {
   }
 
   function openImport() {
-    if (ctx.frozen()) return void layers.toast('This workspace is read-only here, so nothing can be imported into it.', { kind: 'error', key: 'file-import' })
+    if (ctx.frozen()) return void layers.toast('This workspace is read-only here, so nothing can be imported into it', { kind: 'note', key: 'file-import' })
     let source = null // { name, text } once something was read; name is '' for pasted text
     let all = false // also the boards on pages in the trash and in page templates
     let problems = []
@@ -117,7 +117,7 @@ export function mountImport(ctx) {
       }
       rows = rows.filter((row) => !row.done)
       const why = errorWords(stopped.err, 'import') || (stopped.err && stopped.err.message) || 'unknown error'
-      failed = (results.length ? count(results.length, 'board') + ' imported. ' : '') + '\u201c' + (stopped.row.plan.board.name || stopped.row.entry.name) + '\u201d could not be imported: ' + why
+      failed = (results.length ? count(results.length, 'board') + ' imported. ' : '') + '\u201c' + closedName(stopped.row.plan.board.name || stopped.row.entry.name) + '\u201d could not be imported: ' + why
       draw()
       root.focus()
       if (results.length) offerUndo(results)
@@ -202,7 +202,7 @@ export function mountImport(ctx) {
     }
 
     function foundView() {
-      const from = source.name ? '\u201c' + source.name + '\u201d' : 'the pasted text'
+      const from = source.name ? '\u201c' + closedName(source.name) + '\u201d' : 'the pasted text'
       const allBox = h('input', { type: 'checkbox', test: 'imp-all' })
       allBox.checked = all
       allBox.addEventListener('change', () => {

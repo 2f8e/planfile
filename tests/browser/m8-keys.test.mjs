@@ -2,11 +2,16 @@
 // The built file is opened on the board screen and driven with real key presses (page.keyboard) and, where the
 // pointer matters, real pointer input. The store and the file are read to check what a key did, never to do it.
 //
-// Three things cannot be done with real input, and each place says so:
+// Five things cannot be done with real input, and each place says so:
+// - The board gives its context only to the modules it mounts. The file this test serves is the built one with one
+//   statement more, put in by text at the start of this module (`window.__ctx = ctx` in mountKeys; the test stops
+//   when that place is not found exactly once). The file on disk is not touched.
 // - The modules that own the hooks this module calls (the card dialog, the menus, the archive, …) are built by
-//   other owners. The page takes hold of the board's hook table at the moment keys.js sets its own hook (a setter
-//   on Object.prototype that removes itself), takes away every hook this module calls, and puts stand-ins that
-//   only record their arguments in their place. The same test therefore runs against a build that has the real ones.
+//   other owners. The page takes away every hook this module calls (`ctx.hooks`) and puts stand-ins that only
+//   record their arguments in their place. The same test therefore runs against a build that has the real ones.
+// - The rows that other modules hand in (ctx.parts.keys, docs/BOARD.md "Fourth round") are made up here and pushed
+//   into `ctx.parts.keys`, at the moment this module is mounted or later. A made-up row records how it was called;
+//   the keys that call it are real key presses.
 // - A filter is interface state with no control in this module: it is put in force through what the board
 //   remembers in localStorage (`planfile:ui:<docId>`), before the page boots.
 // - A keyboard layout cannot be switched: keys of other layouts are sent through the browser's input pipeline
@@ -22,8 +27,13 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 
 const t = suite('m8-keys')
+const SHOTS = process.env.M8_SHOTS || '' // a folder: screenshots of the shortcuts sheet are written there
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const html = distText()
+// ---- the built file with the board context handed to the page ----
+const ANCHOR = 'function mountKeys(ctx) {'
+const built = distText()
+if (built.split(ANCHOR).length !== 2) throw new Error('m8-keys: the built file does not hold "' + ANCHOR + '" exactly once')
+const html = built.replace(ANCHOR, ANCHOR + '\n  window.__ctx = ctx')
 const q = (name) => '[data-test="' + name + '"]'
 const startedAt = Date.now()
 
@@ -45,16 +55,22 @@ function installReaders() {
   window.__log = []
   window.__calls = []
   window.__hooks = null
-  // The board's hook table (ctx.hooks) is a plain object that the page cannot reach. keys.js sets
-  // `ctx.hooks.openShortcuts = …`: this setter is found on the prototype, keeps the table, and removes itself.
-  Object.defineProperty(Object.prototype, 'openShortcuts', {
+  // The board's context: the served file says `window.__ctx = ctx` at the start of mountKeys (see the top of this
+  // file). At that moment the page keeps the hook table, and hands in the rows that `window.__atMount` describes,
+  // as a module does: "once, when it is mounted", before the first paint.
+  let board = null
+  Object.defineProperty(window, '__ctx', {
     configurable: true,
-    set(fn) {
-      delete Object.prototype.openShortcuts
-      window.__hooks = this
-      this.openShortcuts = fn
+    get: () => board,
+    set(ctx) {
+      board = ctx
+      window.__hooks = ctx.hooks
+      for (const spec of window.__atMount || []) ctx.parts.keys.push(window.__k.row(spec))
     },
   })
+  // Whether a key press was taken (its default action prevented) by the time every handler of the page has had it.
+  window.__pressed = []
+  window.addEventListener('keydown', (event) => window.__pressed.push([event.key, event.defaultPrevented]))
   let surface
   Object.defineProperty(window, 'planfile', {
     configurable: true,
@@ -103,6 +119,75 @@ function installReaders() {
       const out = window.__calls
       window.__calls = []
       return out
+    },
+    // ---- rows handed in by other modules (ctx.parts.keys) ----
+    /**
+     * A made-up row, from a description that can cross over from the test. `can` says when it is available: 'yes'
+     * (the default), 'no', 'writable', 'has:<record id>' (while that record is there), 'throws', or 'none' (it has
+     * no `can` at all). Its `run` records how it was called, as the stand-ins for the hooks do (with `does: 'name'`
+     * the third argument too), and then does what `does` says: nothing, 'false' (it returns false), 'throw',
+     * 'reject' (it returns a promise that fails), or 'shout' (one labelled transaction: the title of the card in
+     * capitals).
+     */
+    row(spec) {
+      const { can = 'yes', does, ...part } = spec
+      const store = () => window.planfile.store
+      if (can !== 'none') {
+        part.can = () => {
+          if (can === 'throws') throw new Error('cannot say')
+          return can === 'writable' ? store().readonly !== true : can.startsWith('has:') ? !!store().get(can.slice(4)) : can === 'yes'
+        }
+      }
+      part.run = (cardId, tileEl, ...more) => {
+        window.__calls.push(['row:' + (part.id || part.key), cardId, tell(tileEl), ...(does === 'name' ? more : [])])
+        if (does === 'throw') throw new Error('boom <b>bang</b>')
+        if (does === 'reject') return Promise.reject(new Error('it failed later'))
+        if (does === 'shout') store().tx('Shout card', (tx) => tx.update(cardId, { title: store().value(store().get(cardId), 'title').toUpperCase() }))
+        return does === 'false' ? false : undefined
+      }
+      return part
+    },
+    /** Hand rows in now, as a module that is mounted later would: `ctx.parts.keys.push(…)`. */
+    hand(...specs) {
+      for (const spec of specs) window.__ctx.parts.keys.push(window.__k.row(spec))
+    },
+    /** What modules have handed in: [id, the names of its keys, whether it is available now]. */
+    handed() {
+      const can = (part) => {
+        try {
+          return typeof part.can !== 'function' || !!part.can()
+        } catch (err) {
+          return false
+        }
+      }
+      return window.__ctx.parts.keys.filter((part) => part && Array.isArray(part.keys)).map((part) => [part.id || part.key, part.keys, can(part)])
+    },
+    /** The key presses since the last call: [the key, whether somebody took it]. */
+    pressed() {
+      const out = window.__pressed
+      window.__pressed = []
+      return out
+    },
+    /** Every row of the open sheet with its key combinations as they read: [['menu', ['E']], ['redo', ['Ctrl+Shift+Z', 'Ctrl+Y']]]. */
+    combos: () => all('shortcut-row').map((r) => [r.getAttribute('data-key'), Array.from(r.querySelectorAll('dd > span'), (combo) => Array.from(combo.querySelectorAll('kbd'), (k) => k.textContent).join('+'))]),
+    /**
+     * How the open sheet holds its rows: whether it scrolls sideways (`wide`), the rows with something outside it,
+     * the rows whose description reaches into its keys (`crowded`), and the descriptions and group titles whose
+     * words run out of their own box (`spills`).
+     */
+    fits() {
+      const sheet = one('shortcuts')
+      const box = sheet.getBoundingClientRect()
+      const rows = all('shortcut-row', sheet)
+      const out = (el) => el.getBoundingClientRect().left < box.left - 0.5 || el.getBoundingClientRect().right > box.right + 0.5
+      return {
+        rows: rows.length,
+        wide: sheet.scrollWidth > sheet.clientWidth,
+        outside: rows.filter((r) => out(r) || Array.from(r.querySelectorAll('kbd')).some(out)).map((r) => r.getAttribute('data-key')),
+        crowded: rows.filter((r) => r.querySelector('dt').getBoundingClientRect().right > r.querySelector('dd').getBoundingClientRect().left + 0.5).map((r) => r.getAttribute('data-key')),
+        spills: [...rows.map((r) => r.querySelector('dt')), ...sheet.querySelectorAll('h3')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent.slice(0, 20)),
+        inWindow: box.left >= 0 && box.right <= window.innerWidth,
+      }
     },
     // ---- geometry ----
     /** The height the focus is at: the middle of the focused card (or control), a position on screen. */
@@ -244,8 +329,13 @@ const rec = (page, id) => inPage(page, (x) => window.planfile.store.get(x), id)
 const pages = []
 const b = await launch()
 
-async function open(ctx, url, { init = '' } = {}) {
-  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' + init })
+/**
+ * Open the built file on the board. `init` is JavaScript for the page before its own; `atMount` describes rows that
+ * the page hands in as a module does, when it is mounted (see `row` above); with `keep` the hooks of the other
+ * modules of this build stay as they are.
+ */
+async function open(ctx, url, { init = '', atMount = [], keep = false } = {}) {
+  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();window.__atMount = ' + JSON.stringify(atMount) + ';' + init })
   page.setDefaultTimeout(8000)
   page.warnings = []
   page.on('console', (m) => {
@@ -259,7 +349,7 @@ async function open(ctx, url, { init = '' } = {}) {
   pages.push([url, page])
   // The hooks of the other modules, where this build has them, are taken away: every scenario says which stand-ins it puts.
   page.hadHooks = await K(page, 'hooks')
-  await K(page, 'strip', ALL_HOOKS)
+  if (!keep) await K(page, 'strip', ALL_HOOKS)
   return page
 }
 
@@ -291,6 +381,53 @@ async function scenario(name, fn) {
   } catch (err) {
     t.ok(false, name + ': ran to the end', String((err && err.stack) || err))
   }
+}
+
+/** With M8_SHOTS=<folder>: a screenshot of the page as it is, for looking at. */
+async function shot(page, name) {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  // A sheet, a menu and a toast fade in: the picture is taken when they have.
+  await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().map((motion) => motion.finished.catch(() => {}))), new Promise((done) => setTimeout(done, 1500))]))
+  await page.screenshot({ path: path.join(SHOTS, name + '.png') })
+}
+
+/**
+ * Collapses or expands lists with their own controls (lists.js: the button in the head of a list, and the name on
+ * the strip of a collapsed one), by keyboard: one transaction each. Waits until the canvas shows it.
+ */
+async function fold(page, ids, shut) {
+  for (const id of ids) {
+    await page.locator(q('list-column') + '[data-id="' + id + '"] ' + q(shut ? 'list-collapse' : 'list-name')).focus()
+    await page.keyboard.press('Enter')
+    await until(page, ([list, on]) => document.querySelector('[data-test="list-column"][data-id="' + list + '"]').hasAttribute('data-collapsed') === on, [id, shut])
+  }
+}
+
+/** How the sheet shows the name of a key (on a machine that is not a Mac): 'Shift+x' reads "Shift+X". */
+const SHOWN = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc' }
+const shownAs = (name) => String(name).split(/\+(?=.)/).map((part) => SHOWN[part] || (part.length === 1 ? part.toUpperCase() : part)).join('+')
+
+/**
+ * What is wrong with the table of the open sheet, given the rows that modules handed in: a key that two rows list,
+ * and a row that is available but is not listed with every key it asked for (a key is left out when another row
+ * has it, or when no key press has that name). → the faults, in words; none when the table is sound
+ */
+async function tableFaults(page) {
+  const rows = await K(page, 'combos')
+  const faults = []
+  const owner = new Map()
+  for (const [id, combos] of rows) {
+    for (const combo of combos) {
+      if (owner.has(combo)) faults.push(combo + ' is listed for "' + owner.get(combo) + '" and for "' + id + '"')
+      owner.set(combo, id)
+    }
+  }
+  for (const [id, keys, can] of await K(page, 'handed')) {
+    const row = rows.find((r) => r[0] === id)
+    if (can && (!row || JSON.stringify(row[1]) !== JSON.stringify(keys.map(shownAs)))) faults.push('"' + id + '" asked for ' + keys.map(shownAs).join(' ') + ' and is listed with ' + (row ? row[1].join(' ') || 'no key' : 'no row'))
+  }
+  return faults
 }
 
 // ---- the fixture: three lists of different lengths, an empty one, a list that completes its cards, an archived
@@ -731,6 +868,31 @@ try {
     }, E)
     t.eq((await model(page))[1][1], start[1][1], 'the long list is as it was')
 
+    // every list on that side collapsed (with the lists' own control): the card stays, and a toast says why
+    const STAYS = ', so the card stays here. Expand a list to move the card into it.'
+    await fold(page, [E, C, D], true)
+    t.eq(await log(page), ['local:Collapse list', 'local:Collapse list', 'local:Collapse list'], 'three lists are collapsed')
+    await card(b1).focus()
+    const unmoved = await version(page)
+    await press('Shift+ArrowRight')
+    await see(page, 'toasts', [], [['note', 'The lists on the right are collapsed' + STAYS]], 'with every list on the right collapsed, Shift+Right moves nothing and a toast says why; it is a note (an "i", no tick): nothing was done')
+    await press('Period')
+    await frames(page)
+    t.eq([await K(page, 'toasts'), await version(page), await log(page), await K(page, 'focus')], [[['note', 'The lists on the right are collapsed' + STAYS]], unmoved, [], tile(b1)], 'said again for ".", in place of the first toast and not next to it; no transaction, and the keyboard stays on the card')
+    await T('toast-close').click()
+    await see(page, 'count', ['toast'], 0, 'the note is dismissed')
+    await fold(page, [E, C], false)
+    await card(c1).focus()
+    const still = [await version(page), await log(page)]
+    await press('Shift+ArrowRight')
+    await see(page, 'toasts', [], [['note', 'The list on the right is collapsed' + STAYS]], 'with one list on that side, the note speaks of one list')
+    await shot(page, 'toast-note-1280-light')
+    t.eq([await version(page), await log(page), still[1]], [still[0], [], ['local:Expand list', 'local:Expand list']], 'and nothing was moved')
+    await T('toast-close').click()
+    await see(page, 'count', ['toast'], 0, 'that note is dismissed too')
+    await fold(page, [D], false)
+    t.eq(await log(page), ['local:Expand list'], 'every list is open again')
+
     // three presses before the canvas has been repainted once: the place is worked out on the store
     await card(b1).focus()
     await K(page, 'holdFrames')
@@ -1114,8 +1276,8 @@ try {
     const COMBOS = ['↑', '↓', '←', '→', 'Home', 'End', 'Esc', 'Shift+↑', 'Shift+↓', 'Shift+←', 'Shift+→', ',', '.', 'Enter', 'Space', 'E', 'L', 'D', 'C', 'N', '/', 'F', 'B', 'Ctrl+Z', 'Ctrl+Shift+Z', 'Ctrl+Y', '?']
     const SINGLES = [',', '.', 'E', 'L', 'D', 'C', 'N', '/', 'F', 'B', '?']
     const PRESSES = ['e', 'l', 'd', 'c', 'n', 'Slash', 'f', 'b', 'Comma', 'Period', 'Shift+Slash']
-    const SAYS_ON = { role: 'switch', checked: 'true', name: 'Single-key shortcuts', state: 'On', note: 'Shortcuts that are a single character (E, L, D, C, N, B, F, /, ?, comma and full stop) can be turned off here.', off: [], words: [], rest: COMBOS }
-    const SAYS_OFF = { role: 'switch', checked: 'false', name: 'Single-key shortcuts', state: 'Off', note: 'Single-key shortcuts are off: the keys marked “off” below do nothing. Arrow keys, Enter, Space, Escape and keys with Shift or Ctrl work as before.', off: SINGLES, words: ['off'], rest: COMBOS.filter((combo) => !SINGLES.includes(combo)) }
+    const SAYS_ON = { role: 'switch', checked: 'true', name: 'Single-key shortcuts', state: 'On', note: 'Shortcuts that are a single character (E, L, D, C, N, /, F, B, ?, comma and full stop) can be turned off here.', off: [], words: [], rest: COMBOS }
+    const SAYS_OFF = { role: 'switch', checked: 'false', name: 'Single-key shortcuts', state: 'Off', note: 'Single-key shortcuts are off: the keys marked “off” below do nothing. The arrow keys (with Shift too), Enter, Space, Escape and keys with Ctrl work as before.', off: SINGLES, words: ['off'], rest: COMBOS.filter((combo) => !SINGLES.includes(combo)) }
     /**
      * What one key press did: the hooks of other modules it called, the transactions it made, a composer or the
      * sheet it opened. With `wait`, something is expected and waited for.
@@ -1150,6 +1312,17 @@ try {
     t.eq([await log(p), await version(p), await remembered(), await K(p, 'focus')], [[], v, false, ['shortcuts-single', null]], 'the choice is interface state: no transaction, the workspace is not changed; it is remembered for this workspace (planfile:ui:<docId>), and the keyboard stays on the switch')
     await d.press('Escape')
     await focusIs(p, tile(a2), 'Escape closes the sheet: the keyboard is back on the card')
+    /** The "Keyboard shortcuts" row of the "⋯" menu: how many there are, and the key it shows beside its name (null: none). */
+    const hint = async (name) => {
+      await d.T('app-menu').click()
+      const row = d.T('menu-shortcuts')
+      const got = [await row.count(), (await row.locator('kbd').count()) ? await row.locator('kbd').textContent() : null]
+      if (name) await shot(p, name)
+      await d.press('Escape')
+      return got
+    }
+    t.eq(await hint('menu-single-off-1280'), [1, null], 'switched off, the "Keyboard shortcuts" row of the "⋯" menu is still there, but without the "?" beside it: no hint of a key that does nothing')
+    await d.card(a2).focus()
 
     // ---- off: a key that is one character does nothing ----
     await K(p, 'calls')
@@ -1228,6 +1401,7 @@ try {
     await see(p, 'single', [], SAYS_ON, 'Space on the switch turns the single keys on again: the sheet reads as it did at first')
     t.eq([await remembered(), await K(p, 'focus'), await log(p)], [true, ['shortcuts-single', null], []], 'that is remembered too; the keyboard stays on the switch, and nothing was changed in the workspace')
     await d.press('Escape')
+    t.eq(await hint(), [1, '?'], 'and the row of the "⋯" menu shows its "?" again')
     await d.card(a2).focus()
     await K(p, 'calls')
     const heard = []
@@ -1243,6 +1417,428 @@ try {
     await d.press('Control+z')
     await drawn(p, 'the switch: the two moves are undone')
     t.eq([await model(p), (await K(p, 'toasts')).filter((toast) => toast[0] === 'error')], [begin, []], 'the board is as the fixture has it, and no error toast in all of this')
+  })
+
+  // =================================================================================================================
+  // Rows that other modules hand in: ctx.parts.keys (docs/BOARD.md, "Fourth round"). The rows are made up here
+  // (`row` at the top of this file); the keys are real key presses, and what they did is read from the page and
+  // from the store. A row records how its run was called as ['row:<id>', cardId, tileEl].
+  // =================================================================================================================
+  const MEMBERS = { id: 'members', group: 'card', text: 'Members', keys: ['m'], on: 'card' }
+  const TODAY = { id: 'today', group: 'board', text: 'Go to today', keys: ['g', '+'] }
+  const MORE_ROWS = [
+    { id: 'pick', group: 'card', order: 15, text: 'Select the card', keys: ['x'], on: 'card' },
+    { id: 'also', group: 'card', order: 15, text: 'The same order, an earlier id', keys: ['Delete'], on: 'card' },
+    { id: 'extend', group: 'choose', groupTitle: 'Selecting <b>cards</b> ' + HOSTILE, order: 2, text: 'Select up to the card', keys: ['Shift+x'], on: 'card' },
+    { id: 'all', group: 'choose', order: 1, text: HOSTILE + ' ' + LONG_WORD, keys: ['Ctrl+a'], repeat: true },
+    { id: 'stray', group: 'nowhere', text: 'In a group that nobody gave a title', keys: ['F2'] },
+    { id: 'strayc', group: 'nowhere', text: 'The same, for a card', keys: ['p'], on: 'card' },
+  ]
+  const CHOOSE = 'Selecting <b>cards</b> ' + HOSTILE
+  const el = (id) => ({ test: 'card-tile', id, shown: true })
+  const cardRows = (...ids) => ['card', 'Card actions', ids]
+  const boardRows = (...ids) => ['board', 'Board', ids]
+  const FIT = { wide: false, outside: [], crowded: [], spills: [], inWindow: true }
+  const fit = async (p) => {
+    const { rows, ...rest } = await K(p, 'fits')
+    return rows > 0 ? rest : null
+  }
+  const noMarkup = (p) => inPage(p, () => document.querySelectorAll('[data-test="shortcuts"] :is(img, b, i, script), [data-test="toasts"] :is(img, b, i, script)').length)
+
+  await scenario('rows handed in by other modules', async () => {
+    const NAME = 'm8-keys-rows.html'
+    b.server.put('/' + NAME, fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' }), '/' + NAME, { atMount: [MEMBERS, TODAY] })
+    const d = drive(p)
+    await seedAndLink(p, NAME)
+    const begin = await drawn(p, 'rows: the fixture is drawn')
+    await K(p, 'stand', [...CARD_HOOKS, 'focusFilter', 'openBoards'])
+    await log(p)
+    const sheetUp = async (name) => {
+      await d.press('Shift+Slash')
+      await see(p, 'count', ['shortcuts'], 1, name)
+    }
+    const hit = async (...keys) => {
+      await K(p, 'pressed')
+      await d.press(...keys)
+      return [await K(p, 'calls'), await K(p, 'pressed')]
+    }
+
+    // ---- handed in when the module is mounted ----
+    await d.card(a2).focus()
+    await sheetUp('rows: ? opens the sheet')
+    t.eq(await K(p, 'groups'), [ROWS_FULL[0], ROWS_FULL[1], cardRows(...ROWS_FULL[2][2], 'members'), boardRows(...ROWS_FULL[3][2], 'today')], 'a row that a module handed in when it was mounted is listed in the group it names, after the built-in rows of that group; nothing else in the sheet has changed')
+    t.eq([await K(p, 'caps', 'members'), await K(p, 'caps', 'today')], [['Members', ['M']], ['Go to today', ['G', '+']]], 'with its description and its keys as key caps, like a built-in row (the key "+" is itself, not a join)')
+    await d.press('Escape')
+    await focusIs(p, tile(a2), 'rows: Escape closes the sheet, the keyboard is back on the card')
+    t.eq(await hit('m'), [[['row:members', a2, el(a2)]], [['m', true]]], 'its key calls run(cardId, tileEl) once, with the card the keyboard is on and the tile of that card; the key is taken')
+    await d.card(a2).locator(q('card-done')).focus()
+    t.eq((await hit('m'))[0], [['row:members', a2, el(a2)]], 'from a button inside the card it still means that card: run gets the tile, not the button')
+    t.eq((await hit('g'))[0], [['row:today', a2, el(a2)]], 'a row without `on` runs there too, and is told the card the keyboard is on')
+    await d.letGo()
+    t.eq(await hit('m', 'g'), [[['row:today', null, null]], [['m', false], ['g', true]]], 'with the keyboard on no card, a row that needs one does not run and leaves its key alone; a row without `on` runs, with null for the card and for the tile')
+
+    // ---- handed in later; what run returns ----
+    await K(p, 'hand', { id: 'quiet', group: 'card', text: 'Returns false', keys: ['q'], on: 'card', can: 'none', does: 'false' })
+    await d.card(a2).focus()
+    t.eq(await hit('q'), [[['row:quiet', a2, el(a2)]], [['q', true]]], 'a row handed in after the first paint works at the next key press (and one without `can` is always available); what run returns is ignored: this one returned false, and the key is taken all the same')
+
+    // ---- order, new groups, hostile text ----
+    await K(p, 'hand', ...MORE_ROWS)
+    await sheetUp('rows: the sheet, with rows handed in after the first paint')
+    t.eq(await K(p, 'groups'), [ROWS_FULL[0], ROWS_FULL[1], cardRows('open', 'also', 'pick', 'done', 'menu', 'labels', 'due', 'archive', 'members', 'quiet', 'strayc'), boardRows(...ROWS_FULL[3][2], 'stray', 'today'), ['choose', CHOOSE, ['all', 'extend']]], 'the sheet is drawn from the rows there are now. A row with an order goes among the built-in rows (they count 10, 20, 30: 15 is between the first and the second), two of the same order by their id; rows without one follow, by id. A group of the module\'s own, with its title, comes after the four built-in groups. A group that nobody gave a title is not shown: its rows go to the cards\' group or the board\'s')
+    t.eq([await K(p, 'caps', 'all'), await K(p, 'caps', 'extend'), await K(p, 'caps', 'also'), await noMarkup(p)], [[HOSTILE + ' ' + LONG_WORD, ['Ctrl', 'A']], ['Select up to the card', ['Shift', 'X']], ['The same order, an earlier id', ['Delete']], 0], 'rule 5: a description and a group title that are markup are shown as text; Shift with a letter and Ctrl with a key are keys a row can name')
+    t.eq(await fit(p), FIT, '1280 x 800: with those rows the sheet still holds everything: nothing runs out of it sideways, and the long word of one description wraps beside its keys')
+    t.eq((await K(p, 'single')).note, 'Shortcuts that are a single character (E, L, D, C, N, /, F, B, ?, Shift+X, X, M, Q, P, G, +, comma and full stop) can be turned off here.', 'the note of the switch names the single-character keys of the rows there are, the handed-in ones included (a letter with Shift is one: it types the capital)')
+    await shot(p, 'rows-1280-light')
+
+    // ---- the switch for single-key shortcuts holds for them ----
+    await d.T('shortcuts-single').click()
+    await until(p, () => window.__k.single().checked === 'false')
+    const off = await K(p, 'single')
+    t.eq([off.off, ['Delete', 'F2', 'Ctrl+A'].filter((combo) => !off.rest.includes(combo))], [[',', '.', 'X', 'E', 'L', 'D', 'C', 'M', 'Q', 'P', 'N', '/', 'F', 'B', '?', 'G', '+', 'Shift+X'], []], 'switched off, the sheet marks the single-character keys of handed-in rows "off" with the built-in ones (X, M, Q, P, G, + and Shift+X), and not Delete, F2 or Ctrl+A')
+    t.eq(await fit(p), FIT, 'and the marks leave everything inside the sheet')
+    await shot(p, 'rows-off-1280-light')
+    await d.press('Escape')
+    await focusIs(p, tile(a2), 'rows: back on the card')
+    t.eq(await hit('m', 'x', 'Shift+x', 'q', 'p', 'g', 'Shift+Equal'), [[], [['m', false], ['x', false], ['Shift', false], ['x', false], ['q', false], ['p', false], ['g', false], ['Shift', false], ['+', false]]], 'switched off, the single-character keys of handed-in rows do nothing and are not taken: m, x, Shift+x, q, p, g and +')
+    t.eq(await hit('Delete', 'F2', 'Control+a'), [[['row:also', a2, el(a2)], ['row:stray', a2, el(a2)], ['row:all', a2, el(a2)]], [['Delete', true], ['F2', true], ['Control', false], ['a', true]]], 'while Delete, F2 and Ctrl+A, which are no single characters, work as before (Ctrl+A is taken from the browser: its row ran)')
+    await K(p, 'hand', { id: 'cannot', group: 'board', text: 'Not available', keys: ['Ctrl+e'], can: 'no' })
+    t.eq(await hit('Control+e', 'Control+k'), [[], [['Control', false], ['e', false], ['Control', false], ['k', false]]], 'a key with Ctrl is left to the browser when its row is not available, and when no row has it: it is taken only when a row runs')
+    await inPage(p, () => window.__hooks.openShortcuts())
+    await d.T('shortcuts-single').click()
+    await until(p, () => window.__k.single().checked === 'true')
+    await d.press('Escape')
+    await focusIs(p, tile(a2), 'rows: switched on again')
+
+    // ---- the rule for letters and symbols, for free ----
+    t.eq((await hit('Shift+x', 'x', 'Shift+m', 'M'))[0], [['row:extend', a2, el(a2)], ['row:pick', a2, el(a2)], ['row:members', a2, el(a2)]], 'Shift with a letter is a key of its own: Shift+X runs the row that names it and X the other; Shift+M, which no row names, does nothing; M typed with Caps Lock (no Shift) is the key m')
+    t.eq((await hit('Shift+Equal'))[0], [['row:today', a2, el(a2)]], 'a symbol is what is typed: "+" is Shift and = here')
+    const cdp = await p.context().newCDPSession(p)
+    const typed = async (key, code, vk, modifiers) => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, modifiers })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers })
+    }
+    await typed('+', 'BracketRight', 187, 0)
+    t.eq(await K(p, 'calls'), [['row:today', a2, el(a2)]], 'and the key that types it without Shift on another layout (German) is the same key')
+    await typed('X', 'KeyX', 88, 8)
+    await typed('x', 'KeyX', 88, 8)
+    t.eq(await K(p, 'calls'), [['row:extend', a2, el(a2)], ['row:extend', a2, el(a2)]], 'Shift+X is that key whether the browser reports the capital it types or, with Caps Lock on as well, the small letter')
+    await typed('ь', 'KeyM', 77, 0)
+    await typed('Ч', 'KeyX', 88, 8)
+    t.eq(await K(p, 'calls'), [['row:members', a2, el(a2)], ['row:extend', a2, el(a2)]], 'a letter is the place of its key where the layout has no Latin letters (Russian "ь" on the key marked M, and "Ч" with Shift on the key marked X)')
+    await K(p, 'hand', { key: 'named', group: 'board', text: 'Told which key', keys: ['F8', 'F9'], does: 'name' })
+    t.eq((await hit('F8', 'F9'))[0], [['row:named', a2, el(a2), 'F8'], ['row:named', a2, el(a2), 'F9']], 'a row with two keys is told which one was pressed, as the third argument of run (and a row may give its id as `key`, as the parts of the other surfaces do)')
+    await p.keyboard.down('m')
+    await p.keyboard.down('m')
+    await p.keyboard.down('m')
+    await p.keyboard.up('m')
+    await p.keyboard.down('Control')
+    await p.keyboard.down('a')
+    await p.keyboard.down('a')
+    await p.keyboard.down('a')
+    await p.keyboard.up('a')
+    await p.keyboard.up('Control')
+    t.eq((await K(p, 'calls')).map((call) => call[0]), ['row:members', 'row:all', 'row:all', 'row:all'], 'held down, the key of a row acts once; a row that says `repeat` keeps acting')
+    // while typing
+    await d.list(A).locator(q('composer-open')).click()
+    await p.keyboard.type('mgxq+p')
+    await d.press('F2', 'Control+a')
+    const field = d.list(A).locator(q('composer-input'))
+    t.eq([await K(p, 'calls'), await field.inputValue(), await field.evaluate((input) => [input.selectionStart, input.selectionEnd])], [[], 'mgxq+p', [0, 6]], 'in a text field the keys of handed-in rows are typed, F2 does nothing, and Ctrl+A is the field\'s own (it selects the text)')
+    await field.fill('')
+    await d.press('Escape')
+    // while a menu is open
+    await d.T('app-menu').click()
+    t.eq([(await hit('m', 'g', 'F2', 'Control+a', 'Delete'))[0], await K(p, 'count', 'app-menu-list')], [[], 1], 'while a menu is open they rest')
+    await d.press('Escape')
+    // while the sheet is open
+    await d.card(a2).focus()
+    await sheetUp('rows: the sheet again')
+    t.eq([(await hit('m', 'g', 'F2', 'Control+a'))[0], await K(p, 'count', 'shortcuts')], [[], 1], 'while a sheet is open they rest')
+    await d.press('Escape')
+    // during a drag
+    const from = await d.card(a2).boundingBox()
+    const to = await d.card(b2).boundingBox()
+    await p.mouse.move(from.x + 60, from.y + 14)
+    await p.mouse.down()
+    await p.mouse.move(from.x + 64, from.y + 20)
+    await p.mouse.move(to.x + 60, to.y + 4)
+    t.eq([await K(p, 'count', 'drag-ghost'), (await hit('m', 'g', 'F2', 'Delete'))[0]], [1, []], 'and during a drag')
+    await d.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    t.eq([await drawn(p, 'rows: the drag was cancelled'), await log(p)], [begin, []], 'nothing was moved or changed by any of this')
+
+    // ---- a key that arrives before the repaint waits its turn, like a built-in key ----
+    await d.card(a1).focus()
+    await K(p, 'holdFrames')
+    await d.press('Shift+ArrowRight', 'ArrowDown', 'm')
+    t.eq([(await model(p))[1][1].slice(0, 2), (await K(p, 'lists'))[0][1], await K(p, 'calls'), await log(p)], [[a1, b1], [a1, a2, a3], [], ['local:Move card']], 'Shift+Right, Down and m before the canvas has been repainted once: the card is moved in the store, the canvas still shows it where it was, and the row has not run on that stale canvas')
+    t.ok((await K(p, 'releaseFrames')) > 0, 'rows: the canvas was held back for this')
+    await until(p, () => window.__calls.length > 0)
+    t.eq([await K(p, 'calls'), await K(p, 'focus')], [[['row:members', b1, el(b1)]], tile(b1)], 'after the repaint the keys act in the order they were pressed: Down goes from the moved card to the one below it in its new list, and the row runs for that card, with its tile')
+    await d.press('Control+z')
+    await drawn(p, 'rows: the move is undone')
+    await log(p)
+    // the card goes while the key waits
+    await d.card(a2).focus()
+    await K(p, 'holdFrames')
+    await d.press('Shift+ArrowDown', 'm')
+    await inPage(p, (id) => window.planfile.store.tx('Deleted elsewhere', (tx) => tx.remove(id)), a2)
+    t.eq(await K(p, 'calls'), [], 'a card is moved, m waits for the repaint, and the card is deleted from elsewhere meanwhile')
+    await K(p, 'releaseFrames')
+    await until(p, () => window.__calls.length > 0)
+    const after = await K(p, 'calls')
+    t.eq([after, !(await rec(p, a2)), await K(p, 'focus')], [[['row:members', a3, el(a3)]], true, tile(a3)], 'rule 2: the row is never handed a card that is gone. The keyboard goes to the card that took its place, as for any key, and the row runs for that one')
+    await d.press('Control+z', 'Control+z')
+    await drawn(p, 'rows: the card is back')
+    t.eq([await model(p), await K(p, 'calls')], [begin, []], 'undone: the board is as the fixture has it')
+    await log(p)
+
+    // ---- a row that writes: one labelled transaction, saved once, one Undo ----
+    await K(p, 'hand', { id: 'shout', group: 'card', text: 'Shout', keys: ['h'], on: 'card', can: 'writable', does: 'shout' })
+    await d.card(a1).focus()
+    const r0 = await rev(p)
+    await d.press('h')
+    await until(p, (id) => window.__k.card(id).title === 'ALPHA ONE', a1)
+    t.eq([(await K(p, 'card', a1)).title, await log(p), (await rev(p)) - r0, await K(p, 'focus')], ['ALPHA ONE', ['local:Shout card'], 1, tile(a1)], 'rule 3: a row that changes the card makes its one labelled transaction, the file is saved once for it, and the keyboard stays on the card')
+    await d.press('Control+z')
+    await until(p, (id) => window.__k.card(id).title === 'Alpha one', a1)
+    t.eq([(await K(p, 'card', a1)).title, await log(p)], ['Alpha one', ['undo:Shout card']], 'and one Ctrl+Z takes it back')
+    await K(p, 'calls')
+
+    // ---- an outside change while the sheet is open over handed-in rows ----
+    await K(p, 'hand', { id: 'needs', group: 'board', text: 'Needs the fourth card', keys: ['F4'], can: 'has:' + c4 })
+    await sheetUp('rows: the sheet, once more')
+    t.eq((await group('board'))[2].slice(-4), ['named', 'needs', 'stray', 'today'], 'a row whose `can` depends on a record is listed while that record is there')
+    await K(p, 'hand', { id: 'late', group: 'board', text: 'Handed in while the sheet is open', keys: ['F12'] })
+    await inPage(p, (id) => window.planfile.store.tx('Deleted elsewhere', (tx) => tx.remove(id)), c4)
+    await until(p, () => !window.__k.rows().includes('needs'))
+    t.eq([(await group('board'))[2].slice(-4), await K(p, 'count', 'shortcuts'), await K(p, 'focus')], [['late', 'named', 'stray', 'today'], 1, ['shortcuts-close', null]], 'rule 2: the record is deleted from elsewhere while the sheet is open: at the repaint the row that needs it is gone and one handed in meanwhile is there; the sheet stays open with the focus in it')
+    await d.press('Escape')
+    t.eq((await hit('F4', 'F12'))[0], [['row:late', a1, el(a1)]], 'the key of the row that is not available does nothing; the new one works')
+    await d.press('Control+z')
+    await drawn(p, 'rows: the deleted card is back')
+    t.eq((await hit('F4'))[0].map((call) => call[0]), ['row:needs'], 'with its record back, the row is available again')
+    t.eq([await model(p), (await K(p, 'toasts')).filter((toast) => toast[0] === 'error')], [begin, []], 'the board is as the fixture has it, and no error toast in all of this')
+
+    async function group(id) {
+      return (await K(p, 'groups')).find((g) => g[0] === id) || [id, null, []]
+    }
+  })
+
+  // =================================================================================================================
+  // Rows that ask for a key that is taken, or for a key that does not exist; rows that fail.
+  // =================================================================================================================
+  await scenario('rows that clash, and rows that fail', async () => {
+    const CLASHING = [
+      { id: 'steal', group: 'card', text: 'Wants E and Q', keys: ['e', 'q'], on: 'card' },
+      { id: 'dead', group: 'board', text: 'Wants only ?', keys: ['?'] },
+      { id: 'undoer', group: 'board', text: 'Wants Ctrl+Z, Esc and F6', keys: ['Ctrl+z', 'Escape', 'F6'] },
+      { id: 'zz', group: 'card', text: 'Wants Q and W, twice', keys: ['q', 'w', 'w'], on: 'card' },
+      { id: 'shouty', group: 'board', text: 'Names that no key press has', keys: ['M', 'Alt+m', ' ', 'Shift+?', 'k'] },
+      { id: 'twice', group: 'board', text: 'The first of two', keys: ['F7'] },
+      { id: 'twice', group: 'board', text: 'The second of two', keys: ['F8'] },
+      { id: 'menu', group: 'card', text: 'The id of a built-in row', keys: ['F9'], on: 'card' },
+      { id: 'typo', group: 'board', text: 'Misspelt, and taken behind the scenes', keys: ['Esc', 'Tab', 'Ctrl+Shift+s', 'Shift+Enter', 'PageDown'] },
+    ]
+    const SAID = [
+      '"dead" asks for the key ?, which "shortcuts" has: it is left out',
+      '"menu" is there twice: the second one is left out',
+      '"shouty" asks for " ", which is no key a row can have: it is left out',
+      '"shouty" asks for "Alt+m", which is no key a row can have: it is left out',
+      '"shouty" asks for "M", which is no key a row can have: it is left out',
+      '"shouty" asks for "Shift+?", which is no key a row can have: it is left out',
+      '"steal" asks for the key e, which "menu" has: it is left out',
+      '"twice" is there twice: the second one is left out',
+      '"typo" asks for "Esc", which is no key a row can have: it is left out',
+      '"typo" asks for "Tab", which is no key a row can have: it is left out',
+      '"typo" asks for the key Ctrl+Shift+s, which "save" has: it is left out',
+      '"typo" asks for the key Shift+Enter, which "open" has: it is left out',
+      '"undoer" asks for the key Ctrl+z, which "undo" has: it is left out',
+      '"undoer" asks for the key Escape, which "escape" has: it is left out',
+      '"zz" asks for the key q, which "steal" has: it is left out',
+      '"zz" asks for the key w, which "zz" has: it is left out',
+    ].map((line) => 'Planfile: the shortcut row ' + line)
+    const SAID_LATER = [
+      '"?" is no row (a row has an id, keys and run): it is left out',
+      '"norun" is no row (a row has an id, keys and run): it is left out',
+      '"nokeys" is no row (a row has an id, keys and run): it is left out',
+    ].map((line) => 'Planfile: the shortcut row ' + line)
+    b.server.put('/m8-keys-clash.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-clash.html', { atMount: CLASHING })
+    const d = drive(p)
+    const begin = await drawn(p, 'clash: the fixture is drawn')
+    /** What the table said on the console: errors, which the test library keeps from the first moment of a page. */
+    const told = () => p.errors.map((line) => line.replace(/^console: /, '').replace(/ \(http[^()]*\)$/, '')).sort()
+    t.eq([told(), p.warnings], [SAID.slice().sort(), []], 'what is wrong with the rows handed in while the modules mount is said on the console, as an error, once all have mounted: before any key is pressed or the sheet is opened. Two rows that ask for one key therefore turn every browser test of the build red, whatever it presses')
+    // What is no row at all is passed over (and said): nothing, an empty object, a row without run, a row without keys.
+    await inPage(p, () => window.__ctx.parts.keys.push(null, {}, { id: 'norun', group: 'board', text: 'No run', keys: ['F10'] }, { id: 'nokeys', group: 'board', text: 'No keys', run: () => window.__calls.push(['row:nokeys']) }))
+    const press = async (...keys) => {
+      await d.press(...keys)
+      return K(p, 'calls')
+    }
+
+    // ---- a key that a row before has ----
+    await d.card(a2).focus()
+    t.eq(await press('e'), [], 'a key of a built-in row is not handed to another row even while the built-in one is not available (no card menu in this page yet): E does not change its meaning with the page')
+    t.eq(told(), [...SAID, ...SAID_LATER].sort(), 'what is wrong with a row that is handed in after mounting is said at the next key press, and what was said at mounting is not said again')
+    await K(p, 'stand', [...CARD_HOOKS, 'focusFilter', 'openBoards'])
+    t.eq(await press('e', 'q', 'w'), [['cardMenu', a2, el(a2)], ['row:steal', a2, el(a2)], ['row:zz', a2, el(a2)]], 'of two rows that ask for one key the built-in one has it (E opens the card menu); between two handed-in rows, the first by order and id (Q); each row keeps the keys that are its own (W)')
+    t.eq(await press('F6', 'k', 'F7', 'F8', 'F9', 'F10'), [['row:undoer', a2, el(a2)], ['row:shouty', a2, el(a2)], ['row:twice', a2, el(a2)]], 'a row keeps the keys nobody else has (F6, K); of two rows with one id the first counts (F7) and the second is left out (F8), as is a row with the id of a built-in one (F9) and whatever is no row (F10)')
+    t.eq(await press('PageDown', 'Shift+Enter', 'Control+Shift+s'), [['row:typo', a2, el(a2)], ['openCard', a2, el(a2)]], 'a key that is taken though no row shows it stays where it was: Enter with Shift opens the card (the canvas has Enter whatever is held with it), Ctrl+Shift+S is the board\'s save; the row keeps Page Down')
+    t.eq((await K(p, 'toasts')).map((toast) => toast[1]), ['Connect the file first, then every change is saved into it.'], 'clash: Ctrl+Shift+S was the board\'s (no file is connected here, and it says so)')
+    await d.T('toast-close').click()
+    await see(p, 'count', ['toast'], 0, 'clash: that toast is dismissed')
+    await d.press('Shift+Slash')
+    await see(p, 'count', ['shortcuts'], 1, 'clash: ? still opens the sheet (the row that asked for it did not get it)')
+    t.eq(await K(p, 'groups'), [ROWS_FULL[0], ROWS_FULL[1], cardRows(...ROWS_FULL[2][2], 'steal', 'zz'), boardRows(...ROWS_FULL[3][2].filter((id) => id !== 'save'), 'shouty', 'twice', 'typo', 'undoer')], 'the sheet lists each row once; a row that is left with no key at all ("dead") is not listed')
+    t.eq([await K(p, 'caps', 'steal'), await K(p, 'caps', 'zz'), await K(p, 'caps', 'undoer'), await K(p, 'caps', 'shouty'), await K(p, 'caps', 'twice'), await K(p, 'caps', 'typo')], [['Wants E and Q', ['Q']], ['Wants Q and W, twice', ['W']], ['Wants Ctrl+Z, Esc and F6', ['F6']], ['Names that no key press has', ['K']], ['The first of two', ['F7']], ['Misspelt, and taken behind the scenes', ['PageDown']]], 'and the key that a row did not get is left out of its line: no key is listed twice, and none that cannot be pressed')
+    const faults = await tableFaults(p)
+    t.eq(faults.map((line) => (/^"([a-z]+)" asked for /.exec(line) || [])[1]).sort(), ['dead', 'menu', 'norun', 'shouty', 'steal', 'twice', 'typo', 'undoer', 'zz'], 'the check that the last scenario makes of the product (every row that was handed in is listed with every key it asked for, and no key twice) finds each of these rows at fault')
+    await d.press('Escape')
+    await focusIs(p, tile(a2), 'clash: the sheet is closed')
+    t.eq([await press('Escape'), await K(p, 'focus')], [[], null], 'Escape is the built-in row\'s: it lets go of the card, and the row that asked for it is not run')
+    await d.card(a2).focus()
+    await d.press('Shift+ArrowDown')
+    await drawn(p, 'clash: a card is moved')
+    t.eq([await press('Control+z'), await drawn(p, 'clash: Ctrl+Z undoes it'), await log(p)], [[], begin, ['local:Move card', 'undo:Move card']], 'Ctrl+Z is the board\'s own key still')
+    await d.press('Shift+Slash')
+    await see(p, 'count', ['shortcuts'], 1, 'clash: the sheet, a second time')
+    await d.press('Escape')
+    t.eq([told(), p.warnings], [[...SAID, ...SAID_LATER].sort(), []], 'and each is said once, however often the table is read: at every key press and for both sheets since')
+    p.errors.length = 0
+
+    // ---- rows that throw ----
+    await K(p, 'hand', { id: 'bad', group: 'card', text: 'Bad <i>row</i>', keys: ['u'], on: 'card', does: 'throw' }, { id: 'slow', group: 'board', text: 'Fails later', keys: ['y'], does: 'reject' }, { id: 'moody', group: 'board', text: 'Moody', keys: ['F3'], can: 'throws' })
+    await d.card(a2).focus()
+    const BOOM = ['error', 'The shortcut “Bad <i>row</i>” failed: boom <b>bang</b>']
+    const LATER = ['error', 'The shortcut “Fails later” failed: it failed later']
+    const MOODY = ['error', 'The shortcut “Moody” failed: cannot say']
+    /** The error toasts that are up (the "Undone" of a moment ago is none), once there are `n` of them. */
+    const errors = async (n) => {
+      await until(p, (count) => window.__k.toasts().filter((toast) => toast[0] === 'error').length === count, n, 3000)
+      return (await K(p, 'toasts')).filter((toast) => toast[0] === 'error')
+    }
+    t.eq([await press('u'), await errors(1), await noMarkup(p)], [[['row:bad', a2, el(a2)]], [BOOM], 0], 'a row whose run throws: an error toast says which shortcut failed and why, with its words as text')
+    await shot(p, 'toast-error-1280-light')
+    t.eq([await press('u', 'u'), await errors(1), await K(p, 'focus')], [[['row:bad', a2, el(a2)], ['row:bad', a2, el(a2)]], [BOOM], tile(a2)], 'pressed again and again, it is said in that one toast, not in three; the keyboard stays on the card')
+    t.eq(await press('q', 'e', 'ArrowDown', 'ArrowUp'), [['row:steal', a2, el(a2)], ['cardMenu', a2, el(a2)]], 'and the keyboard is not broken by it: the other rows and the built-in keys go on working')
+    t.eq(await K(p, 'focus'), tile(a2), 'clash: Down and Up came back to the card')
+    await press('y')
+    t.eq(await errors(2), [BOOM, LATER], 'a run that gives a promise which fails is said the same way')
+    t.eq(await press('F3'), [], 'a row whose `can` throws is not available: its key does nothing')
+    t.eq(await errors(3), [BOOM, LATER, MOODY], 'and that is said too')
+    await d.press('Shift+Slash')
+    await see(p, 'count', ['shortcuts'], 1, 'clash: the sheet opens although a row throws when it is asked')
+    t.eq([(await K(p, 'rows')).filter((id) => ['bad', 'slow', 'moody'].includes(id)), (await K(p, 'toasts')).filter((toast) => toast[1] === MOODY[1]).length], [['bad', 'slow'], 1], 'it lists the rows that can be asked and not that one; drawing it asked again, and nothing more was said')
+    await d.press('Escape')
+    for (let i = 0; i < 6 && (await K(p, 'count', 'toast')) > 0; i++) await d.T('toast-close').first().click()
+    await see(p, 'count', ['toast'], 0, 'clash: the toasts are dismissed')
+    await d.card(a2).focus()
+    await press('F3', 'F3')
+    await frames(p)
+    t.eq(await errors(0), [], 'a row whose `can` throws is said once, not at every key press and every paint')
+    t.eq([p.errors, p.warnings], [[], []], 'none of the failures reached the console: no uncaught error, no rejected promise left alone, no warning')
+  })
+
+  // =================================================================================================================
+  // Handed-in rows in a read-only workspace, and the sheet with them at the other two sizes.
+  // =================================================================================================================
+  await scenario('handed-in rows, read-only', async () => {
+    b.server.put('/m8-keys-rows-newer.html', newerText)
+    const WRITES = { id: 'shout', group: 'card', text: 'Shout', keys: ['h'], on: 'card', can: 'writable', does: 'shout' }
+    const FORGETS = { id: 'forgets', group: 'card', text: 'Forgets to ask', keys: ['j'], on: 'card', does: 'shout' }
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-rows-newer.html', { atMount: [WRITES, FORGETS, TODAY] })
+    const d = drive(p)
+    await drawn(p, 'rows, read-only: the workspace of a newer schema is drawn')
+    await K(p, 'stand', [...CARD_HOOKS, 'focusFilter', 'openBoards'])
+    await d.press('ArrowDown')
+    await focusIs(p, tile(a1), 'rows, read-only: the keyboard is on a card')
+    await d.press('h', 'g')
+    t.eq([await K(p, 'calls'), await inPage(p, () => window.__log.slice()), await K(p, 'toasts')], [[['row:today', a1, el(a1)]], [], []], 'a row that writes says so in its `can` (not in a read-only workspace): its key does nothing there, while a row that only looks goes on working')
+    await d.press('Shift+Slash')
+    await see(p, 'groups', [], [ROWS_FULL[0], cardRows('open', 'forgets'), boardRows('filter', 'boards', 'shortcuts', 'today')], 'and the sheet does not offer it')
+    await d.press('Escape')
+    await d.press('j')
+    await until(p, () => window.__k.toasts().length > 0)
+    const said = await K(p, 'toasts')
+    t.ok(said.length === 1 && /read-only/.test(said[0][1]) && !/failed/.test(said[0][1]), 'a row that forgot to ask and tries to write is stopped by the store: the board says that the workspace is read-only, in its own words', JSON.stringify(said))
+    t.eq([await inPage(p, () => window.__log.slice()), (await K(p, 'card', a1)).title], [[], 'Alpha one'], 'and nothing was changed')
+  })
+
+  for (const [width, height, touch] of [[2560, 1285, false], [360, 740, true]]) {
+    await scenario('the sheet with handed-in rows, ' + width + ' wide, dark', async () => {
+      const at = width + ' x ' + height
+      b.server.put('/m8-keys-rows-' + width + '.html', fx.text)
+      const p = await open(await b.newContext({ viewport: { width, height }, hasTouch: touch, colorScheme: 'dark' }), '/m8-keys-rows-' + width + '.html', { atMount: [MEMBERS, TODAY, ...MORE_ROWS] })
+      const d = drive(p)
+      await drawn(p, at + ': the board is drawn')
+      await K(p, 'stand', [...CARD_HOOKS, 'focusFilter', 'openBoards'])
+      await d.press('ArrowDown', 'Shift+Slash')
+      await see(p, 'count', ['shortcuts'], 1, at + ': the sheet opens')
+      const groups = await K(p, 'groups')
+      t.eq([groups.map((g) => g[0]), groups[4], (await K(p, 'fits')).rows], [['around', 'move', 'card', 'board', 'choose'], ['choose', CHOOSE, ['all', 'extend']], ROWS_FULL.flatMap((g) => g[2]).length - 1 + 8], at + ': the rows handed in at mounting are all listed, the group of their own last (no file is connected here, so "Save now" is not)')
+      const box = await d.T('shortcuts').boundingBox()
+      t.ok(width === 360 ? box.x === 0 && box.width === 360 : box.width === 400 && box.x === (width - 400) / 2, at + ': the sheet is ' + (width === 360 ? 'as wide as the screen' : '400 px wide, in the middle'), JSON.stringify(box))
+      t.eq(await fit(p), FIT, at + ': it holds every row: nothing runs out sideways and no description runs into its keys')
+      await shot(p, 'rows-' + width + '-dark')
+      await d.press('Tab', 'Space')
+      await until(p, () => window.__k.single().checked === 'false')
+      t.eq([(await K(p, 'single')).off.length, await fit(p)], [17, FIT], at + ': with the single keys switched off (by keyboard: Tab, Space) the seventeen marks "off" fit too')
+      await shot(p, 'rows-off-' + width + '-dark')
+      await d.press('End')
+      await until(p, () => {
+        const r = document.querySelector('[data-test="shortcut-row"][data-key="extend"]').getBoundingClientRect()
+        return r.top >= 0 && r.bottom <= window.innerHeight
+      })
+      await shot(p, 'rows-off-' + width + '-dark-end')
+      await d.press('Escape')
+      await focusIs(p, tile(a1), at + ': Escape gives the keyboard back to the card')
+      // the row of the "⋯" menu while the single keys are off, and the way back by keyboard
+      await d.T('app-menu').focus()
+      await d.press('Enter')
+      for (let i = 0; i < 30 && ((await K(p, 'focus')) || [])[0] !== 'menu-shortcuts'; i++) await d.press('ArrowDown')
+      t.eq([await K(p, 'focus'), await d.T('menu-shortcuts').locator('kbd').count()], [['menu-shortcuts', null], 0], at + ': switched off, the "Keyboard shortcuts" row of the "⋯" menu shows no "?"')
+      await shot(p, 'menu-single-off-' + width + '-dark')
+      await d.press('Enter')
+      await see(p, 'count', ['shortcuts'], 1, at + ': Enter on the row opens the sheet')
+      await d.press('Tab', 'Space')
+      await until(p, () => window.__k.single().checked === 'true')
+      await d.press('Escape')
+      t.eq([await K(p, 'focus'), await inPage(p, (key) => (JSON.parse(localStorage.getItem(key)) || {}).singleKeys, 'planfile:ui:' + fx.docId)], [['app-menu', null], true], at + ': switched on again from there; Escape gives the keyboard back to "⋯"')
+      // the two toasts of this module, for looking at
+      await K(p, 'hand', { id: 'bad', group: 'card', text: 'Bad <i>row</i>', keys: ['u'], on: 'card', does: 'throw' })
+      await fold(p, [B, E, C, D], true)
+      await d.card(a1).focus()
+      await d.press('Shift+ArrowRight', 'u')
+      await until(p, () => window.__k.toasts().length === 2)
+      t.eq((await K(p, 'toasts')).map((toast) => toast[0]), ['note', 'error'], at + ': a note says why the card stays (every list on the right is collapsed), and an error says which shortcut failed')
+      await shot(p, 'toasts-' + width + '-dark')
+    })
+  }
+
+  // =================================================================================================================
+  // The product as it is built: every module in the page, the hooks left alone. No two rows share a key.
+  // =================================================================================================================
+  await scenario('every module mounted: no two rows share a key', async () => {
+    b.server.put('/m8-keys-product.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-keys-product.html', { keep: true })
+    const d = drive(p)
+    await drawn(p, 'product: the fixture is drawn')
+    const handed = await K(p, 'handed')
+    console.log('# m8-keys: rows handed in by the modules of this build: ' + (handed.map((row) => row[0] + ' (' + row[1].join(' ') + ')').join(', ') || 'none'))
+    await d.press('ArrowDown')
+    await focusIs(p, tile(a1), 'product: the keyboard is on a card')
+    await d.press('Shift+Slash')
+    await see(p, 'count', ['shortcuts'], 1, 'product: ? opens the sheet')
+    const rows = await K(p, 'rows')
+    const builtIn = ROWS_FULL.flatMap((g) => g[2]).filter((id) => id !== 'save')
+    t.eq([builtIn.filter((id) => !rows.includes(id)), handed.filter((row) => row[2] && !rows.includes(row[0])).map((row) => row[0])], [[], []], 'with every module of the build in the page, the sheet lists every built-in row (but "Save now": no file is connected) and every available row that a module handed in')
+    t.eq(await tableFaults(p), [], 'no key is listed for two rows, and every handed-in row is listed with every key it asked for: none clashes, none has a name that no key press has')
+    await d.press('Escape')
+    t.eq(p.errors.filter((line) => line.includes('shortcut row')), [], 'and the table said nothing on the console (it does for a row that is not available now, too)')
   })
 
   // =================================================================================================================

@@ -653,7 +653,7 @@ try {
   scenario('card dialog', async () => {
     const w = await world({ tab: true })
     const A = w.A
-    const GONE = 'The card you had open was deleted.'
+    const GONE = 'The card you had open was deleted'
     const openCard = async (id) => {
       await w.card(id).locator(q('card-title')).click()
       await A.waitForSelector(q('card-dialog'))
@@ -730,13 +730,9 @@ try {
     typed = await typeInto(w, 'dialog-check-new', 'x')
     await outside.page(w, [['update', b1.id, { archived: true }]])
     await see(A, 'board', [], 'Board 2', '[page] dialog open: its board is archived outside; the next board takes the screen')
-    t.eq([await B(A, 'sheets'), await B(A, 'text', 'dialog-board'), (await B(A, 'toasts')).map((x) => x[1])], [['card-dialog'], '(on board Board 1)', ['\u201cBoard 1\u201d was archived. Showing \u201cBoard 2\u201d instead.']], 'the card is still there, so its dialog stays and names the board it is on; one toast says what happened to the board')
-    await kept(w, 'dialog-check-new', typed, '[page] new checklist item, the board archived')
+    await see(A, 'sheets', [], [], 'the dialog does not stay behind over a board its card is not on: it closes')
+    t.eq([await B(A, 'count', 'dialog-check-new'), (await B(A, 'toasts')).map((x) => x[1]), await inPage(A, (id) => !!window.planfile.store.get(id), c3)], [0, ['\u201cBoard 1\u201d was archived. Showing \u201cBoard 2\u201d instead.'], true], 'the input goes with it; ONE toast says what happened, the board\u2019s; the card is still there, on its board')
     await calm(w, '[page] dialog, its board archived')
-    await A.keyboard.press('Escape')
-    await A.keyboard.press('Escape')
-    await see(A, 'sheets', [], [], 'Escape closes the input and then the dialog')
-    await calm(w, 'the dialog closed over another board than it was opened on')
     await noToasts(w)
 
     // ---- a picker on top of the dialog ----
@@ -781,7 +777,7 @@ try {
     await outside.tab(w, [['remove', b2.id]])
     await see(A, 'sheets', [], [], '[tab] move picker over the dialog: the board on screen is deleted in the other tab; the dialog closes')
     await see(A, 'board', [], 'Board 3', 'the next board takes the screen')
-    t.eq([await B(A, 'pop'), (await B(A, 'toasts')).map((x) => x[1])], [null, ['\u201cBoard 2\u201d was deleted. Showing \u201cBoard 3\u201d instead.', GONE]], 'the picker is closed; one toast says what happened to the board and one that the open card went with it')
+    t.eq([await B(A, 'pop'), (await B(A, 'toasts')).map((x) => x[1])], [null, ['\u201cBoard 2\u201d was deleted. Showing \u201cBoard 3\u201d instead.']], 'the picker is closed; ONE toast says what happened to the board, and none besides it that the open card went too')
     await calm(w, '[tab] dialog, the board on screen deleted')
     await settled(w)
     t.eq(await B(A, 'health'), { problems: 0, orphans: 0, quarantine: 0, errors: [] }, 'card dialog: after everything the store validates')
@@ -1380,8 +1376,7 @@ try {
     await outside.writer(w, [['update', b1.f[0], { title: 'By another program, meanwhile' }]])
     t.eq([await undoShown(), await B(A, 'tile', b1.f[0])], [said3, 'By another program, meanwhile'], '[writer] my Undo toast is up: another program saves a change; the toast stays')
     await pressUndo()
-    // NEEDS menus.js to count this page's own steps, not every change of the store: it now answers "The board has
-    // changed since then" although Undo would still undo exactly the sort.
+    // (The menus say this through ctx.sayUndo: the toast goes at a change made here, not at one from outside.)
     await see(A, 'cards', [b1.doing], order, 'Undo puts my list back in its order')
     t.eq(await B(A, 'tile', b1.f[0]), 'By another program, meanwhile', 'and leaves their change alone')
     await noToasts(w)
@@ -1472,7 +1467,7 @@ try {
     await outside.disk(w, [['remove', only.id]])
     await see(A, 'count', ['empty-state'], 1, '[disk] dialog open, title half typed: the only board is deleted by hand; the page says that no board is open')
     await see(A, 'sheets', [], [], 'the dialog of a card that went with it is closed')
-    t.eq((await B(A, 'toasts')).map((x) => x[1]).sort(), ['The card you had open was deleted.', '\u201cBoard 1\u201d was deleted. No board is open now.'], 'toasts say what happened')
+    t.eq((await B(A, 'toasts')).map((x) => x[1]), ['\u201cBoard 1\u201d was deleted. No board is open now.'], 'ONE toast says what happened: the board\u2019s; the dialog adds none of its own')
     await calm(w, '[disk] dialog, the last board deleted')
     await settled(w)
     t.eq(await B(A, 'health'), { problems: 0, orphans: 0, quarantine: 0, errors: [] }, 'last board [disk]: the store validates')

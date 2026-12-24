@@ -564,7 +564,7 @@ try {
     await d.press('Tab', 'ArrowUp', 'Tab')
     t.eq([await F(p, 'select', 'move-to-position'), await F(p, 'focus')], [['0', ['1 (top)', '2 (current)', '3', '4 (bottom)']], ['move-go', null]], 'Tab and the arrow keys choose the first position; Tab goes on to "Move"')
     await step(p, 'Move, to another position', () => d.press('Enter'), ['local:Move card'])
-    t.eq([(await drawn(p, 'the card is drawn at the top'))[0][1], await said(p, 'Card moved to "Todo"'), await F(p, 'pop')], [[a2, a1, a3, a4], true, null], 'the card is first in its list, a toast says so and offers Undo, the picker is closed')
+    t.eq([(await drawn(p, 'the card is drawn at the top'))[0][1], await said(p, 'Card moved to “Todo”'), await F(p, 'pop')], [[a2, a1, a3, a4], true, null], 'the card is first in its list, a toast says so and offers Undo, the picker is closed')
     await see(p, 'focus', [], ['card-menu', a2], 'the focus is back on the quick-edit button the picker hung on')
 
     // Move…: another list
@@ -574,7 +574,7 @@ try {
     await d.press('Tab', 'ArrowUp', 'ArrowUp', 'Tab')
     await step(p, 'Move, to the second place of another list', () => d.press('Enter'), ['local:Move card'])
     let now = await drawn(p, 'the card is drawn in the other list')
-    t.eq([now[0][1], now[2][1], await said(p, 'Card moved to "Later"')], [[a1, a3, a4], [c1, a2, c2, c3], true], 'it left its list and is second in the other one; the toast names the list')
+    t.eq([now[0][1], now[2][1], await said(p, 'Card moved to “Later”')], [[a1, a3, a4], [c1, a2, c2, c3], true], 'it left its list and is second in the other one; the toast names the list')
     await see(p, 'focus', [], ['card-menu', a2], 'the focus went with the card: it is on its quick-edit button')
 
     // Move…: another board
@@ -584,7 +584,7 @@ try {
     await d.press('Tab', 'Tab', 'Tab')
     await step(p, 'Move, to another board', () => d.press('Enter'), ['local:Move card'])
     now = await drawn(p, 'the board is drawn without the card')
-    t.eq([now[2][1], await F(p, 'cards', O1), await said(p, 'Card moved to "Elsewhere" on "Other"'), await F(p, 'board')], [[c1, c2, c3], [o1, a2], true, 'Flows'], 'the card is at the end of that list on the other board and gone from this one, which stays on screen; the toast names the list and the board')
+    t.eq([now[2][1], await F(p, 'cards', O1), await said(p, 'Card moved to “Elsewhere” on “Other”'), await F(p, 'board')], [[c1, c2, c3], [o1, a2], true, 'Flows'], 'the card is at the end of that list on the other board and gone from this one, which stays on screen; the toast names the list and the board')
     await see(p, 'focus', [], tileOf(c2), 'the focus goes to the card that took its place in the list')
     await step(p, 'Undo in the toast brings the card back', () => d.T('toast-action').click(), ['undo:Move card'])
     now = await drawn(p, 'the card is drawn again')
@@ -611,7 +611,8 @@ try {
     now = await drawn(p, 'the copy is drawn')
     const twin = now[2][1][1]
     t.eq([now[2][1].length, now[2][1][0], await F(p, 'card', twin)], [5, a2, { title: 'Alpha two', done: 'false', labels: ['feature'], due: 'soon', kept: null }], 'the copy lies right below the card, with its title, its label and its due date')
-    t.eq(await F(p, 'focus'), ['card-menu', a2], 'the focus stays with the card that was copied')
+    await see(p, 'focus', [], ['card-tile', twin], 'the keyboard goes to the copy')
+    t.eq((await F(p, 'toasts')).filter((line) => line.startsWith('Card duplicated')), ['Card duplicated [Undo]'], 'a toast says "Card duplicated" and offers Undo')
 
     // Mark as done, Mark as not done
     await d.cardMenu(a2)
@@ -733,7 +734,7 @@ try {
     await d.press('ArrowDown', 'Tab', 'Tab')
     await step(p, 'the next list chosen, and "Move"', () => d.press('Enter'), ['local:Move card'])
     await see(p, 'tiles', [M], [m1, m2, a1], 'the tile behind the dialog is at the bottom of that list')
-    t.eq([(await F(p, 'dlg')).list, await F(p, 'pop'), await F(p, 'sheets'), await said(p, 'Card moved to "Doing"')], ['Doing', null, ['card-dialog'], true], 'the dialog names the new list and stays open; a toast says where the card went')
+    t.eq([(await F(p, 'dlg')).list, await F(p, 'pop'), await F(p, 'sheets'), await said(p, 'Card moved to “Doing”')], ['Doing', null, ['card-dialog'], true], 'the dialog names the new list and stays open; a toast says where the card went')
     await see(p, 'focus', [], ['dialog-act-move', a1], 'the focus is back on the action in the dialog')
 
     // the header's own way to the same pickers
@@ -750,9 +751,9 @@ try {
     await step(p, '"Duplicate"', () => d.T('dialog-act-duplicate').click(), ['local:Duplicate card'])
     const copy = (await F(p, 'cards', M))[3]
     dlg = await F(p, 'dlg')
-    t.eq([dlg.id, dlg.title, dlg.labels, dlg.due, await F(p, 'tiles', M)], [copy, 'Alpha one (copy)', ['bug', 'feature'], 'soon', [m1, m2, a1, copy]], 'the dialog goes on with the copy, which lies right below the card behind it')
+    t.eq([dlg.id, dlg.title, dlg.labels, dlg.due, await F(p, 'tiles', M)], [copy, 'Alpha one', ['bug', 'feature'], 'soon', [m1, m2, a1, copy]], 'the dialog goes on with the copy, which has the same title and lies right below the card behind it')
     await see(p, 'focus', [], ['dialog-title', copy], 'the focus is on the title of the copy')
-    t.ok((await F(p, 'toasts')).some((line) => /^Card duplicated\. This is the copy, #\d+\. \[Undo\]$/.test(line)), 'a toast says that this is the copy, and offers Undo', JSON.stringify(await F(p, 'toasts')))
+    t.ok((await F(p, 'toasts')).some((line) => line === 'Card duplicated [Undo]'), 'a toast says "Card duplicated", and offers Undo', JSON.stringify(await F(p, 'toasts')))
     await step(p, 'Undo in that toast takes the copy away', () => p.locator(q('toast') + ':has-text("Card duplicated") ' + q('toast-action')).click(), ['undo:Duplicate card'])
     await see(p, 'sheets', [], [], 'the dialog of the copy closes with it')
     t.eq([await F(p, 'tiles', M), (await heard(p)).filter((line) => /deleted/.test(line))], [[m1, m2, a1], []], 'the copy is gone from the canvas, and nothing claims that a card was deleted')
@@ -914,14 +915,14 @@ try {
     t.eq([await F(p, 'value', 'filter-text'), await F(p, 'focus')], ['', ['filter-text', null]], 'and the caret is still in the field')
     await d.press('Escape')
     // The card the keyboard came from was hidden by what was typed, and its tile was drawn anew since.
-    await see(p, 'focus', [], ['filter-button', null], 'Escape again leaves the field for the filter button: the focus is never left on the page itself')
-    t.eq([cameFrom, shownThen, (await F(p, 'tiles', A)).includes(a4)], [tileOf(a4), [a2, a3], true], 'why the button and not the card: the keyboard came from "Alpha four", which the filter took off the canvas meanwhile; the tile it came from is gone (the card is drawn anew once the text is off), so there is nothing to go back to')
+    await see(p, 'focus', [], tileOf(a4), 'Escape again leaves the field for the card the keyboard came from: the focus is never left on the page itself')
+    t.eq([cameFrom, shownThen, (await F(p, 'tiles', A)).includes(a4)], [tileOf(a4), [a2, a3], true], 'the card and not the Filter button: the keyboard came from "Alpha four", which the filter took off the canvas meanwhile; its tile is drawn anew once the text is off, and the filter gives the keyboard back to the card by its id')
     await d.press('ArrowDown')
-    await see(p, 'focus', [], tileOf(a1), 'Down from there lands on the first card')
+    await see(p, 'focus', [], tileOf(fresh), 'Down from there lands on the card below it')
     await d.press('f')
     await see(p, 'focus', [], ['filter-text', null], 'F puts the caret there too')
     await d.press('Enter')
-    await see(p, 'focus', [], tileOf(a1), 'Enter leaves the field, and the keyboard is back on the card it came from')
+    await see(p, 'focus', [], tileOf(fresh), 'Enter leaves the field, and the keyboard is back on the card it came from')
 
     await d.press('ArrowDown', 'b')
     await see(p, 'pop', [], 'board-menu', 'B opens the board switcher')
@@ -1473,8 +1474,7 @@ try {
     // menus.js
     await site('the move picker', {
       label: 'Move card',
-      text: 'Card moved to "Doing"',
-      mode: 'refuses',
+      text: 'Card moved to “Doing”',
       act: async () => {
         await d.cardMenu(a2)
         await d.T('card-menu-move').click()
@@ -1483,9 +1483,17 @@ try {
         await d.T('move-go').click()
       },
     })
-    await site('"Move all cards to\u2026" in the list menu', { label: 'Move 2 cards', text: 'Moved 2 cards to "Later"', mode: 'refuses', act: () => listMenu(M, q('list-menu-move-all'), q('list-menu-target') + '[data-id="' + C + '"]') })
-    await site('"Sort by\u2026" in the list menu', { label: 'Sort list', text: 'Sorted "Later" by', mode: 'refuses', act: () => listMenu(C, q('list-menu-sort'), q('list-menu-sort-title')) })
-    await site('"Copy list" in the list menu', { label: 'Copy list', text: 'Copied "Doing"', mode: 'refuses', act: () => listMenu(M, q('list-menu-copy')) })
+    await site('"Move all cards to\u2026" in the list menu', { label: 'Move 2 cards', text: 'Moved 2 cards to “Later”', act: () => listMenu(M, q('list-menu-move-all'), q('list-menu-target') + '[data-id="' + C + '"]') })
+    await site('"Sort by\u2026" in the list menu', { label: 'Sort list', text: 'Sorted “Later” by', act: () => listMenu(C, q('list-menu-sort'), q('list-menu-sort-title')) })
+    await site('"Copy list" in the list menu', { label: 'Copy list', text: 'Copied “Doing”', act: () => listMenu(M, q('list-menu-copy')) })
+    await site('"Duplicate" in the card menu', {
+      label: 'Duplicate card',
+      text: 'Card duplicated',
+      act: async () => {
+        await d.cardMenu(a2)
+        await d.T('card-menu-duplicate').click()
+      },
+    })
     // lists.js
     await site('three lines pasted into the composer', {
       label: 'Add 3 cards',
@@ -1499,7 +1507,7 @@ try {
     // labels.js
     await site('a label deleted in "Labels"', {
       label: 'Delete label',
-      text: 'Deleted the label \u201cbug\u201d, which was on 1 card.',
+      text: 'Deleted the label \u201cbug\u201d, which was on 1 card',
       act: async () => {
         await d.T('app-menu').click()
         await d.T('menu-labels').click()
@@ -1549,7 +1557,7 @@ try {
     await site('"Duplicate" in the dialog', {
       where: 'dialog',
       label: 'Duplicate card',
-      text: 'Card duplicated. This is the copy',
+      text: 'Card duplicated',
       act: async () => {
         await inDialog()
         await d.T('dialog-act-duplicate').click()
@@ -1568,29 +1576,22 @@ try {
       await p.locator('[data-id="' + id + '"] ' + q('board-option-menu')).click()
       await d.T(row).click()
     }
-    const boardsNow = () => inPage(p, () => window.planfile.store.list('board').map((x) => [x.name, window.planfile.store.value(x, 'archived') === true, window.planfile.store.children(x.id, 'list').length]))
     await site('a board deleted in the switcher', {
       label: 'Delete board',
       text: 'Deleted \u201cOther\u201d with its 2 lists and 1 card. Undo brings it all back.',
-      mode: 'restores',
-      later: 'gone',
       act: () => boardRow(other, 'board-delete'),
-      restored: async (up) => !up || JSON.stringify([await boardsNow(), await F(p, 'cards', O1), await done(a1), (await F(p, 'health')).orphans]) === JSON.stringify([[['Flows', false, 4], ['Other', false, 2]], [o1], 'true', []]),
       tidy: onFlows,
     })
     await site('the board on screen archived in the switcher', {
       label: 'Archive board',
       text: 'Archived \u201cFlows\u201d, with everything on it. Undo opens it again.',
-      mode: 'restores',
-      later: 'gone',
       act: () => boardRow(board, 'board-archive'),
-      restored: async (up) => !up || JSON.stringify([await boardsNow(), await F(p, 'board'), (await rec(p, o1)).done]) === JSON.stringify([[['Flows', false, 4], ['Other', false, 2]], 'Flows', true]),
       tidy: onFlows,
     })
     // fileimport.js
     await site('a board imported from another file', {
       label: 'Import board',
-      text: 'Board imported: 1 list, 1 card.',
+      text: 'Board imported: 1 list, 1 card',
       act: async () => {
         await d.T('file-chip').click()
         await d.T('fm-import').click()

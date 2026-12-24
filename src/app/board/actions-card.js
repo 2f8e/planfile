@@ -7,11 +7,7 @@
 // moment ago, and none of these throws for that. A value the store refuses (a text that is too long) still throws
 // what store.tx throws, and changes nothing.
 import { toggleTask } from './markdown.js'
-import { fieldDef, refFields } from '../../core/registry.js'
-
-/** Fields a copy of a card does not take over: what it is, where it lies, its number, and whether it was put away. */
-const NOT_COPIED = ['id', 'type', 'c', 'fu', 'deleted', 'pos', 'num', 'list', 'card', 'archived', 'archivedAt']
-const COPY_MARK = ' (copy)'
+import { fieldDef } from '../../core/registry.js'
 
 const oneLine = (text) => (typeof text === 'string' ? text.replace(/\s*[\r\n]+\s*/g, ' ').trim() : '')
 const found = (store, id, type) => {
@@ -124,38 +120,4 @@ export function deleteChecklist(store, cardId) {
   const items = found(store, cardId, 'card') ? store.children(cardId, 'check') : []
   if (!items.length) return false
   return changed(store, () => store.tx('Delete checklist', (t) => items.forEach((item) => t.remove(item.id))))
-}
-
-/** The fields of `rec` a copy takes over, with the ones in `over` put in their place. */
-function copyOf(store, rec, over) {
-  const fields = {}
-  for (const key of Object.keys(rec)) if (!NOT_COPIED.includes(key)) fields[key] = rec[key]
-  // A copy may only name records that still exist: the store refuses a new record that points at a deleted one.
-  for (const { field, kind, of } of refFields(rec.type)) {
-    if (fields[field] === undefined) continue
-    if (kind === 'set') fields[field] = fields[field].filter((id) => found(store, id, of))
-    else if (!found(store, fields[field], of)) delete fields[field]
-  }
-  return { ...fields, ...over }
-}
-
-/**
- * "Duplicate card": a copy of the card right below it in its list, with everything the card holds (description,
- * labels, dates, done) and a copy of its checklist. The copy is a new card: the store gives it the next card
- * number, as it does for a card typed into the composer, and it is not archived whatever the original is. Its
- * title says "(copy)". → the id of the copy, or null when the card or its list is gone.
- */
-export function duplicateCard(store, cardId) {
-  const card = found(store, cardId, 'card')
-  const list = card && found(store, store.value(card, 'list'), 'list')
-  if (!list) return null
-  const max = fieldDef('card', 'title').max
-  const title = (store.value(card, 'title') || 'Untitled').slice(0, max - COPY_MARK.length).trim() + COPY_MARK
-  const items = store.children(cardId, 'check')
-  return store.tx('Duplicate card', (t) => {
-    const copy = t.create('card', copyOf(store, card, { list: list.id, title }))
-    t.move(copy, { after: cardId })
-    for (const item of items) t.create('check', copyOf(store, item, { card: copy }))
-    return copy
-  })
 }

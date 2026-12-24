@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { chipWords, count, errorWords, fitNotices, notices } from './filewords.js'
+import { asToast, chipWords, count, errorWords, fitNotices, notices } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -100,13 +100,12 @@ export function mountFilebar(ctx) {
   }
 
   const explain = (op) => (err) => errorWords(err, op) || undefined
-  const say = (text, key) => ctx.layers.toast(text, { key })
 
   /** After a click that asked the engine to save: a save that failed again is said, since nothing else changes. */
   function afterSave(st) {
     if (!st || st.state !== 'error') return
     const why = errorWords(st.error, 'status') || (st.error && st.error.message) || ''
-    ctx.layers.toast('That did not work either' + (why ? ': ' + why : '.') + (storageOff ? '' : ' Your changes are still kept in this browser.'), { kind: 'error', key: 'file-save' })
+    ctx.layers.toast(asToast('That did not work either' + (why ? ': ' + why : '.') + (storageOff ? '' : ' Your changes are still kept in this browser.')), { kind: 'error', key: 'file-save' })
   }
 
   const RUN = {
@@ -130,7 +129,10 @@ export function mountFilebar(ctx) {
           const done = await file.restoreDraft()
           const n = (done && done.changes) || 0
           const lostNow = (done && done.conflicts) || 0
-          say((n ? 'Unsaved changes restored: ' + count(n, 'item') + ' changed.' : 'The unsaved changes held nothing that is not here already.') + (lostNow ? ' ' + count(lostNow, 'value') + ' here ' + (lostNow === 1 ? 'was' : 'were') + ' replaced; the conflict journal in the file menu lists ' + (lostNow === 1 ? 'it' : 'them') + '.' : ''), 'draft')
+          const lost = lostNow ? ' ' + count(lostNow, 'value') + ' here ' + (lostNow === 1 ? 'was' : 'were') + ' replaced; the conflict journal in the file menu lists ' + (lostNow === 1 ? 'it' : 'them') + '.' : ''
+          // Nothing came back and nothing was replaced: a note says why the workspace looks as it did.
+          if (n) ctx.layers.toast(asToast('Unsaved changes restored: ' + count(n, 'item') + ' changed.' + lost), { key: 'draft' })
+          else ctx.layers.toast(asToast('The unsaved changes held nothing that is not here already.' + lost), { kind: lostNow ? 'info' : 'note', key: 'draft' })
         },
         explain('draft'),
       ),
@@ -228,7 +230,7 @@ export function mountFilebar(ctx) {
   planfile.on('error', (e) => {
     const state = file.status.state
     if (state === 'error' || state === 'conflict' || state === 'needs-permission' || state === 'readonly-newer') return paint()
-    return ctx.layers.toast('The file could not be checked: ' + (errorWords(e, 'watch') || (e && e.message) || 'unknown error'), { kind: 'error', key: 'file-error' })
+    return ctx.layers.toast(asToast('The file could not be checked: ' + (errorWords(e, 'watch') || (e && e.message) || 'unknown error')), { kind: 'error', key: 'file-error' })
   })
   planfile.on('storage-unavailable', () => {
     storageOff = true
@@ -252,7 +254,7 @@ export function mountFilebar(ctx) {
       const n = replaced
       replaced = 0
       if (journalOpen || n === 0) return
-      journalToast = ctx.layers.toast(count(n, 'change') + ' of yours ' + (n === 1 ? 'was' : 'were') + ' replaced by ' + (n === 1 ? 'a later one' : 'later ones') + ' from the file.', { key: 'file-journal', action: openers.journal ? 'Show' : undefined, onAction: () => openers.journal && openers.journal() })
+      journalToast = ctx.layers.toast(count(n, 'change') + ' of yours ' + (n === 1 ? 'was' : 'were') + ' replaced by ' + (n === 1 ? 'a later one' : 'later ones') + ' from the file', { key: 'file-journal', action: openers.journal ? 'Show' : undefined, onAction: () => openers.journal && openers.journal() })
     }, 50)
   })
   planfile.on('change', (event) => {

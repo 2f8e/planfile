@@ -152,7 +152,7 @@ The ticks below were checked claim by claim by an independent read of the tests 
 
 - [x] U1 board canvas: lists as columns, cards, sideways scroll, empty state — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-sizes.test.mjs`
 - [x] U2 lists: add, rename, reorder by drag, collapse, archive; list menu (sort, move all cards, copy list, done-list rule) — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-flows.test.mjs`
-- [x] U3 cards: add with the composer, several lines pasted become several cards, rename, card numbers — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-dialog.test.mjs`, `tests/browser/m8-menus.test.mjs`
+- [x] U3 cards: add with the composer, several lines pasted become several cards, rename, card numbers — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-dialog.test.mjs`, `tests/browser/m8-menus.test.mjs`, `tests/browser/m8-menus-card.test.mjs`
 - [x] U4 drag cards within and between lists: mouse, touch long-press, edge auto-scroll, Escape cancels — `tests/browser/m8-core.test.mjs`, `tests/browser/m8-canvas.test.mjs`
 - [ ] U5 card dialog: title, description with Markdown, labels, due date, checklist, timestamps — open: the Created and Completed times are checked for their shape, not against the record
 - [ ] U6 labels: create, rename, recolour, delete; chips on cards — open: rename and recolour are reached through a hook call, not through the card

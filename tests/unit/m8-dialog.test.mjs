@@ -11,8 +11,9 @@ import { canonRecord } from '../../src/core/record.js'
 import { fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
-import { addCards, createBoard } from '../../src/app/board/actions.js'
-import { addCheckItems, deleteChecklist, duplicateCard, moveCheckItem, removeCheckItem, renameCard, renameCheckItem, setCheckDone, setDescription, stepTarget, tickTask } from '../../src/app/board/actions-card.js'
+import { addCards, createBoard, duplicateCard } from '../../src/app/board/actions.js'
+import { addCheckItems, deleteChecklist, moveCheckItem, removeCheckItem, renameCard, renameCheckItem, setCheckDone, setDescription, stepTarget, tickTask } from '../../src/app/board/actions-card.js'
+import { planParts } from '../../src/app/board/dialog.js'
 import { cardsOf, checkProgress, listsOf, titlesFrom } from '../../src/app/board/model.js'
 
 const t = suite('m8-dialog')
@@ -205,7 +206,7 @@ const ticks = (store, cardId) => store.children(cardId, 'check').map((k) => stor
   t.eq(fresh(), ['local:Duplicate card'], 'rule 3: the copy and its checklist are ONE transaction labelled "Duplicate card"')
   t.eq(cardsOf(store, lists[0]).map((c) => c.id), [one, two, copy, three], 'the copy lies right below the original')
   t.eq([rec.num, store.get('ws').cardSeq, store.get(two).num], [seq + 1, seq + 1, 2], 'the copy has a fresh card number, the next one, handed out by the store as for a card from the composer')
-  t.eq([rec.title, rec.desc, rec.due, rec.start, rec.estimate, rec.cover, rec.done, rec.doneAt, rec.mood], ['Two (copy)', 'Some *text*', '2027-01-15', '2027-01-02', 3, 'blue', true, '2026-12-24T08:00:00Z', 'kept though unknown'], 'it says "(copy)" and holds what the card holds: description, dates, estimate, cover, done, and a field this app does not know')
+  t.eq([rec.title, rec.desc, rec.due, rec.start, rec.estimate, rec.cover, rec.done, rec.doneAt, rec.mood], ['Two', 'Some *text*', '2027-01-15', '2027-01-02', 3, 'blue', true, '2026-12-24T08:00:00Z', 'kept though unknown'], 'it has the SAME title (as a copy made from the card menu has) and holds what the card holds: description, dates, estimate, cover, done, and a field this app does not know')
   t.eq([rec.labels, rec.assignees, rec.sprint, store.get(two).labels.length], [[made.bug], [made.ann], undefined, 2], 'labels, people and a sprint that were deleted are left out of the copy (the store would refuse them); the original still names them')
   t.eq([items(store, copy), ticks(store, copy), items(store, two)], [['second', 'third', 'first'], [true, false, false], ['second', 'third', 'first']], 'the checklist is copied in its order and with its ticks')
   t.ok(store.children(copy, 'check').every((k) => store.children(two, 'check').every((o) => o.id !== k.id)), 'the items of the copy are new records')
@@ -215,10 +216,10 @@ const ticks = (store, cardId) => store.children(cardId, 'check').map((k) => stor
   t.eq([store.get(copy).num, items(store, copy).length], [seq + 1, 3], 'and one redo brings them back, with the same number')
   fresh()
 
-  // the title of a copy still fits
+  // the longest title a card holds is copied whole
   renameCard(store, three, 'z'.repeat(500))
   const longCopy = duplicateCard(store, three)
-  t.eq([store.get(longCopy).title.length, store.get(longCopy).title.endsWith('z (copy)')], [500, true], 'the title of a copy is cut so that "(copy)" still fits in 500 characters')
+  t.eq([store.get(longCopy).title === 'z'.repeat(500), store.list('card').filter((c) => /copy/.test(c.title)).length], [true, 0], 'a title of 500 characters is copied whole, and no title says "(copy)"')
 
   // an archived card: the copy is not archived
   store.tx('Archive', (tx) => tx.update(one, { archived: true, archivedAt: '2026-12-24T09:00:00Z' }))
@@ -260,6 +261,57 @@ const ticks = (store, cardId) => store.children(cardId, 'check').map((k) => stor
   const [k] = addCheckItems(store, card.id, ['new'])
   t.eq([typeof k, setCheckDone(store, k, true), store.get(k).done], ['string', true, true], 'and its checklist too')
   t.eq([duplicateCard(store, card.id), fresh().includes('local:Duplicate card')], [null, false], 'but it cannot be duplicated: there is no list to put the copy in')
+}
+
+// ---- what stands where in the dialog: its own pieces and the parts of other modules (docs/BOARD.md, "Fourth round") ----
+{
+  const OWN = [
+    { zone: 'meta', key: 'labels', order: 10 },
+    { zone: 'meta', key: 'due', order: 20 },
+    { zone: 'main', key: 'description', order: 10 },
+    { zone: 'main', key: 'checklist', order: 20 },
+    { zone: 'action', key: 'labels', order: 10 },
+    { zone: 'action', key: 'due', order: 20 },
+    { zone: 'action', key: 'move', order: 30 },
+    { zone: 'action', key: 'duplicate', order: 40 },
+    { zone: 'action', key: 'archive', order: 50 },
+  ]
+  const build = () => null
+  const run = () => {}
+  /** The plan as text: the keys of each zone in order, a part with a star, a part that stands in for a piece as `key=piece`. */
+  const drawn = (parts, frozen = false) => {
+    const plan = planParts(OWN, parts, frozen)
+    return ['top', 'meta', 'main', 'action'].map((zone) => plan[zone].map((entry) => (entry.own ? entry.key : entry.key + '*')).join(' '))
+  }
+  const BARE = ['', 'labels due', 'description checklist', 'labels due move duplicate archive']
+  t.eq([drawn([]), drawn(undefined), drawn(null), drawn('nonsense')], [BARE, BARE, BARE, BARE], 'planParts: with no parts the dialog holds its own pieces in their order, whatever stands where the array should be')
+  t.eq(
+    drawn([
+      { key: 'est', zone: 'meta', order: 30, build },
+      { key: 'who', zone: 'meta', order: 15, build },
+      { key: 'cover', zone: 'top', order: 10, build },
+      { key: 'talk', zone: 'main', order: 30, build },
+      { key: 'notes', zone: 'main', order: 15, build },
+      { key: 'who', zone: 'action', order: 25, run },
+      { key: 'first', zone: 'action', order: 5, run },
+    ]),
+    ['cover*', 'labels who* due est*', 'description notes* checklist talk*', 'first* labels due who* move duplicate archive'],
+    'a part goes into its zone by its order: 15 between the first piece and the second, 5 before the first, 30 after the last; one key may be a box and an action, as labels and due are',
+  )
+  t.eq(drawn([{ key: 'b', zone: 'meta', order: 15, build }, { key: 'a', zone: 'meta', order: 15, build }, { key: 'z', zone: 'meta', build }, { key: 'y', zone: 'meta', order: NaN, build }, { key: 'x', zone: 'meta', order: '5', build }])[1], 'labels a* b* due x* y* z*', 'parts of one order stand by key; a part without a number for its order goes last')
+  t.eq([drawn([{ key: 'a', zone: 'meta', order: 20, build }, { key: 'b', zone: 'meta', order: 10, build }])[1], drawn([{ key: 'zz', zone: 'action', order: 30, run }, { key: 'aa', zone: 'action', order: 30, run }])[3]], ['labels b* due a*', 'labels due move aa* zz* duplicate archive'], 'a part with the order of a piece goes right after that piece')
+  t.eq(drawn([{ key: 'who', zone: 'meta', order: 15, build }, { key: 'who', zone: 'meta', order: 5, build }, { key: 'due', zone: 'meta', order: 1, build }, { key: 'move', zone: 'action', order: 1, run }, { key: 'due', zone: 'meta', replaces: 'due', build }]).slice(1), ['labels who* due*', 'description checklist', 'labels due move duplicate archive'], 'a key stands once in a zone: a second part of that key is left out, and so is one that takes the key of a piece without standing in for it; a part may stand in for a piece under the key of the piece')
+  t.eq(drawn([{ key: 'range', zone: 'meta', replaces: 'due', build }])[1], 'labels range*', 'a part that says replaces: "due" stands in the place of the due box, which is not in the plan')
+  t.eq(drawn([{ key: 'range', replaces: 'due', build }, { key: 'body', replaces: 'description', build }, { key: 'dates', replaces: 'due', run }]), ['', 'labels range*', 'body* checklist', 'labels dates* move duplicate archive'], 'without a zone it stands in for the piece of that key: a part with build for the box or the section, a part with run for the action')
+  t.eq(drawn([{ key: 'range', zone: 'meta', replaces: 'due', order: 5, build }])[1], 'range* labels', 'with an order of its own it goes there instead')
+  t.eq(drawn([{ key: 'one', zone: 'meta', replaces: 'due', build }, { key: 'two', zone: 'meta', replaces: 'due', build }, { key: 'three', replaces: 'due', order: 1, build }])[1], 'labels one*', 'one part at most stands in for a piece: a second and a third that name it are left out')
+  t.eq(drawn([{ key: 'a', zone: 'action', replaces: 'due', run }, { key: 'm', zone: 'meta', replaces: 'due', build }]).slice(1), ['labels m*', 'description checklist', 'labels a* move duplicate archive'], 'the due box and the due action are two pieces: each can be stood in for')
+  t.eq(drawn([{ key: 'odd', zone: 'meta', replaces: 'nothing', order: 15, build }, { key: 'lost', replaces: 'nothing', build }, { key: 'far', zone: 'main', replaces: 'due', build }]).slice(1, 3), ['labels odd* due', 'description checklist far*'], 'a part that names a piece its zone does not have is an ordinary part of its zone; without a zone it is left out')
+  t.eq(drawn([null, 7, {}, { key: '', zone: 'meta', build }, { key: 5, zone: 'meta', build }, { key: 'nobuild', zone: 'meta' }, { key: 'norun', zone: 'action', build }, { key: 'nozone', build }, { key: 'elsewhere', zone: 'footer', build }]), BARE, 'what is no part is left out: no key, no build for a box, no run for an action, no zone the dialog has')
+  t.eq([drawn([{ key: 'w', zone: 'action', order: 25, run }, { key: 'r', zone: 'action', order: 26, run, readOnly: true }, { key: 'd', zone: 'action', replaces: 'due', run }, { key: 'm', zone: 'meta', order: 5, build }], true)[3], drawn([{ key: 'm', zone: 'meta', order: 5, build }], true)[1]], ['labels due r* move duplicate archive', 'm* labels due'], 'in a read-only workspace an action is planned only when its part says readOnly: true; boxes, sections and bands are, and say for themselves what they offer')
+  const plan = planParts(OWN, [{ key: 'range', zone: 'meta', replaces: 'due', build }], false)
+  t.eq([plan.meta.map((entry) => [entry.key, entry.order, !!entry.own, !!entry.part]), OWN[1]], [[['labels', 10, true, false], ['range', 20, false, true]], { zone: 'meta', key: 'due', order: 20 }], 'the entry of a part that stands in for a piece has the place of the piece; the list of pieces is left as it was')
+  t.eq([plan.meta.map((entry) => entry.stood || null), planParts(OWN, [{ key: 'x', zone: 'meta', order: 15, build }], false).meta.map((entry) => entry.stood || null)], [[null, OWN[1]], [null, null, null]], 'and names the piece it stands in for (`stood`), so that the piece can come back should the part throw; no other entry does')
 }
 
 t.done()

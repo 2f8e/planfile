@@ -3,6 +3,14 @@
    icons and the done tick stand in a 40 px gutter on the left, and what belongs to a heading is set in from it. */
 .pf-dlg { display: flex; flex-direction: column; }
 
+/* ---- a band across the top, for what another module shows there (ctx.parts.dialog, zone top): it is cut to the
+   round corners of the sheet, so a cover needs a height and a colour and nothing more ---- */
+.pf-dlg-top { flex: none; border-top-left-radius: inherit; border-top-right-radius: inherit; overflow: hidden; }
+.pf-dlg-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 16px 0; padding: 8px 12px; border-radius: var(--pf-r-card); background: var(--pf-accent-soft); }
+.pf-dlg-notice > .pf-i { width: 18px; height: 18px; color: var(--pf-accent); }
+.pf-dlg-notice > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.pf-dlg-notice .pf-btn { height: 28px; padding: 0 10px; font-size: 13px; }
+
 /* ---- head: done tick, title, where it is, close ---- */
 .pf-dlg-head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 20px 16px 8px; }
 .pf-dlg-tick { width: 32px; height: 32px; margin: 0; }
@@ -25,31 +33,39 @@ textarea.pf-dlg-title-input { min-height: 36px; margin: -2px 0 0 -8px; padding: 
 .pf-dlg-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px; padding: 12px 16px 24px; }
 .pf-dlg[data-side] .pf-dlg-cols { grid-template-columns: minmax(0, 1fr) 168px; }
 .pf-dlg-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-.pf-dlg-label { margin: 0 0 6px; color: var(--pf-muted); font: 600 12px/16px var(--pf-font); }
+.pf-dlg-label { margin: 0 0 6px; color: var(--pf-muted); font: 600 12px/16px var(--pf-font); overflow-wrap: anywhere; }
 
-/* ---- labels and due date ---- */
+/* ---- the row of boxes: labels, due date, and what other modules add (zone meta). A box is a quiet heading over
+   one value, .pf-dlg-value: a button that shows what the card has there (chips, a badge, faces, a word) and opens
+   what changes it, or with data-empty="true" the quiet "Add …" target; on a span it is a value that cannot be
+   pressed. A field typed into in place is a .pf-input, as high as a value. ---- */
 .pf-dlg-meta { display: flex; flex-wrap: wrap; gap: 16px 32px; padding-left: 40px; }
-.pf-dlg-field { min-width: 0; }
-.pf-dlg-labels, .pf-dlg-due { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 32px; max-width: 100%; padding: 0; border: 0; border-radius: var(--pf-r-ctl); background: none; color: var(--pf-text); font: 500 14px/20px var(--pf-font); text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
-.pf-dlg-labels[data-empty="true"], .pf-dlg-due[data-empty="true"] { gap: 8px; padding: 0 12px; background: var(--pf-hover); }
-.pf-dlg-labels[data-empty="true"]:hover, .pf-dlg-due[data-empty="true"]:hover { background: var(--pf-press); }
-.pf-dlg-labels:disabled, .pf-dlg-due:disabled { cursor: default; }
-.pf-dlg-labels .pf-chip { min-width: 48px; height: 32px; padding: 0 12px; border-radius: var(--pf-r-ctl); font: 600 13px/32px var(--pf-font); transition: filter 0.12s ease; }
-.pf-dlg-labels .pf-chip:empty { height: 32px; }
-.pf-dlg-due .pf-badge { gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: var(--pf-r-ctl); font-size: 14px; transition: filter 0.12s ease; }
-.pf-dlg-due .pf-badge[data-due="later"] { background: var(--pf-hover); }
-.pf-dlg-due .pf-badge .pf-i { width: 16px; height: 16px; }
+.pf-dlg-field { min-width: 0; max-width: 100%; }
+.pf-dlg-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 32px; max-width: 100%; padding: 0; border: 0; border-radius: var(--pf-r-ctl); background: none; color: var(--pf-text); font: 500 14px/20px var(--pf-font); text-align: left; overflow-wrap: anywhere; }
+button.pf-dlg-value { cursor: pointer; transition: background-color 0.12s ease; }
+.pf-dlg-value[data-empty="true"] { gap: 8px; padding: 0 12px; background: var(--pf-hover); }
+button.pf-dlg-value[data-empty="true"]:hover { background: var(--pf-press); }
+button.pf-dlg-value:disabled { cursor: default; }
+.pf-dlg-value .pf-chip { min-width: 48px; height: 32px; padding: 0 12px; border-radius: var(--pf-r-ctl); font: 600 13px/32px var(--pf-font); transition: filter 0.12s ease; }
+.pf-dlg-value .pf-chip:empty { height: 32px; }
+.pf-dlg-value .pf-badge { gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: var(--pf-r-ctl); font-size: 14px; transition: filter 0.12s ease; }
+.pf-dlg-value .pf-badge:not([data-due]), .pf-dlg-value .pf-badge[data-due="later"] { background: var(--pf-hover); }
+.pf-dlg-value .pf-badge .pf-i { width: 16px; height: 16px; }
 .pf-dlg-due-word { font-weight: 600; }
 .pf-dlg-due-word::before { content: "·"; margin-right: 6px; font-weight: 400; }
-.pf-dlg-labels:hover:not(:disabled) .pf-chip, .pf-dlg-due:hover:not(:disabled) .pf-badge { filter: brightness(0.94) saturate(1.1); }
-.pf-app[data-theme="dark"] .pf-dlg-labels:hover:not(:disabled) .pf-chip, .pf-app[data-theme="dark"] .pf-dlg-due:hover:not(:disabled) .pf-badge { filter: brightness(1.16); }
+button.pf-dlg-value:hover:not(:disabled) .pf-chip, button.pf-dlg-value:hover:not(:disabled) .pf-badge { filter: brightness(0.94) saturate(1.1); }
+.pf-app[data-theme="dark"] button.pf-dlg-value:hover:not(:disabled) .pf-chip, .pf-app[data-theme="dark"] button.pf-dlg-value:hover:not(:disabled) .pf-badge { filter: brightness(1.16); }
+.pf-dlg-field > .pf-input { width: 128px; height: 32px; }
+/* a field of a part that cannot be typed into (a read-only workspace) says so */
+.pf-dlg-field .pf-input:disabled, .pf-dlg-body .pf-input:disabled { opacity: 0.6; cursor: default; }
 
-/* ---- a part: icon, heading, tools on the right ---- */
+/* ---- a section, the dialog's own or another module's (zone main): icon, heading, tools on the right; what it
+   holds is set in from the gutter by .pf-dlg-body ---- */
 .pf-dlg-sec { min-width: 0; }
 .pf-dlg-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; margin-bottom: 8px; }
 .pf-dlg-sec-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--pf-muted); }
 .pf-dlg-sec-icon .pf-i { width: 20px; height: 20px; }
-.pf-dlg-sec-title { margin: 0; font: 600 16px/24px var(--pf-font); }
+.pf-dlg-sec-title { min-width: 0; margin: 0; font: 600 16px/24px var(--pf-font); overflow-wrap: anywhere; }
 .pf-dlg-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 .pf-btn.pf-dlg-small { height: 28px; padding: 0 10px; font-size: 13px; }
 .pf-dlg-body { padding-left: 40px; }
@@ -102,7 +118,8 @@ textarea.pf-dlg-desc-input { min-height: 128px; padding: 10px 12px; line-height:
 /* ---- actions and the foot ---- */
 .pf-dlg-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pf-dlg-side .pf-dlg-label { margin: 0 0 -2px; }
-.pf-dlg-side .pf-btn { padding: 0 12px; }
+/* A long name ("Stop being a template") goes on to a second line; a short one is 32 px high as any button. */
+.pf-dlg-side .pf-btn { height: auto; min-height: 32px; padding: 6px 12px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .pf-dlg-foot { flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 12px 16px 16px 56px; border-top: 1px solid var(--pf-line); color: var(--pf-muted); font-size: 12px; line-height: 16px; }
 
 /* ---- small screens: one column, the actions below what the card holds ---- */
@@ -115,6 +132,7 @@ textarea.pf-dlg-desc-input { min-height: 128px; padding: 10px 12px; line-height:
   .pf-dlg-meta, .pf-dlg-body, .pf-dlg-add { padding-left: 0; }
   .pf-dlg-side { flex-direction: row; flex-wrap: wrap; }
   .pf-dlg-side .pf-dlg-label { width: 100%; margin-top: 0; }
+  .pf-dlg-notice { margin: 12px 12px 0; }
   .pf-dlg-side .pf-btn.pf-wide { flex: 1 1 calc(50% - 4px); width: auto; }
   .pf-dlg-foot { padding: 12px 12px 16px; }
   .pf-dlg-hint { display: none; }
@@ -131,4 +149,6 @@ textarea.pf-dlg-desc-input { min-height: 128px; padding: 10px 12px; line-height:
   .pf-dlg-item-text { min-height: 40px; padding-top: 10px; padding-bottom: 10px; }
   .pf-dlg-item-input { height: 40px; }
   .pf-btn.pf-dlg-small { height: 36px; }
+  .pf-dlg-side .pf-btn { min-height: 40px; padding: 10px 12px; }
+  .pf-dlg-notice .pf-btn { height: 36px; }
 }

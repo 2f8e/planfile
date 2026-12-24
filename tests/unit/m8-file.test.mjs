@@ -11,7 +11,7 @@ import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
-import { ago, buildWords, chipWords, compareBuilds, count, errorWords, fitNotices, importCounts, importDone, journalWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, importCounts, importDone, journalWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -189,6 +189,8 @@ function open(data = smallWorkspace(3)) {
   const one = (over, name) => notices(env(over)).find((n) => n.name === name)
   t.eq(one({ state: 'readonly-newer', frozen: true }, 'readonly').title + ' ' + one({ state: 'readonly-newer', frozen: true }, 'readonly').text, 'Read-only. This file was saved by a newer Planfile. You can look around, but changes need the newer app.', 'the read-only notice keeps its wording')
   t.eq(one({ state: 'readonly-newer', frozen: true }, 'readonly').actions, [], 'and offers nothing to click')
+  const odd = '<img src=x onerror=alert(1)> " onmouseover="alert(2) \u202egnp.html'
+  t.eq([one({ state: 'conflict', fileName: odd, error: { code: 'E_DIFFERENT_DOC', message: 'x' } }, 'conflict').title, one({ state: 'conflict', fileName: odd, error: { code: 'E_NOT_PLANFILE', message: 'x' } }, 'conflict').title, one({ state: 'conflict', fileName: '' }, 'conflict').title], [odd + '\u202c now holds a different workspace.', odd + '\u202c cannot be read right now.', 'the file cannot be read right now.'], 'the conflict notice names the file as it is called, character for character (the page shows it as text), and ends the right-to-left override the name left open before its own words; a file without a name is "the file"')
   const skew = one({ skew: { stamp: 'x', at: iso(0), time: NOW + 3 * DAY } }, 'skew')
   t.ok(skew.title.includes('dated in the future') && skew.text.includes('Nothing is lost') && skew.text.includes('date and time') && skew.actions.join() === 'dismiss', 'the clock notice says what it means, that nothing is lost, and what to check', skew.title + ' ' + skew.text)
   const store1 = one({ storageOff: true }, 'storage')
@@ -288,14 +290,70 @@ function open(data = smallWorkspace(3)) {
   t.ok(journalWords(store, entry(ids.card, 'deleted', false, true)).text.includes('you had deleted it, and it was brought back from the file'), 'the other way round: a deletion of this page that lost')
   t.ok(journalWords(store, entry('c_nowhere', 'title', 'B', 'A')).text.startsWith('Something that is gone from the file since (c_nowhere)'), 'an entry whose record is no longer in the data still reads as a sentence')
   t.ok(journalWords(store, entry(ids.card, 'brandNew', 1, 2)).text.includes('your \u201cbrandNew\u201d \u201c2\u201d was replaced by \u201c1\u201d'), 'a field this interface has no word for is named as it is')
+
+  // A time is said as the card dialog says "Created …" (the date in words, the time to the minute), never as the
+  // file spells it; the exact moment goes with it, for a tooltip.
+  const was = '2026-12-23T08:05:09.000Z'
+  const now = '2026-12-24T17:45:30.000Z'
+  const asDialog = (isoTime) => new Date(Date.parse(isoTime)).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) // dialog.js: when(ms)
+  const exact = (isoTime) => new Date(Date.parse(isoTime)).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })
+  const spelled = /\d{4}-\d\d-\d\d(T|\b)/
+  const doneAt = journalWords(store, entry(ids.card, 'doneAt', now, was))
+  t.eq(doneAt.text, 'Card #12 \u201cFix login\u201d: your completion time \u201c' + asDialog(was) + '\u201d was replaced by \u201c' + asDialog(now) + '\u201d from the file.', 'a completion time that lost reads with both moments as the card dialog words a moment')
+  t.eq([spelled.test(doneAt.text), stampWords(Date.parse(was)) === asDialog(was), asDialog(was) !== asDialog(now)], [false, true, true], 'no moment is shown as the file spells it (2026-12-23T08:05:09.000Z)')
+  t.eq(doneAt.parts.filter((part) => typeof part !== 'string'), [{ text: asDialog(was), exact: exact(was), datetime: was }, { text: asDialog(now), exact: exact(now), datetime: now }], 'the sentence comes in parts too: each moment with its exact time (the day of the week, the seconds, the time zone) and what a <time> element carries')
+  t.eq([doneAt.parts.map((part) => (typeof part === 'string' ? part : part.text)).join(''), doneAt.mine, doneAt.mineAt, doneAt.theirs], [doneAt.text, asDialog(was), { text: asDialog(was), exact: exact(was), datetime: was }, asDialog(now)], 'the parts make the sentence; the lost value is the moment in words, with the exact time beside it')
+  t.ok(exact(was) !== asDialog(was) && /\d[:.]\d\d[:.]\d\d/.test(exact(was)), 'the exact time says more than the words: it has the seconds', exact(was))
+  const archivedAt = journalWords(store, entry(ids.card, 'archivedAt', null, was))
+  t.eq([archivedAt.text, archivedAt.mineAt && archivedAt.mineAt.datetime], ['Card #12 \u201cFix login\u201d: your archive time \u201c' + asDialog(was) + '\u201d was removed, because it was emptied in the file later.', was], 'an archive time that was emptied elsewhere: the same words')
+  const day = { month: 'short', day: 'numeric', year: 'numeric' }
+  const due = journalWords(store, entry(ids.card, 'due', '2026-12-27T16:30', '2026-12-20'))
+  const dueMine = new Date(2026, 11, 20).toLocaleString(undefined, day)
+  const dueTheirs = new Date(2026, 11, 27, 16, 30).toLocaleString(undefined, { ...day, hour: 'numeric', minute: '2-digit' })
+  t.eq([due.text, spelled.test(due.text), due.mineAt.datetime, due.parts.filter((part) => typeof part !== 'string').map((part) => part.datetime)], ['Card #12 \u201cFix login\u201d: your due date \u201c' + dueMine + '\u201d was replaced by \u201c' + dueTheirs + '\u201d from the file.', false, '2026-12-20', ['2026-12-20', '2026-12-27T16:30']], 'a due date reads as a day, with its time of day when it has one, on the calendar of this device (it is no moment in UTC)')
+  t.ok(due.mineAt.exact.includes(new Date(2026, 11, 20).toLocaleString(undefined, { weekday: 'long' })) && !/\d:\d\d/.test(due.mineAt.text), 'a day without a time shows no time; its tooltip names the day of the week', due.mineAt.exact)
+  const lostRecord = journalWords(store, entry('c_nowhere', 'doneAt', now, was))
+  t.eq([lostRecord.text.endsWith('your completion time \u201c' + asDialog(was) + '\u201d was replaced by \u201c' + asDialog(now) + '\u201d from the file.'), spelled.test(lostRecord.text.replace('(c_nowhere)', ''))], [true, false], 'the record of an entry is gone for good: its moments are still said in words')
+  t.eq(journalWords(store, entry(ids.card, 'doneAt', now, 'soon')).text, 'Card #12 \u201cFix login\u201d: your completion time \u201csoon\u201d was replaced by \u201c' + asDialog(now) + '\u201d from the file.', 'a value in a time field that is no time is shown as it is')
+  t.eq([timeWords('instant', 'nonsense'), timeWords('string', was), timeWords('instant', null), timeWords('date', 'nonsense'), timeWords('date', '2026-12-20').datetime], [null, null, null, null, '2026-12-20'], 'timeWords: null for what is no time, or no time field')
+  t.eq([title.parts.join(''), title.parts.every((part) => typeof part === 'string'), title.mineAt], [title.text, true, null], 'a sentence without a time is made of text alone')
   t.eq([recordWords(store, store.get(ids.card)), recordWords(store, list), recordWords(store, store.get('ws')), recordWords(store, null)], ['Card #12 \u201cFix login\u201d', 'List \u201c' + store.value(list, 'name') + '\u201d', 'The workspace', ''], 'recordWords: a card by number and title, a list by name, the workspace as itself')
+}
+
+// ---- what a toast says ----
+{
+  t.eq([asToast('One sentence.'), asToast('Two sentences. Both keep their stop.'), asToast('No stop'), asToast('A question? Then more.'), asToast(''), asToast(null)], ['One sentence', 'Two sentences. Both keep their stop.', 'No stop', 'A question? Then more.', '', ''], 'asToast: one sentence loses its full stop, several keep theirs')
+  t.eq([fileWords('plan.html'), fileWords(''), fileWords(null, 'a file'), fileWords('<b>.html')], ['\u201cplan.html\u201d', 'the file', 'a file', '\u201c<b>.html\u201d'], 'fileWords: a file name in a toast stands in curly quotes, as it is; a file without a name is "the file"')
+}
+
+// ---- a name that turns the direction of writing ----
+{
+  const RLO = '\u202e' // right-to-left override
+  const LRE = '\u202a' // left-to-right embedding
+  const PDF = '\u202c' // pop directional formatting: ends an override or embedding
+  const RLI = '\u2067' // right-to-left isolate
+  const FSI = '\u2068' // first strong isolate
+  const PDI = '\u2069' // pop directional isolate: ends an isolate and what was opened in it
+  const plain = ['plan.html', '', '\u05e9\u05dc\u05d5\u05dd.html', 'a\u200fb', '<img src=x>', 'a' + PDF + PDI + 'b']
+  t.eq(plain.map((name) => closedName(name)), plain, 'closedName: a name that opens nothing comes back as it is (letters written from right to left, a mark without reach, markup, closing marks with nothing to close)')
+  t.eq(closedName('a' + RLO + 'gnp.html'), 'a' + RLO + 'gnp.html' + PDF, 'an override left open is closed after the name: the name is shown as it is, and the words after it are not turned')
+  t.eq(closedName('a' + RLO + 'b' + PDF + 'c'), 'a' + RLO + 'b' + PDF + 'c', 'one that the name closes itself needs nothing')
+  t.eq(closedName(RLO + LRE + RLO + 'x'), RLO + LRE + RLO + 'x' + PDF + PDF + PDF, 'three left open: three closed')
+  t.eq(closedName(RLI + 'x'), RLI + 'x' + PDI, 'an isolate left open is closed with its own mark')
+  t.eq(closedName(RLO + FSI + LRE + 'x'), RLO + FSI + LRE + 'x' + PDF + PDI + PDF, 'nested: each is closed with its own mark, the innermost first')
+  t.eq(closedName(RLO + RLI + PDF + 'x'), RLO + RLI + PDF + 'x' + PDI + PDF, 'a "pop" inside an isolate does not reach the override outside it, which is still closed')
+  t.eq(closedName(RLI + RLO + PDI + RLO), RLI + RLO + PDI + RLO + PDF, 'the end of an isolate ends what was opened inside; what is opened after it is closed')
+  t.eq(closedName(PDI + RLO + 'x'), PDI + RLO + 'x' + PDF, 'a closing mark at the start closes nothing of the name')
+  t.eq([closedName(7), closedName('\ud83d\ude00' + RLO)], ['7', '\ud83d\ude00' + RLO + PDF], 'not a string, and a name with an emoji')
+  t.eq(fileWords('a' + RLO + 'gnp.html'), '\u201ca' + RLO + 'gnp.html' + PDF + '\u201d', 'fileWords: the closing quote stands after the name, not in the middle of it')
+  t.eq(statusWords({ state: 'conflict', fileName: 'a' + RLO + 'gnp.html', error: { code: 'E_DIFFERENT_DOC' } }).title, 'a' + RLO + 'gnp.html' + PDF + ' now holds a different workspace', 'the status of the file menu: the name, what it left open closed, then the words of the app')
 }
 
 // ---- imports in words ----
 {
   t.eq([importCounts({ lists: 3, cards: 12, archived: 4, checks: 5, labels: 2 }), importCounts({ lists: 1, cards: 1 }), importCounts({})], ['3 lists, 12 cards, 4 archived cards, 5 checklist items, 2 labels', '1 list, 1 card', '0 lists, 0 cards'], 'importCounts: lists and cards always, the rest when there is any')
   const result = (lists, cards) => ({ boardId: 'b', counts: { lists, cards, checks: 1, labels: 0, archived: 0, labelsReused: 0 }, numbers: null, warnings: [] })
-  t.eq(importDone([result(3, 12)]), 'Board imported: 3 lists, 12 cards, 1 checklist item.', 'one board imported: its counts')
+  t.eq(importDone([result(3, 12)]), 'Board imported: 3 lists, 12 cards, 1 checklist item', 'one board imported: its counts (one sentence: no full stop in a toast)')
   t.eq(importDone([result(3, 12), result(1, 2), result(0, 0)]), '3 boards imported: 4 lists, 14 cards, 3 checklist items. Undo takes all 3 back, one undo step for each board.', 'several boards: the counts together, and what Undo does')
 }
 

@@ -4,7 +4,7 @@
 // underneath an open sheet: every sheet listens and redraws, and survives what it shows going away.
 import { bringBack, canPutBack, holdsValue, putBack } from './actions-file.js'
 import { button, fill, h, icon } from './dom.js'
-import { buildWords, compareBuilds, count, errorWords, journalWords, mergeWords, moment, snapshotWords } from './filewords.js'
+import { buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords } from './filewords.js'
 import { extractParts } from '../../core/format.js'
 
 /** A file that is larger than this is not read: no Planfile or offidia file comes near it. */
@@ -57,6 +57,8 @@ export function keepFocus(root, redraw) {
 }
 
 const para = (text, test) => h('p', { class: 'pf-fs-text', test }, text)
+/** A time (what timeWords answers) as the page shows it: in words, with the exact moment for the pointer that rests on it. */
+const timeEl = (at, text) => h('time', { datetime: at.datetime, title: at.exact }, text || at.text)
 const failure = (err, op, what) => errorWords(err, op) || 'Could not ' + what + (err && err.message ? ': ' + err.message + '.' : '.')
 
 /**
@@ -84,17 +86,8 @@ export function mountSheets(ctx, bar) {
     let lastSaved = file.status.lastSavedAt
 
     function restored(n, when) {
-      if (!n) return void layers.toast('Nothing had to change: the workspace already is what it was then.', { key: 'file-restore' })
-      const toast = layers.toast('The copy from ' + when + ' was restored: ' + count(n, 'item') + ' changed.', {
-        key: 'file-restore',
-        action: 'Undo',
-        onAction: () => ctx.act('Undo', () => void store.undo()),
-      })
-      // Undo in the toast means "undo the restore": once anything else changed, the toast no longer offers it.
-      const off = planfile.on('change', () => {
-        off()
-        toast.close()
-      })
+      if (n) ctx.sayUndo('The copy from ' + when + ' was restored: ' + count(n, 'item') + ' changed', 'file-restore')
+      else layers.toast('Nothing had to change: the workspace already is what it was then', { kind: 'note', key: 'file-restore' })
     }
 
     async function go(snap, when) {
@@ -252,7 +245,7 @@ export function mountSheets(ctx, bar) {
     async function copy(entry, text) {
       try {
         await navigator.clipboard.writeText(text)
-        layers.toast('Copied.', { key: 'file-copy' })
+        layers.toast('Copied', { key: 'file-copy' })
       } catch (err) {
         // the browser does not let the page write to the clipboard: show the whole value, selected, to be copied by hand
         shown.add(entry)
@@ -260,13 +253,14 @@ export function mountSheets(ctx, bar) {
         const row = Array.from(listEl.children).find((el) => el.getAttribute('data-id') === keys.get(entry))
         const block = row && row.querySelector('[data-test="jr-mine"]')
         if (block) selectAll(block)
-        layers.toast('The browser did not allow copying. The text is selected: press Ctrl+C.', { key: 'file-copy' })
+        layers.toast('The browser did not allow copying. The text is selected: press Ctrl+C.', { kind: 'note', key: 'file-copy' })
       }
     }
 
     function itemEl(entry, frozen) {
       if (!keys.has(entry)) keys.set(entry, 'e' + nextKey++)
       const w = journalWords(store, entry)
+      const at = timeWords('instant', entry.at) // when it happened
       const valued = entry.field !== 'deleted' && entry.field !== 'pos'
       const inPlace = valued && holdsValue(store, entry)
       const long = w.mine.length > 60 || w.mine.indexOf('\n') >= 0
@@ -279,9 +273,9 @@ export function mountSheets(ctx, bar) {
         h(
           'div',
           { class: 'pf-fs-item-main' },
-          h('p', { class: 'pf-fs-text', test: 'jr-text' }, w.text),
-          w.mine !== '' && (long || shown.has(entry)) && h('div', { class: 'pf-fs-value', test: 'jr-mine', role: 'group', 'aria-label': 'Your version', tabindex: 0 }, w.mine),
-          h('div', { class: 'pf-fs-item-sub' }, h('span', { test: 'jr-when' }, moment(entry.at, ctx.now())), state && h('span', { test: 'jr-state' }, state)),
+          h('p', { class: 'pf-fs-text', test: 'jr-text' }, w.parts.map((part) => (typeof part === 'string' ? part : timeEl(part)))),
+          w.mine !== '' && (long || shown.has(entry)) && h('div', { class: 'pf-fs-value', test: 'jr-mine', role: 'group', 'aria-label': 'Your version', tabindex: 0 }, w.mineAt ? timeEl(w.mineAt) : w.mine),
+          h('div', { class: 'pf-fs-item-sub' }, h('span', { test: 'jr-when' }, at ? timeEl(at, moment(entry.at, ctx.now())) : ''), state && h('span', { test: 'jr-state' }, state)),
         ),
         h(
           'div',
@@ -386,7 +380,7 @@ export function mountSheets(ctx, bar) {
       if (!lines.length && done.changes > 0) lines.push(count(done.changes, 'item') + ' changed.')
       if (w.renumbered > 0) lines.push(count(w.renumbered, 'card') + ' got a new number, because both copies had given out the same one.')
       return [
-        h('h3', { class: 'pf-fs-sub', test: 'merge-done' }, 'Merged \u201c' + done.name + '\u201d'),
+        h('h3', { class: 'pf-fs-sub', test: 'merge-done' }, 'Merged \u201c' + closedName(done.name) + '\u201d'),
         w.nothing && !lines.length ? para('Nothing changed: this workspace already had everything that file holds.', 'merge-nothing') : h('ul', { class: 'pf-fs-lines', test: 'merge-lines' }, lines.map((line) => h('li', { test: 'merge-line' }, line))),
         w.conflicts > 0 &&
           h(
@@ -468,7 +462,7 @@ export function mountSheets(ctx, bar) {
         const st = await file.updateApp(mine.text)
         bar.appInFile(mine.build)
         sheet.close()
-        layers.toast('The app in ' + ((st && st.fileName) || 'the file') + ' is now ' + buildWords(mine.build) + '. Reload this page to start using it.', { key: 'file-update', action: 'Reload', onAction: () => bar.run('reload') })
+        layers.toast('The app in ' + fileWords(st && st.fileName) + ' is now ' + buildWords(mine.build) + '. Reload this page to start using it.', { key: 'file-update', action: 'Reload', onAction: () => bar.run('reload') })
       } catch (err) {
         failed = failure(err, 'update', 'update the app')
         draw()
@@ -490,7 +484,7 @@ export function mountSheets(ctx, bar) {
         rebuilt: 'That is the same version as ' + refName + ', built at another time.',
         older: 'That is older than ' + refName + '. Planfile does not put an older app into a file.',
       }
-      const where = now.fileName || 'the file'
+      const where = closedName(now.fileName || 'the file')
       fill(
         main,
         para('The Planfile app lives inside each file. To bring this file to a newer Planfile, pick any file that already carries the newer version, for example a freshly downloaded one. Only the app is taken from it: your boards, lists and cards stay exactly as they are, and a snapshot is kept first.', 'upd-intro'),
@@ -501,7 +495,7 @@ export function mountSheets(ctx, bar) {
           h('dd', { test: 'upd-current' }, buildWords(now.build)),
           other && h('dt', null, 'This file now carries'),
           other && h('dd', { test: 'upd-in-file' }, buildWords(other)),
-          picked && h('dt', null, '\u201c' + picked.name + '\u201d carries'),
+          picked && h('dt', null, '\u201c' + closedName(picked.name) + '\u201d carries'),
           picked && h('dd', { test: 'upd-picked' }, buildWords(picked.build)),
         ),
         picked && h('p', { class: 'pf-fs-verdict', test: 'upd-verdict', 'data-verdict': verdict, role: 'status' }, words[verdict]),

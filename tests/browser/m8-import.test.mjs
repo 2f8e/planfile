@@ -305,6 +305,7 @@ try {
 
     // Import
     const world = await B(p, 'world')
+    await d.saved() // whatever was still on its way into the file is in it: what is counted from here on is the import's
     const w0 = await d.writes()
     await d.T('imp-go').click()
     await see(p, 'count', ['imp-sheet'], 0, '"Import 2 boards" imports and closes the sheet')
@@ -387,7 +388,7 @@ try {
     t.eq(await B(p, 'text', 'imp-error'), '1 board imported. \u201c' + HOSTILE_PAGE + '\u201d could not be imported: Planfile could not accept that: the second board was refused for this test.', 'the second board fails: the sheet says how many came in, which board did not, and why')
     t.eq([await B(p, 'count', 'imp-sheet'), (await B(p, 'boards')).map((x) => x[1]), await B(p, 'go'), await log(p)], [1, [HOSTILE_PAGE], ['Import 1 board', null, ''], ['local:Import board']], 'the sheet stays with the board that is still to do; the first board is in, in one transaction')
     await see(p, 'text', ['board-name'], 'Roadmap', 'the page shows the board that was imported')
-    t.eq((await B(p, 'toasts')).find((x) => x[1].includes('imported')), ['info', 'Board imported: ' + ROADMAP_COUNTS + '.'], 'and a toast offers to undo it')
+    t.eq((await B(p, 'toasts')).find((x) => x[1].includes('imported')), ['info', 'Board imported: ' + ROADMAP_COUNTS], 'and a toast offers to undo it')
     await d.T('imp-go').click()
     await see(p, 'count', ['imp-sheet'], 0, '"Import 1 board" once more brings the other board in')
     t.eq([await log(p), (await B(p, 'world')).boards], [['local:Import board'], fx.boards.concat(['Roadmap', HOSTILE_PAGE])], 'both boards are in the workspace now')
@@ -452,7 +453,7 @@ try {
     await p.keyboard.press('Enter')
     await see(p, 'count', ['imp-sheet'], 0, 'Enter imports and closes the sheet')
     await see(p, 'text', ['board-name'], 'Pasted <b>board</b>', 'the page shows the imported board, its name as text')
-    t.eq([await log(p), (await B(p, 'toasts')).find((x) => x[1].includes('imported')), await B(p, 'focus')], [['local:Import board'], ['info', 'Board imported: 2 lists, 3 cards, 1 archived card, 2 checklist items, 2 labels.'], 'file-chip'], 'one transaction, a toast with the counts, and the focus back on the chip')
+    t.eq([await log(p), (await B(p, 'toasts')).find((x) => x[1].includes('imported')), await B(p, 'focus')], [['local:Import board'], ['info', 'Board imported: 2 lists, 3 cards, 1 archived card, 2 checklist items, 2 labels'], 'file-chip'], 'one transaction, a toast with the counts, and the focus back on the chip')
     await d.saved()
     t.eq((await d.writes()) - w0, 1, 'saved into the file once')
     // Undo, by keyboard: the toast's button is reached with Tab
