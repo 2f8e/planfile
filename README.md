@@ -2,6 +2,14 @@
 
 Planfile is a project-management app that lives in one HTML file. The file holds the app and the data. Opening it in a browser shows the workspace; in Chrome or Edge the app writes changes back into the same file as you work, through the File System Access API. There is no server, no account and no install. To use a workspace on two devices, let an ordinary file-sync tool carry the file: when the file changes underneath a running app, the app merges instead of overwriting.
 
+![A Planfile board with five lists of cards, saved into the file relaunch.html](docs/images/board.png)
+
+**[Download the latest version](https://github.com/2f8e/planfile/releases/latest)**: one file, `planfile.html`. Open it in Chrome or Edge.
+
+| A card | Swimlanes by member, dark theme | On a phone |
+| --- | --- | --- |
+| <img src="docs/images/card.png" width="380" alt="An open card with labels, members, dates, a description and a checklist"> | <img src="docs/images/swimlanes-dark.png" width="400" alt="The board in the dark theme, its cards grouped by member"> | <img src="docs/images/phone.png" width="150" alt="One list of the board on a phone"> |
+
 **What is in this repository now.** The engine, and the board built on it.
 
 The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. Boards made with the offidia kanban plugin can be imported. The engine's plain test bench is still there, as **Diagnostics** in the file menu. `docs/BOARD.md` is the contract the board's modules are written to.
@@ -87,6 +95,7 @@ tools/build.mjs        the build
 tools/test.mjs         the test runner
 tools/planfile.mjs     the command-line tool
 tools/release-notes.mjs  the text of a release, out of CHANGELOG.md
+tools/screenshots.mjs  takes the pictures in docs/images
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
 tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
