@@ -6,11 +6,13 @@ What changed for the people who use Planfile, newest version first. The section 
 
 ### Settings
 
-"Settings…" in the "⋯" menu brings together what was spread over the app:
+"Settings…" in the "⋯" menu brings together what was spread over the app, in tabs:
 
-- **This browser:** the theme, the automatic check for new versions, and the cloud sign-ins kept here, which you can now forget.
-- **This workspace:** its name, the unit of estimates, and when archived cards are deleted.
-- **About Planfile:** the version, whether there is a newer one, what is new, and where to report a problem. You can check for a new version here without a connected file.
+- **General:** the theme, and whether single keys work as shortcuts.
+- **Connections:** Dropbox, Google Drive, Nextcloud, S3 and WebDAV in one list. Connect one, see which this page saves to, or have the browser forget a sign-in.
+- **Workspace:** its name and the unit of estimates.
+- **Archive:** when archived cards are deleted.
+- **About and updates:** the version, whether there is a newer one, what is new, and where to report a problem. You can check for a new version here without a connected file.
 
 The places where these were set before are still there.
 

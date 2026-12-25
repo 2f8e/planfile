@@ -1,4 +1,4 @@
-// M13, Settings (docs/DECISIONS.md 47), in the built file. GitHub is answered for here.
+// M13, the Settings window and its tabs (docs/DECISIONS.md 47 and 50), in the built file. GitHub is answered for here.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,8 +15,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planfile-m13-'))
 fs.writeFileSync(path.join(dir, 'plan.html'), fileWith(distText(), serializeData(smallWorkspace(3))))
 const b = await launch()
 
-async function start(github = {}) {
-  const ctx = await b.newContext()
+async function start(github = {}, opts = {}) {
+  const ctx = await b.newContext(opts)
   ctx.setDefaultTimeout(9000)
   await ctx.route(/^https:/, (route) => {
     if (github.down) return route.abort()
@@ -30,6 +30,8 @@ const menu = async (page, row) => {
   await page.click(q(row))
   await page.waitForSelector(q('settings'))
 }
+const tab = (page, id) => page.click(q('set-tab-' + id))
+const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('data-test'))
 const ws = (page) => page.evaluate(() => {
   const s = window.planfile.store
   const rec = s.get('ws')
@@ -42,9 +44,8 @@ async function settings() {
   await menu(page, 'menu-settings')
   await page.selectOption(q('set-theme'), 'dark')
   t.eq(await theme(page), 'dark', 'the theme changes at once')
-  t.eq(await page.isChecked(q('set-auto')), false, 'a browser driven by a program does not look for new versions')
-  await page.check(q('set-auto'))
-  t.eq(await page.evaluate(() => window.planfile.updates.info.auto), true, 'until it is switched on here')
+  await page.uncheck(q('set-single'))
+  await tab(page, 'workspace')
 
   await page.fill(q('set-name'), 'Studio North')
   await page.press(q('set-name'), 'Enter')
@@ -53,6 +54,7 @@ async function settings() {
   await page.press(q('set-unit'), 'Tab')
   t.eq((await ws(page)).estimateUnit, 'hours', 'leaving the field keeps the estimate unit')
 
+  await tab(page, 'archive')
   const age = (await ws(page)).archiveDays
   await page.selectOption(q('set-clean'), '30')
   t.eq((await ws(page)).archiveDays, age, 'a clean-up age that is only chosen changes nothing')
@@ -63,19 +65,74 @@ async function settings() {
   await page.evaluate(() => window.planfile.store.undo())
   t.eq([(await ws(page)).archiveDays, await page.inputValue(q('set-clean'))], [age, String(age || 0)], 'Undo is shown in the open sheet')
   t.eq((await ws(page)).estimateUnit, 'hours', 'and takes back that one step only')
+  await tab(page, 'workspace')
   await page.evaluate(() => {
     const s = window.planfile.store
     s.tx('Rename', (tx) => tx.update('ws', { name: 'From elsewhere' }))
   })
   t.eq(await page.inputValue(q('set-name')), 'From elsewhere', 'a change from elsewhere is shown too')
+  await page.click(q('fs-close'))
+  await page.keyboard.press('?')
+  t.eq(await page.locator(q('settings') + ', ' + q('shortcuts')).count(), 0, 'single-key shortcuts rest once they are switched off')
   t.eq(page.errors, [], 'no errors in the page')
   await page.context().close()
 }
 
-async function logins() {
+async function tabs() {
   const page = await start()
   await menu(page, 'menu-settings')
-  t.eq(await page.textContent(q('set-no-logins')), 'No sign-in is kept in this browser.', 'nothing is kept at first')
+  const seen = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll('[data-test="settings"] [role="tab"]')]
+    const on = all.filter((el) => el.getAttribute('aria-selected') === 'true')
+    const panels = [...document.querySelectorAll('[data-test="settings"] [role="tabpanel"]')].filter((el) => el.getClientRects().length)
+    return { on: on.map((el) => el.textContent), stops: all.filter((el) => el.tabIndex === 0).length, panels: panels.map((el) => el.id), of: on.map((el) => el.getAttribute('aria-controls')), named: panels.every((el) => document.getElementById(el.getAttribute('aria-labelledby')) === on[0]), focus: document.activeElement === on[0] }
+  })
+  const at = async (label, id, what) => t.eq(await seen(), { on: [label], stops: 1, panels: ['pf-set-panel-' + id], of: ['pf-set-panel-' + id], named: true, focus: true }, what)
+  await at('General', 'general', 'the first tab is open and has the focus; its page is the only one on show')
+  await page.keyboard.press('ArrowDown')
+  await at('Connections', 'connections', 'Down goes to the next tab')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await at('About and updates', 'about', 'Up from the first goes round to the last')
+  await page.keyboard.press('Home')
+  await at('General', 'general', 'Home goes to the first')
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowLeft')
+  await at('Archive', 'archive', 'End to the last, and Left works too')
+  await page.keyboard.press('Tab')
+  t.eq(await focused(page), 'set-clean', 'Tab goes on into the page')
+  await page.keyboard.press('Escape')
+  await menu(page, 'menu-settings')
+  await at('Archive', 'archive', 'opened again, it is at the tab that was open last')
+  t.eq(page.errors, [], 'no errors in the page')
+  await page.context().close()
+}
+
+async function phone() {
+  const page = await start({}, { viewport: { width: 360, height: 640 }, hasTouch: true })
+  await menu(page, 'menu-about')
+  for (const id of ['about', 'general', 'connections', 'workspace', 'archive']) {
+    await tab(page, id)
+    const got = await page.evaluate((test) => {
+      const box = document.querySelector('[data-test="settings"]').getBoundingClientRect()
+      const tabEl = document.querySelector('[data-test="set-tab-' + test + '"]').getBoundingClientRect()
+      const out = [...document.querySelectorAll('[data-test="set-' + test + '"] *')].filter((el) => el.getBoundingClientRect().right > box.right + 0.5)
+      return [out.length, tabEl.left >= 0 && tabEl.right <= innerWidth, tabEl.height >= 40]
+    }, id)
+    t.eq(got, [0, true, true], 'on a phone the page "' + id + '" fits, and its tab is in view and large enough')
+  }
+  await page.context().close()
+}
+
+async function connections() {
+  const page = await start()
+  await menu(page, 'menu-settings')
+  await tab(page, 'connections')
+  const row = (id) => page.locator(q('set-services') + ' li[data-id="' + id + '"]')
+  const states = async () => Object.fromEntries(await page.locator(q('set-services') + ' li').evaluateAll((all) => all.map((el) => [el.getAttribute('data-id'), el.querySelector('[data-test="set-service-state"]').textContent])))
+  const none = 'Not connected'
+  t.eq(await states(), { dropbox: none, drive: none, nextcloud: none, s3: none, webdav: none }, 'every place to connect to is listed')
+  t.eq(await page.locator(q('set-forget')).count(), 0, 'there is nothing to forget yet')
   await page.click(q('fs-close'))
   await page.evaluate(() => {
     localStorage.setItem('planfile:cloud-app:s3', JSON.stringify({ address: 'https://s3.example', bucket: 'plans', region: 'x', key: 'K' }))
@@ -83,15 +140,28 @@ async function logins() {
     localStorage.setItem('planfile:cloud-app:dropbox', JSON.stringify({ key: 'K' }))
   })
   await menu(page, 'menu-settings')
-  const items = () => page.locator(q('set-logins') + ' li').allInnerTexts()
-  t.eq((await items()).map((x) => x.split('\n')[0]), ['Dropbox', 'S3'], 'the services something is kept for')
+  t.eq(await states(), { dropbox: 'Its keys are kept, without a sign-in', drive: none, nextcloud: none, s3: 'Signed in', webdav: none }, 'and what is kept for each')
   t.ok(!(await page.textContent(q('settings'))).includes('hush'), 'the secret is not shown')
-  const forget = page.locator(q('set-logins') + ' li', { hasText: 'S3' }).locator(q('set-forget'))
-  await forget.click()
-  t.eq([await forget.textContent(), await page.evaluate(() => localStorage.getItem('planfile:cloud-auth:s3') !== null)], ['Forget for good', true], '"Forget" asks once more')
-  await forget.click()
-  t.eq(await page.evaluate(() => Object.keys(localStorage).filter((k) => /cloud-(app|auth)/.test(k))), ['planfile:cloud-app:dropbox'], 'then the sign-in and the keys are gone, and only those')
-  t.eq((await items()).length, 1, 'and so is the row')
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => /cloud-(app|auth)/.test(k)).sort())
+  // by keyboard, on the second of two rows: the focus has to stay on that row between the two presses
+  await row('s3').locator(q('set-forget')).focus()
+  await page.keyboard.press('Enter')
+  t.eq([await row('s3').locator(q('set-forget')).textContent(), (await kept()).length], ['Forget for good', 3], '"Forget" asks once more')
+  t.eq(await page.evaluate(() => document.activeElement.closest('li').getAttribute('data-id')), 's3', 'the focus is still on that service')
+  await page.keyboard.press('Enter')
+  t.eq(await kept(), ['planfile:cloud-app:dropbox'], 'then the sign-in and the keys are gone, and only those')
+  t.eq([(await states()).s3, await row('s3').locator(q('set-forget')).count()], [none, 0], 'and the row says so')
+
+  await row('nextcloud').locator(q('set-connect')).click()
+  await page.waitForSelector(q('fm-cloud-address'))
+  t.eq([await page.locator(q('settings')).count(), await page.locator(q('fm-cloud-bucket')).count()], [0, 0], '"Connect" goes on at the form for that service')
+  t.eq(await focused(page), 'fm-cloud-address', 'with the caret in it')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await menu(page, 'menu-settings')
+  await row('webdav').locator(q('set-connect')).click()
+  await page.waitForSelector(q('fm-server-go'))
+  t.eq(page.errors, [], 'no errors in the page')
   await page.context().close()
 }
 
@@ -101,7 +171,11 @@ async function about() {
   const pages = []
   page.context().on('page', (p) => pages.push(p))
   await menu(page, 'menu-about')
-  t.eq(await page.evaluate(() => document.activeElement.getAttribute('data-test')), 'set-about', '"About and updates" opens the same sheet at its last part')
+  t.eq(await focused(page), 'set-tab-about', '"About and updates" opens the window at that tab')
+  t.eq(await page.isChecked(q('set-auto')), false, 'a browser driven by a program does not look for new versions')
+  await page.check(q('set-auto'))
+  t.eq(await page.evaluate(() => window.planfile.updates.info.auto), true, 'until it is switched on here')
+  await page.uncheck(q('set-auto'))
   t.eq(await page.textContent(q('set-version')), APP_VERSION, 'the version')
   t.eq(await page.locator(q('set-update')).count(), 0, 'nothing to update to yet')
   github.down = true
@@ -111,7 +185,7 @@ async function about() {
   await page.click(q('set-check'))
   await page.waitForSelector(q('set-update'))
   t.eq([await page.textContent(q('set-latest')), await page.locator(q('set-error')).count()], ['Planfile 99.0.0 is available.', 0], 'a new version is found without a connected file')
-  for (const [button, url] of [['set-notes', '/releases/tag/v99.0.0'], ['set-home', ''], ['set-report', '/issues/new']]) {
+  for (const [button, url] of [['set-page-notes', '/releases/tag/v99.0.0'], ['set-page-home', ''], ['set-page-report', '/issues/new']]) {
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.click(q(button))])
     await opened.waitForLoadState()
     t.eq([opened.url(), await opened.evaluate(() => window.opener)], ['https://github.com/2f8e/planfile' + url, null], button + ' opens its page')
@@ -131,7 +205,7 @@ const run = async (what, fn) => {
     t.ok(false, what + ' stopped: ' + err.message)
   }
 }
-await Promise.all([run('settings', settings), run('sign-ins', logins), run('about', about)])
+await Promise.all([run('settings', settings), run('tabs', tabs), run('phone', phone), run('connections', connections), run('about', about)])
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })
 t.done()

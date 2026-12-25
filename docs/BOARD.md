@@ -96,7 +96,8 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()`, `saveNow()` |
+| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `openUpdate()`, `openImport()`, `saveNow()` |
+| settings | `settings.js`, `settingstabs.js`, `src/css/settings.css` | `openSettings(tab)`, `openAbout()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
 `actions.js`, `markdown.js`, `import.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.
@@ -116,6 +117,10 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `openArchive()`: open the archive drawer. `archiveCards(cardIds)` (an array, one card or many) and
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
+- `openStore(id)`: open the file menu at the form for one storage: the id of a cloud service, or `webdav`.
+  `openUpdate()`: open the window that updates the app in the file.
+- `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`, `archive`, `about`), or at the
+  one that was open last. `openAbout()`: the same, at `about`. A new page is one entry of `TABS` in `settingstabs.js`.
 - `openImport()`: start the import of a board from an offidia file.
 - `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:
   "Save now" for a connected file, "Connect file" where there is no file yet, "Allow saving" where the browser wants

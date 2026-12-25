@@ -349,10 +349,10 @@ export function mountBoard(planfile, root) {
         if (writes) offer('workspace', 'editLabels', 'menu-labels', 'Labels…', 'tag', true)
         offer('workspace', 'openFileMenu', 'menu-file', 'File…', 'file', true)
         if (writes) offer('workspace', 'openImport', 'menu-import', 'Import boards from offidia…', 'upload', false)
-        offer('workspace', 'openSettings', 'menu-settings', 'Settings\u2026', 'settings', false)
+        offer('workspace', 'openSettings', 'menu-settings', 'Settings\u2026', 'gear', false)
         if (shown) offer('board', 'openArchive', 'menu-archive', 'Archive', 'archive', false)
         offer('help', 'openShortcuts', 'menu-shortcuts', 'Keyboard shortcuts', 'keyboard', false)
-        offer('help', 'openAbout', 'menu-about', 'About and updates', 'bolt', false)
+        offer('help', 'openAbout', 'menu-about', 'About and updates', 'info', false)
         rows.help.push(
           menuItem(
             'Diagnostics',

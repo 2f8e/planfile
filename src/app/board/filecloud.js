@@ -36,9 +36,10 @@ const SETUP = {
 
 /**
  * `tools`: { env(), stepFrame, fine, say(text), shut(refocus), saveFirst(env), place() } of the file menu.
+ * `first`: the service to begin with; without it the one in use, or the choice of all.
  * → a step: { el, refresh(env), focus, allowed(env), leave() }.
  */
-export function cloudStep(ctx, tools) {
+export function cloudStep(ctx, tools, first) {
   const file = ctx.planfile.file
   const { env, fine } = tools
   const body = h('div', { class: 'pf-fm-form' })
@@ -297,7 +298,7 @@ export function cloudStep(ctx, tools) {
   }
 
   const { at } = file.server
-  if (at && at.cloud) choose(at.cloud)
+  if (first || (at && at.cloud)) choose(first || at.cloud)
   else services()
   return { el, refresh() {}, focus: start(), allowed: (now) => !now.frozen && now.state !== 'readonly-newer', leave: () => turn.abort() }
 }

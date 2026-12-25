@@ -585,7 +585,7 @@ status.dirty                              // → false
 
 **A file in Dropbox or Google Drive** (`docs/DECISIONS.md` 44) is linked in the same way; `file.server.at` then has `cloud: 'dropbox'`, `'drive'`, `'nextcloud'` or `'s3'` (the last two: `docs/DECISIONS.md` 46), and `address` is `''`. `file.server.waits` is `null`, or `{ code, message, service }` when the page could not reach the file it belongs to at load; `file.retryCloud()` tries again.
 
-`file.cloud` is the sign-in: `services` (`[{ id, name, fields }]`), `info(id)` (`{ ready, signedIn }`), `begin(id, { key, secret })` (resolves with `{ url, code, show(), finish(code, signal) }`: `show()` opens the page of the service and needs a click; `finish()` ends the sign-in, with the code the person pasted when `code` is `''`), `list(id)` (`[{ id, name, modified, … }]`) and `signOut(id)`.
+`file.cloud` is the sign-in: `services` (`[{ id, name, fields }]`), `info(id)` (`{ ready, signedIn, known, app }`; `known`: something is kept for it in this browser), `begin(id, { key, secret })` (resolves with `{ url, code, show(), finish(code, signal) }`: `show()` opens the page of the service and needs a click; `finish()` ends the sign-in, with the code the person pasted when `code` is `''`), `list(id)` (`[{ id, name, modified, … }]`) `signOut(id)` (the keys stay) and `forget(id)` (the keys go too).
 
 **`file.connectCloud({ service, how, file, name })`** links to a file there and resolves with the status. `how` is `'link'` or `'open'` with `file` out of `list()`, or `'create'` with the `name` of a new file. `file.unlink()` also makes the page forget it.
 
@@ -809,7 +809,7 @@ status.fileName                           // → 'planfile.html'
 
 **`file.downloadCopy({ app })`** downloads this workspace with the app of the file text `app` instead of this page's own. It throws what `updateApp` throws for a text it cannot use.
 
-**`planfile.updates`** (`docs/DECISIONS.md` 45) knows about new versions. `info` is `{ current, version, newer, put, auto, at }`: the version this page runs, the latest release (or `null`), whether that is newer, whether its notice was put away, whether the page looks by itself, and when GitHub last answered. `check()` asks now; `load()` resolves with `{ version, build, text }`, whose `text` is a source for `updateApp`; `show()` opens the page of the release; `putAway()`; `setAuto(on)`. The event `update` says that `info` may have changed.
+**`planfile.updates`** (`docs/DECISIONS.md` 45) knows about new versions. `info` is `{ current, version, newer, put, auto, at }`: the version this page runs, the latest release (or `null`), whether that is newer, whether its notice was put away, whether the page looks by itself, and when GitHub last answered. `check()` asks now; `load()` resolves with `{ version, build, text }`, whose `text` is a source for `updateApp`; `show(what)` opens a page of the project: `'notes'` (the release, the default), `'home'` or `'report'`; `putAway()`; `setAuto(on)`. The event `update` says that `info` may have changed.
 
 1. It checks the source: it must have both code blocks, a build id and a schema at least as new as the data's. An older build is refused unless `force` is true; "older" is judged against the app in the file, not the running page, and the schema check comes first and cannot be forced. The same build is accepted, and handled like any other: the file is written and `reload-required` is emitted. (The command-line `update-app` writes nothing in that case.)
 2. It keeps a snapshot.

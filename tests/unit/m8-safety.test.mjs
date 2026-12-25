@@ -420,7 +420,7 @@ function run() {
       style: 'every inline style is a size, a position, a transform or a keyword, worked out from numbers',
       address: 'no source assigns an address (href, src, action), the blob of the "download the data" link on the boot error page aside',
       navigate: 'no source navigates the page or opens a window',
-      id: 'the element ids a source sets are two: pf-fm-why-<row> of the file menu, from the fixed list of its rows, and pf-opener-<count> of the layers, lent to the control that opened a popover: a count, nothing read from a record or typed by a person',
+      id: 'the element ids a source sets are three: pf-fm-why-<row> of the file menu, from the fixed list of its rows, pf-set-tab-<page> and pf-set-panel-<page> of Settings, from the fixed list of its pages, and pf-opener-<count> of the layers, lent to the control that opened a popover: a count, nothing read from a record or typed by a person',
       regexp: 'no pattern is built from anything but literals (new RegExp)',
       dialog: 'no source opens a browser dialog (rule 6)',
       network: 'no source of the interface talks to a network',
@@ -566,6 +566,7 @@ function run() {
         // control that has an id keeps it (the line stands under `if (!anchor.id)`), and a lent id goes when the
         // popover closes.
         if (f.name === 'popover.js' && line === "anchor.id = 'pf-opener-' + ++openers") return /\bif \(!anchor\.id\) \{\s*$/.test(f.plain.slice(0, f.plain.lastIndexOf('\n', m.index)))
+        if (f.name === 'settings.js' && (line === "el.id = 'pf-set-tab-' + tab.id" || line === "panel.id = 'pf-set-panel-' + tab.id")) return true
         return (f.name === 'filemenu.js' && line === "desc.id = 'pf-fm-why-' + row.id") || (f.name === 'boards.js' && line === 'edit.id = row.id') // the second is a field of the editor object, not of an element
       })
       scan(N.regexp, /\bnew\s+RegExp\s*\((?!\s*['"])/, 'plain')

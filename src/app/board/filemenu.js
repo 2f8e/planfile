@@ -252,7 +252,7 @@ export function mountFileMenu(ctx) {
         allowed: (now) => !now.frozen && now.state !== 'readonly-newer',
       }
     },
-    cloud: () => cloudStep(ctx, { env: bar.env, stepFrame, fine, say, shut, saveFirst, place: () => layers.place() }),
+    cloud: (service) => cloudStep(ctx, { env: bar.env, stepFrame, fine, say, shut, saveFirst, place: () => layers.place() }, service),
     server() {
       let busy = false
       let more = '' // what else can be done after a refusal: 'open' or 'create'
@@ -354,9 +354,9 @@ export function mountFileMenu(ctx) {
     },
   }
 
-  function enter(name) {
+  function enter(name, arg) {
     view = name
-    step = STEPS[name]()
+    step = STEPS[name](arg)
     whyId = null
     if (!offEscape) offEscape = layers.onEscape(() => leave(true))
     draw()
@@ -547,6 +547,11 @@ export function mountFileMenu(ctx) {
   bar.openers.cloud = () => {
     if (!menu) openMenu()
     if (menu) enter('cloud')
+  }
+  /** The form for one storage: the id of a cloud service, or 'webdav'. */
+  ctx.hooks.openStore = (id) => {
+    if (!menu) openMenu()
+    if (menu) enter(id === 'webdav' ? 'server' : 'cloud', id)
   }
   ctx.hooks.openFileMenu = openMenu
   mountImport(ctx)
