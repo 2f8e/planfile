@@ -11,6 +11,7 @@ import { APP_VERSION, SCHEMA } from '../core/version.js'
 import { fillData, readDataText } from '../platform/disk.js'
 import { createCloud } from '../platform/cloud.js'
 import { createDav } from '../platform/dav.js'
+import { createUpdates } from '../platform/updates.js'
 import { createDrafts } from '../platform/drafts.js'
 import { createFile } from '../platform/file.js'
 import { createHandleStore } from '../platform/handles.js'
@@ -163,6 +164,7 @@ function boot() {
     file,
     core: { mergeData, adoptExternal, diffData, keyBetween, parseDataText, serializeData, renderFile, extractDataText },
     journal,
+    updates: createUpdates({ current: APP_VERSION, changed: () => events.emit('update') }),
     on: events.on,
     whenReady,
   }
@@ -183,6 +185,7 @@ function boot() {
     }
     const late = held
     held = null
+    planfile.updates.start()
     for (const entry of late) events.emit(entry[0], entry[1])
     resolveReady()
   })

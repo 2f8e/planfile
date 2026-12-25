@@ -87,6 +87,7 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fs-callout { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--pf-hover); }
 .pf-fs-callout .pf-fs-text, .pf-fs-callout .pf-fs-lines { margin-bottom: 8px; }
 .pf-fs-callout > :last-child { margin-bottom: 0; }
+.pf-fs-callout .pf-check { margin-top: 10px; }
 .pf-fs-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; }
 .pf-fs-facts dt { color: var(--pf-muted); overflow-wrap: anywhere; }
 .pf-fs-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

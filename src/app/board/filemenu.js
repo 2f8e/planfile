@@ -542,6 +542,7 @@ export function mountFileMenu(ctx) {
     if (!menu) openMenu()
     if (menu) enter('server')
   }
+  bar.openers.update = () => sheets.update()
   bar.openers.cloud = () => {
     if (!menu) openMenu()
     if (menu) enter('cloud')

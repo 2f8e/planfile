@@ -13,6 +13,7 @@
 //                 null; offer: whether the server this page came from takes writes; host: that server; address;
 //                 waits: why this page could not reach its file in the cloud when it was loaded, or null }
 //   storageOff    the engine said `storage-unavailable`: some of the browser's storage failed (it does not say which)
+//   update        planfile.updates.info: { version, newer, put, … }, or missing
 //   skew          the payload of `clock-skew`, or null
 //   problems, orphans, journal   how many quarantine entries, orphan records and journal entries there are
 //   dismissed     the names of the notices the person has put away
@@ -302,6 +303,10 @@ const BY_OP = {
     E_MIGRATION: 'That copy was kept by a Planfile too old for this page to read, so it was not restored.',
     E_READONLY: 'Nothing was restored: this page can only show this workspace.',
   },
+  release: {
+    E_NOT_PLANFILE: 'What GitHub handed out is not that version of Planfile, so it was not used. Nothing was changed.',
+    E_SERVER_DOWN: sentence,
+  },
   update: {
     E_NOT_PLANFILE: 'That is not a Planfile file, so there is no app in it to take. Nothing was changed.',
     E_NEWER_SCHEMA: 'The app in the file you picked is too old for the data in this workspace. Nothing was changed; pick a newer Planfile file.',
@@ -385,6 +390,9 @@ function waitWords(env) {
   const why = errorWords(env.server.waits, 'cloud') || ''
   return (why ? why + ' ' : '') + (env.storageOff ? 'Changes made now are not in a file.' : 'Changes made now are kept in this browser, and are merged into the file once it is reached.') + ' This page may show an older state than the file has.'
 }
+
+/** Can the app in the connected file be replaced from this page? */
+export const canReplaceApp = (env) => (env.state === 'linked' || env.state === 'error') && !isAway(env) && !env.frozen
 
 /** The state of the file in words: { tone: 'ok' | 'busy' | 'warn' | 'bad', icon, title, text }. */
 export function statusWords(env) {
@@ -480,7 +488,9 @@ export function menuRows(env) {
   else if (st === 'unsupported') noUpdate = 'This browser cannot save into the file, so it cannot put a newer app into it. Chrome and Edge on a computer can.'
   else if (st === 'conflict') noUpdate = name + ' cannot be used right now, so the app in it cannot be replaced.'
   else if (st !== 'linked' && st !== 'error') noUpdate = 'Connect the file first: the newer app is put into the file itself.'
-  row('update', 'Update the app\u2026', 'bolt', noUpdate, more)
+  // With a newer version at hand the sheet has something to offer in any state: a copy that carries it.
+  const fresh = !!(env.update && env.update.newer)
+  row('update', 'Update the app\u2026', 'bolt', fresh && !shut ? null : noUpdate, { more: true, badge: fresh ? env.update.version : '' })
   row('journal', 'Conflict journal', 'text', null, { more: true, badge: env.journal > 0 ? String(env.journal) : '' })
   const bad = (env.problems || 0) + (env.orphans || 0)
   if (env.diagnostics) row('problems', 'Problems', 'pulse', null, { more: true, badge: bad > 0 ? String(bad) : '', hint: bad > 0 ? '' : 'none' })
@@ -498,7 +508,7 @@ export function menuRows(env) {
  *   4 connect, unsupported   there is no file to save into
  *   5 storage     the browser keeps no safety copies
  *   6 draft       unsaved changes of an earlier session wait for a decision
- *   7 reload      the app in the file was replaced: a reload runs it
+ *   7 update      there is a newer Planfile; or reload: the app in the file was replaced: a reload runs it
  *   8 problems    entries the app could not read, records that lost their place
  *   9 skew        the file holds changes dated in the future
  * A notice that was put away (`env.dismissed`) is left out; `all: true` keeps those too, marked `put: true`.
@@ -546,6 +556,7 @@ export function notices(env, { all = false } = {}) {
     const at = moment(env.draft.at, env.now)
     add('draft', 'info', 'history', 'Unsaved changes from an earlier session', (at ? 'were found (' + at + ').' : 'were found.') + (env.draft.baseMatches ? '' : ' They were made on another version of this file.'), ['restore', 'discard'])
   }
+  if (env.update && env.update.newer && !env.reload && !newer && !frozen) add('update', 'info', 'bolt', 'Planfile ' + env.update.version + ' is available.', 'This page runs version ' + env.update.current + '.', ['update', 'dismiss'])
   if (env.reload && !newer) add('reload', 'info', 'sync', 'The app in this file was updated.', 'Reload to use the new version.', ['reload'])
   const bad = env.problems || 0
   const lost = env.orphans || 0

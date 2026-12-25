@@ -44,7 +44,7 @@ export function mountFilebar(ctx) {
   const drawn = new Map() // banner name → { el, sig }
   const put = new Set() // the notices put away for this visit
   const watchers = []
-  const openers = { journal: null, server: null, cloud: null }
+  const openers = { journal: null, server: null, cloud: null, update: null }
   let reload = null // why a reload is asked for: 'app-updated', 'newer-schema' or 'app-changed'
   let storageOff = false
   let skew = null // { stamp, at, time } of the last clock-skew event
@@ -75,6 +75,8 @@ export function mountFilebar(ctx) {
       lost = store.orphans().length
     }
     const dismissed = Array.from(put)
+    const update = planfile.updates ? planfile.updates.info : null
+    if (update && update.put) dismissed.push('update')
     if (bad + lost > 0 && ctx.state.get('fileProblemsSeen') === bad + lost) dismissed.push('problems')
     return {
       state: st.state,
@@ -89,6 +91,7 @@ export function mountFilebar(ctx) {
       canPick: typeof window.showOpenFilePicker === 'function',
       canSavePick: typeof window.showSaveFilePicker === 'function',
       reload,
+      update,
       storageOff,
       skew,
       problems: bad,
@@ -171,12 +174,16 @@ export function mountFilebar(ctx) {
       ),
     discard: () => ctx.act('Discard unsaved changes', () => file.discardDraft(), explain('draft')),
     reload: () => window.location.reload(),
+    update: () => {
+      if (openers.update) openers.update()
+    },
     options: openMenu,
     details: () => {
       if (typeof ctx.showDiagnostics === 'function') ctx.showDiagnostics(true)
     },
     dismiss: (name) => {
-      if (name === 'problems') ctx.state.set({ fileProblemsSeen: bad + lost })
+      if (name === 'update') planfile.updates.putAway()
+      else if (name === 'problems') ctx.state.set({ fileProblemsSeen: bad + lost })
       else put.add(name)
       paint()
     },
@@ -194,6 +201,7 @@ export function mountFilebar(ctx) {
     restore: ['draft-restore', 'Restore'],
     discard: ['draft-discard', 'Discard'],
     reload: ['reload-now', 'Reload'],
+    update: ['file-update', 'Update\u2026'],
     options: ['banner-options', 'Other ways out'],
     details: ['banner-details', 'Show details'],
     dismiss: ['banner-dismiss', 'Got it'],
@@ -252,6 +260,7 @@ export function mountFilebar(ctx) {
   }
 
   planfile.on('status', paint)
+  planfile.on('update', paint)
   planfile.on('draft-found', paint)
   planfile.on('reload-required', (e) => {
     reload = (e && e.reason) || 'newer-schema'

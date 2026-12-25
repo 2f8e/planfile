@@ -4,7 +4,7 @@
 // underneath an open sheet: every sheet listens and redraws, and survives what it shows going away.
 import { bringBack, canPutBack, holdsValue, putBack } from './actions-file.js'
 import { button, fill, h, icon } from './dom.js'
-import { buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords } from './filewords.js'
+import { ago, buildWords, canReplaceApp, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords } from './filewords.js'
 import { extractParts } from '../../core/format.js'
 
 /** A file that is larger than this is not read: no Planfile or offidia file comes near it. */
@@ -433,6 +433,7 @@ export function mountSheets(ctx, bar) {
   // ---- updating the app ----
 
   function update() {
+    const updates = planfile.updates
     let picked = null // { name, text, build }
     let failed = ''
     let busy = false
@@ -452,6 +453,46 @@ export function mountSheets(ctx, bar) {
       }
       draw()
       if (sheet.isOpen()) root.focus()
+    }
+
+    /** Something that takes a while and may fail: what it says goes under the facts. */
+    async function wait(op, what, fn) {
+      if (busy) return
+      busy = true
+      failed = ''
+      draw()
+      try {
+        await fn()
+      } catch (err) {
+        failed = failure(err, op, what)
+      }
+      busy = false
+      draw()
+    }
+    const ask = () => wait('release', 'look for a new version', () => updates.check())
+    const load = () =>
+      wait('release', 'fetch the new version', async () => {
+        const got = await updates.load()
+        picked = { name: 'Planfile ' + got.version, text: got.text, build: got.build }
+      })
+    const copy = () =>
+      wait('update', 'make the copy', async () => {
+        file.downloadCopy({ app: picked.text })
+        layers.toast('A copy with the newer app and everything in this workspace was downloaded. Open that file from now on, in place of this one.', { key: 'file-update' })
+      })
+    const release = () => {
+      const { info } = updates
+      const auto = h('input', { type: 'checkbox', test: 'upd-auto', checked: info.auto, onchange: () => updates.setAuto(auto.checked) })
+      return h(
+        'div',
+        { class: 'pf-fs-callout', test: 'upd-release' },
+        para(info.newer ? 'Planfile ' + info.version + ' is available.' : info.at === 0 ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This page runs the newest version (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ').', 'upd-latest'),
+        h('div', { class: 'pf-fs-actions' },
+          info.newer && !picked && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
+          button('Check now', { class: 'pf-btn', test: 'upd-check', icon: 'sync', disabled: busy, onclick: ask }),
+          info.newer && button('What is new', { class: 'pf-btn', test: 'upd-notes', onclick: () => updates.show() })),
+        h('label', { class: 'pf-check' }, auto, h('span', null, 'Look for a new version twice a day. This asks github.com and sends nothing about your work.')),
+      )
     }
 
     async function go() {
@@ -487,6 +528,7 @@ export function mountSheets(ctx, bar) {
       const where = closedName(now.fileName || 'the file')
       fill(
         main,
+        updates ? release() : null,
         para('The Planfile app lives inside each file. To bring this file to a newer Planfile, pick any file that already carries the newer version, for example a freshly downloaded one. Only the app is taken from it: your boards, lists and cards stay exactly as they are, and a snapshot is kept first.', 'upd-intro'),
         h(
           'dl',
@@ -503,10 +545,11 @@ export function mountSheets(ctx, bar) {
         h(
           'div',
           { class: 'pf-fs-actions' },
-          picked && button('Update the app in ' + where, { class: 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : ''), test: 'upd-go', onclick: go }),
-          filePick(picked || failed ? 'Choose another file\u2026' : 'Choose a Planfile file\u2026', { test: 'upd-file', accept: '.html,.htm,text/html', icon: 'bolt', quiet: !!picked && verdict === 'newer', onFile }),
+          picked && !canReplaceApp(now) && button('Download a copy with this app', { class: 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : ''), test: 'upd-copy', icon: 'download', disabled: busy || verdict === 'older', onclick: copy }),
+          picked && canReplaceApp(now) && button('Update the app in ' + where, { class: 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : ''), test: 'upd-go', onclick: go }),
+          filePick(picked || failed ? 'Choose another file\u2026' : 'Choose a Planfile file\u2026', { test: 'upd-file', accept: '.html,.htm,text/html', icon: 'bolt', quiet: !!(updates && updates.info.newer) || !!picked && verdict === 'newer', onFile }),
         ),
-        para('Afterwards this page asks to be reloaded: the new app starts with the reload.', 'upd-after'),
+        para(canReplaceApp(now) ? 'Afterwards this page asks to be reloaded: the new app starts with the reload.' : 'This page cannot replace the app in its file right now. A downloaded copy carries the newer app and this workspace; use it in place of the old file.', 'upd-after'),
       )
     }
 

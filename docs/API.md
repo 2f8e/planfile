@@ -1,6 +1,6 @@
 # The Planfile engine API
 
-App version 0.1.0, schema 1.
+App version 0.2.0, schema 1.
 
 This document describes `window.planfile`, the one object through which an interface uses the Planfile engine: the record store, the file engine, a few pure functions, and events. The workbench in this repository uses nothing else, and the product interface that will replace it must not either.
 
@@ -30,7 +30,7 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 | Member | Value |
 | --- | --- |
-| `version` | The app version, a string such as `'0.1.0'`. |
+| `version` | The app version, a string such as `'0.2.0'`. |
 | `build` | The build id from the page's `planfile-build` meta element: `<version>+<12 hex digits>`. |
 | `schema` | The highest data schema this app understands, an integer. |
 | `store` | The record store ([section 4](#4-the-store)). |
@@ -42,9 +42,9 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 ```js browser
 await planfile.whenReady
-planfile.version              // → '0.1.0'
+planfile.version              // → '0.2.0'
 planfile.schema               // → 1
-planfile.build.startsWith('0.1.0+')   // → true
+planfile.build.startsWith('0.2.0+')   // → true
 Object.keys(planfile)         // → ['version', 'build', 'schema', 'store', 'file', 'core', 'journal', 'on', 'whenReady']
 planfile.file.status.state    // → 'unlinked'
 planfile.journal              // → []
@@ -807,6 +807,10 @@ status.fileName                           // → 'planfile.html'
 
 **`file.updateApp(sourceText, { force })`** replaces the app code in the linked file with the app of another Planfile file and keeps the data (`docs/SPEC.md` section 12.3). `sourceText` is the whole text of that other file.
 
+**`file.downloadCopy({ app })`** downloads this workspace with the app of the file text `app` instead of this page's own. It throws what `updateApp` throws for a text it cannot use.
+
+**`planfile.updates`** (`docs/DECISIONS.md` 45) knows about new versions. `info` is `{ current, version, newer, put, auto, at }`: the version this page runs, the latest release (or `null`), whether that is newer, whether its notice was put away, whether the page looks by itself, and when GitHub last answered. `check()` asks now; `load()` resolves with `{ version, build, text }`, whose `text` is a source for `updateApp`; `show()` opens the page of the release; `putAway()`; `setAuto(on)`. The event `update` says that `info` may have changed.
+
 1. It checks the source: it must have both code blocks, a build id and a schema at least as new as the data's. An older build is refused unless `force` is true; "older" is judged against the app in the file, not the running page, and the schema check comes first and cannot be forced. The same build is accepted, and handled like any other: the file is written and `reload-required` is emitted. (The command-line `update-app` writes nothing in that case.)
 2. It keeps a snapshot.
 3. It writes the source's app with this workspace's data and title, through the normal save path.
@@ -849,7 +853,7 @@ const source = await (await appHandle.getFile()).text()   // another Planfile fi
 const status = await planfile.file.updateApp(source)
 status.state     // → 'linked'
 reason           // → 'app-updated'
-planfile.version // → '0.1.0'
+planfile.version // → '0.2.0'
 ```
 
 ## 6. planfile.core

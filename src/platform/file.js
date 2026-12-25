@@ -1479,11 +1479,14 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   // ---- 10.7: new files, and browsers without pickers ----
 
   /** N1: the canonical file from the running app and the current data, as a download. Returns its text. */
-  function downloadCopy() {
+  function downloadCopy(options) {
     refuseStore()
+    // `app`: the text of a newer Planfile file. The copy then carries that app and this workspace.
+    const app = options && options.app
+    const render = app ? (dataText, title) => replaceApp(app, dataText, title, { currentBuild: page.build }) : canonical
     // S7 for a download: unchanged content goes out with the data text it came in with
     const unchanged = settle()
-    const text = unchanged ? canonical(base.dataText, titleOf(store.data())) : planSave(canonical).text
+    const text = unchanged ? render(base.dataText, titleOf(store.data())) : planSave(render).text
     if (unchanged) selfCheck(text, base.dataText) // S3: planSave() has checked the other one
     startDownload(downloadName(titleOf(store.data())), text)
     return text

@@ -16,7 +16,7 @@ The engine is:
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
 - the workbench (the Diagnostics screen) and the test suite.
 
-Version 0.1.0, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
+Version 0.2.0, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
 ## Build
 
@@ -87,7 +87,7 @@ tools/build.mjs        the build
 tools/test.mjs         the test runner
 tools/planfile.mjs     the command-line tool
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
-tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services)
+tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
 docs/                  the documents below
 dist/                  build output, not committed
@@ -128,7 +128,13 @@ In the file menu choose "Save to Dropbox or Google Drive…". This works from a 
 
 Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop saving to…".
 
-A page opened from your disk sends nothing over the network until you connect it to a server or a service.
+Apart from the check for a new version (next section), a page opened from your disk sends nothing over the network until you connect it to a server or a service.
+
+## New versions
+
+Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. "Update the app…" in the file menu fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
+
+To publish a version, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release. Pushes that leave the number alone only run the tests.
 
 ## What the tests do not prove
 
