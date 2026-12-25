@@ -360,6 +360,25 @@ function installPage() {
     if (/[\p{L}\p{N}]/u.test(rest) && !rest.startsWith(open)) out.say(where, what + ': the name leaves a direction mark open, and "' + esc(rest.slice(0, 30)) + '" after it is turned around')
   }
   /**
+   * A tooltip that lists `names` ("Ann, Bo"), without the marks that close what a name opened and left open
+   * (U+202C, U+2069): a board may put them behind such a name, in front of the comma and at the end, and it is the
+   * same list. Behind a name that opens nothing no mark is taken, and a text that is not the list of these names
+   * comes back as it is. (Whether a name that turns the words after it IS closed is asked by `closedIn`.)
+   */
+  const unclosed = (text, names) => {
+    if (typeof text !== 'string') return text
+    let at = 0
+    let out = ''
+    for (let i = 0; i < names.length; i++) {
+      const next = (i ? ', ' : '') + names[i]
+      if (!text.startsWith(next, at)) return text
+      at += next.length
+      out += next
+      if (/[\u202a-\u202e\u2066-\u2068]/.test(names[i])) while (text[at] === '\u202c' || text[at] === '\u2069') at++
+    }
+    return out + text.slice(at)
+  }
+  /**
    * On the screen: a word of the app's own that stands after a name in `el` is written from left to right (its
    * first letter lies left of its last). A name with U+202E left open turns the words after it too.
    */
@@ -579,12 +598,12 @@ function installPage() {
           const names = facesOk(out, where, fx, card.id, box, 'card-face')
           if (names) {
             const joined = names.join(', ')
-            out.add(where, 'the tooltip of the faces', box.getAttribute('title'), joined)
+            out.add(where, 'the tooltip of the faces', unclosed(box.getAttribute('title'), names), joined)
             out.add(where, 'the name of the faces for a screen reader', box.getAttribute('aria-label'), (names.length === 1 ? 'Member: ' : 'Members: ') + joined)
             const more = one('card-face-more', box)
             if (names.length > 3) {
               out.add(where, 'the count of the faces not shown', more && more.textContent, '+' + (names.length - 3))
-              out.add(where, 'the tooltip of that count', more && more.getAttribute('title'), names.slice(3).join(', '))
+              out.add(where, 'the tooltip of that count', more && unclosed(more.getAttribute('title'), names.slice(3)), names.slice(3).join(', '))
             } else if (more) out.say(where, 'a count of faces not shown, and all are shown')
             names.forEach((name, i) => {
               const row = fx.rows.find((r) => r.member === ids[i])
