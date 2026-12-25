@@ -411,11 +411,14 @@ try {
     await T('toast-action').click()
     await until(page, () => window.__b.model().old.length === 0)
     t.eq([await log(page), (await B(page, 'model')).open.map((x) => x[1])], [['undo:Archive board'], ['Alpha', 'Beta two', 'Gamma', 'Delta', 'Epsilon']], '"Undo" in the toast opens it again, at its place')
+    // (A press on a toast is no press outside the switcher: tests/browser/m8-shell.test.mjs.)
+    const relisted = await until(page, (id) => window.__b.options().some((o) => o[0] === id), bId)
+    t.eq([await B(page, 'count', 'board-menu'), relisted, (await B(page, 'options')).map((o) => o[1]), (await B(page, 'focus'))[0]], [1, true, ['Alpha', 'Beta two', 'Gamma', 'Delta', 'Epsilon'], 'board-option'], 'the switcher is still open after that press, the board is back in its rows, and the focus is on a row again')
     await writes(page)
 
     // delete from the row, and undo
     await hush()
-    await T('board-picker').click()
+    t.eq([await B(page, 'count', 'board-menu'), (await B(page, 'focus'))[0]], [1, 'board-option'], 'nor does closing the toasts close the switcher, or take the focus from its rows')
     await of(a, 'board-option-menu').click()
     await of(a, 'board-delete').click()
     await until(page, () => window.__b.options().length === 4)
@@ -429,9 +432,12 @@ try {
     await T('toast-action').click()
     await until(page, (id) => !!window.planfile.store.get(id), a)
     t.eq([await log(page), await B(page, 'holds', a), (await B(page, 'model')).open[0]], [['undo:Delete board'], [2, 3, 2], [a, 'Alpha']], 'Undo brings back the board, its lists, cards and checklist items, in one step')
+    const listed = await until(page, (id) => window.__b.options().some((o) => o[0] === id), a)
+    t.eq([await B(page, 'count', 'board-menu'), listed, (await B(page, 'options')).map((o) => o[1])], [1, true, ['Alpha', 'Beta two', 'Gamma', 'Delta', 'Epsilon']], 'and the switcher, still open, shows it in its rows again')
 
-    // changes from elsewhere while the switcher is open
+    // changes from elsewhere while the switcher is open: a switcher opened afresh
     await hush()
+    await page.keyboard.press('Escape')
     await T('board-picker').click()
     await elsewhere(page, ['update', g, { name: 'Gamma elsewhere' }])
     await until(page, (id) => window.__b.options().some((o) => o[0] === id && o[1] === 'Gamma elsewhere'), g)
@@ -882,8 +888,18 @@ try {
       return [top.scrollWidth <= top.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, name.scrollWidth > name.clientWidth, name.getBoundingClientRect().width >= 80]
     })
     t.eq(bar, [true, true, true, true], 'at 360 px the top bar does not overflow: a board name of one very long word is cut short and keeps room to be read')
-    const controls = await sizes(['board-picker', 'undo', 'redo', 'app-menu'])
-    t.ok(controls.every(([w, h, inside]) => w >= 40 && h >= 40 && inside), 'the switcher button and the tools are all in the bar, 40 px or more for a finger', JSON.stringify(controls))
+    // At 480 px and under, Undo and Redo are the first two rows of the "⋯" menu (tests/browser/m8-shell.test.mjs):
+    // the bar keeps the switcher and "⋯", and the two rows are as easy to hit as the buttons were.
+    const controls = await sizes(['board-picker', 'app-menu'])
+    t.ok(controls.every(([w, h, inside]) => w >= 40 && h >= 40 && inside), 'the switcher button and "⋯" are in the bar, 40 px or more for a finger', JSON.stringify(controls))
+    t.eq(await inPage(page, () => ['undo', 'redo'].map((name) => document.querySelector('[data-test="' + name + '"]').getClientRects().length)), [0, 0], 'Undo and Redo are not in the bar at 360 px')
+    await T('app-menu').tap()
+    await page.waitForFunction(() => !!document.querySelector('[data-test="menu-undo"]'))
+    await still(page, 'app-menu-list')
+    const steps = await sizes(['menu-undo', 'menu-redo'])
+    t.ok(steps.every(([w, h, inside]) => w >= 40 && h >= 40 && inside), 'they are the first two rows of the "⋯" menu, 40 px or more for a finger', JSON.stringify(steps))
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('[data-test="app-menu-list"]'))
     t.eq(await B(page, 'top'), { brand: null, workspace: null, board: LONG, picker: true, title: LONG + ' · A workspace with a rather long name' }, 'the workspace gives its room to the board (it heads the switcher instead)')
 
     await T('board-picker').tap()
@@ -909,6 +925,13 @@ try {
       return [box.scrollWidth <= box.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, rows.length, rows.every((r) => r.left >= 0 && r.right <= window.innerWidth), hit.every((r) => r.width >= 40 && r.height >= 40)]
     })
     t.eq(sheet, [true, true, 3, true, true], '"Manage boards" fits 360 px: no row runs out of the screen, the long name is cut short, the icon buttons are finger-sized')
+    // The description of a board is a box to write in: a finger gets its 40 px there too.
+    const fields = await inPage(page, () =>
+      Array.from(document.querySelectorAll('[data-test="boards-sheet"] [data-test="board-row-desc"]'))
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => Math.round(el.getBoundingClientRect().height * 10) / 10),
+    )
+    t.ok(fields.length === 3 && fields.every((height) => height >= 40), 'and so is the description field of every board, written in or not: 40 px or more', JSON.stringify(fields))
     await of(fx.ids.b, 'board-row-down').tap()
     await until(page, () => window.__b.rows('boards-list')[2][1] === 'Beta')
     t.eq([await log(page), (await B(page, 'rows', 'boards-list')).map((x) => x[0])], [['local:Move board'], [fx.ids.a, fx.ids.g, fx.ids.b]], 'a tap on the arrow moves the board')
@@ -927,7 +950,23 @@ try {
     await touch('touchEnd')
     await until(page, () => window.__log.length === 2)
     t.eq([await log(page), (await B(page, 'rows', 'boards-list')).map((x) => x[0]), (await B(page, 'model')).open.map((x) => x[0])], [['local:Move board'], [fx.ids.g, fx.ids.a, fx.ids.b], [fx.ids.g, fx.ids.a, fx.ids.b]], 'a finger on the grip drags the row: it lands behind the board it was let go on, in one transaction, and the sheet did not scroll away under it')
-    await page.waitForTimeout(600) // a tap in the same instant as the end of a drag is not a tap to the browser
+    // A finger that is still moving when it lets go (no rest after the last move), and a tap at once after it: the
+    // tap is a tap, because the page takes the moves of the drag (boards.js). Without that the tap gave the page its
+    // pointer events and no click, for some two thirds of a second after the drop (measured; that the browser has a
+    // fling to run out is the likely reason, a reading).
+    const from = await center(of(fx.ids.a, 'board-grip'))
+    const last = await center(of(fx.ids.b, 'board-row'))
+    await touch('touchStart', from.x, from.y)
+    for (let i = 1; i <= 6; i++) {
+      if (i > 1) await page.waitForTimeout(30)
+      await touch('touchMove', from.x, from.y + ((last.box.y + last.box.height - 6 - from.y) * i) / 6)
+    }
+    await touch('touchEnd')
+    const flicked = await until(page, () => window.__log.length === 3)
+    const order = (await B(page, 'rows', 'boards-list')).map((x) => x[0])
+    await of(fx.ids.a, 'board-row-up').tap()
+    const tapped = await until(page, (id) => window.__b.rows('boards-list')[1][0] === id, fx.ids.a, 3000)
+    t.eq([flicked, order, tapped, await log(page), (await B(page, 'rows', 'boards-list')).map((x) => x[0])], [true, [fx.ids.g, fx.ids.b, fx.ids.a], true, ['local:Move board', 'local:Move board'], [fx.ids.g, fx.ids.a, fx.ids.b]], 'a finger that lets go while still moving drops the row, and a tap on its arrow right after is a tap: the board moves back')
     await T('boards-close').tap()
     await see(page, 'count', ['boards-sheet'], 0, 'a tap on the close button closes the sheet')
 

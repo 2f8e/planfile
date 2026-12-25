@@ -51,6 +51,30 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 }
 .pf-slot, .pf-group { display: flex; align-items: center; gap: 2px; }
 .pf-slot:empty { display: none; }
+/* What gives way when the bar gets tight, among the tools that stand in the slot (boards.css says it for the names
+   on the left: the description goes first, the name of the board last). After the description it is the filter
+   field (filter.js), from its 200 px down to 140; then the name of the workspace; and only when neither has
+   anything left to give, the word of the "Group" control (lists.js). That word is whole or it is folded away
+   (pf-folded: render.js, fitTop), never a stump ("Gro…"): the control itself does not shrink. Folded, and on a
+   window too narrow for the word (900 px and under, below), the word is out of sight and still what the control
+   is called: clipped, never `display: none`, which would take the name of the control away with the word.
+   The field can give way because the row it stands in is a grid here, whose first column may be anything between
+   the two widths. The second column is as wide as the words of the "Filter" button, said outright (max-content): a
+   column left to itself (auto) is as narrow as the least width of what stands in it, and a button that is given
+   one (the 40 px of a finger, below) would give up half of what the field gives up and let its words run out of it.
+   Up to 760 px, where there is no workspace in the bar, the field keeps the width that its own rule gives it
+   (menus.css). */
+.pf-top > .pf-slot > .pf-lanes-btn { flex: none; }
+.pf-top > .pf-slot > .pf-lanes-btn.pf-folded > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+@media (min-width: 761px) {
+  .pf-top { --pf-filter-min: 140px; }
+  .pf-top > .pf-slot > .pf-filter { flex: 0 1000000000000 auto; } /* (between the description and the workspace: boards.css) */
+  .pf-top .pf-filter-bar { display: grid; grid-template-columns: minmax(var(--pf-filter-min), 200px) max-content; }
+  .pf-top .pf-filter-bar > .pf-filter-field { width: auto; }
+}
+@media (max-width: 900px) {
+  .pf-top > .pf-slot > .pf-lanes-btn > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
 
 /* ---- the file chip and the banners ---- */
 .pf-file { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; margin: 0 6px; padding: 0 10px 0 8px; border-radius: 14px; background: var(--pf-glass); color: var(--pf-on-board); font-size: 13px; white-space: nowrap; }
@@ -58,6 +82,17 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 .pf-file-text { font-weight: 600; }
 .pf-file-name { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; } /* 0.82 fell to 4.49 to 1 on the pressed chip of the dark theme */
 .pf-file-name:empty { display: none; }
+/* The name of a connected file is the first thing in the bar to give way, before the description (boards.css): from
+   its 26 characters down to 60 px (seven or eight of them, the last an ellipsis), the title of the chip having it
+   whole. The words of the chip ("Saving paused") are never cut. The chip is a grid there, so that its least width
+   is its own: its icon, its words, that much of the name, the arrow. render.js (fitTop) counts what the name still
+   holds as room that is free. Up to 900 px the chip is its icon alone (boards.css). (A name of six or seven
+   characters is narrower than those 60 px and has them all the same: some 15 px of the chip are empty then.) */
+@media (min-width: 901px) {
+  /* (the least width is said in the rule that makes the chip give way, and nowhere else: where a browser does not
+     read this rule, render.js finds no least width and counts on nothing from the name) */
+  .pf-top > .pf-file:has(> .pf-file-name:not(:empty)) { --pf-file-min: 60px; display: inline-grid; grid-auto-flow: column; grid-template-columns: auto auto minmax(var(--pf-file-min), auto) auto; flex: 0 1000000000000000000000000 auto; min-width: auto; }
+}
 .pf-file[data-save="saving"] .pf-i { animation: pf-spin 0.9s linear infinite; }
 .pf-file[data-save="dirty"] .pf-i { stroke-width: 7; color: #ffd66b; }
 .pf-file[data-state="unlinked"], .pf-file[data-state="unsupported"], .pf-file[data-state="needs-permission"] { background: var(--pf-chip-warn); color: var(--pf-on-chip-warn); }
@@ -251,9 +286,6 @@ img.pf-cover { height: 96px; }
 }
 .pf-canvas[data-lanes] > .pf-list[data-dragging] { border-radius: var(--pf-r-list); background: var(--pf-slot-board); }
 .pf-canvas[data-lanes] > .pf-list[data-dragging]::before { content: none; }
-@media (max-width: 900px) {
-  .pf-lanes-btn > span { display: none; }
-}
 @media (max-width: 600px) {
   /* the choice is a row of the "⋯" menu there */
   .pf-lanes-btn { display: none; }
@@ -302,7 +334,20 @@ img.pf-cover { height: 96px; }
 .pf-menu-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-menu-head { padding: 6px 8px 4px; color: var(--pf-muted); font: 600 12px/16px var(--pf-font); }
 .pf-menu-rule { margin: 6px 0; border: 0; border-top: 1px solid var(--pf-line); }
-.pf-layers > .pf-toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+/* A popover that is taller than its room scrolls inside itself. Where more of it lies above or below, a mark at
+   that edge says so: popover.js lays .pf-more over the edge while there is more. The rows fade out towards a line
+   there; forced colours, which paint no gradient, keep the line. */
+.pf-layers > .pf-more { position: fixed; z-index: 3; height: 24px; border: 0 solid var(--pf-line-strong); pointer-events: none; }
+.pf-more[data-edge="down"] { border-bottom-width: 2px; border-radius: 0 0 10px 10px; background: linear-gradient(to top, var(--pf-surface), transparent); }
+.pf-more[data-edge="up"] { border-top-width: 2px; border-radius: 10px 10px 0 0; background: linear-gradient(to bottom, var(--pf-surface), transparent); }
+/* A list inside a popover that scrolls by itself (the members of a picker) keeps a drag to itself: its own rule. In a
+   popover that is cut it hands the drag on, once it is at its end, to the popover: else what lies under the cut
+   could not be reached by a finger on the rows. The drag ends with the popover. */
+.pf-pop[data-cut] { overscroll-behavior: contain; }
+.pf-pop[data-cut] * { overscroll-behavior: auto; }
+/* A toast is as wide as its words, up to the 560 px of this box (on a phone: the window less a margin). popover.js
+   lifts the box, with a transform of its own, above what the toasts must not lie over. */
+.pf-layers > .pf-toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(560px, calc(100vw - 32px)); pointer-events: none; }
 .pf-toast { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--pf-toast); color: var(--pf-on-toast); box-shadow: var(--pf-shadow-pop); pointer-events: auto; animation: pf-rise 0.16s ease-out; }
 .pf-toast > .pf-i { width: 18px; height: 18px; color: var(--pf-toast-ok); }
 .pf-toast[data-kind="error"] > .pf-i { color: var(--pf-toast-bad); }
@@ -350,6 +395,11 @@ img.pf-cover { height: 96px; }
   .pf-list[data-collapsed] > .pf-list-head { min-height: 48px; padding: 4px 12px 4px 4px; gap: 8px; }
   .pf-layers > .pf-toasts { bottom: 8px; width: calc(100vw - 16px); }
 }
+/* A narrow phone: the board's name gets the room of Undo and Redo, which are the first two rows of the "⋯" menu
+   there (render.js reads this rule when it builds the menu). */
+@media (max-width: 480px) {
+  .pf-top > .pf-steps { display: none; }
+}
 /* A finger needs 40 px to land on. */
 @media (pointer: coarse) {
   /* The general rule: what is pressed or typed in is 40 px or more each way, whichever module it belongs to. It is
@@ -391,6 +441,11 @@ img.pf-cover { height: 96px; }
 /* ---- sheets: dialogs and drawers (src/app/board/popover.js) ---- */
 .pf-scrim { position: fixed; inset: 0; z-index: 1; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px 24px; overflow-y: auto; background: var(--pf-scrim, rgba(9, 14, 24, 0.6)); animation: pf-fade 0.12s ease-out; }
 .pf-scrim[data-kind="drawer"] { padding: 0; justify-content: flex-end; align-items: stretch; overflow: hidden; }
+/* While a toast is up where the sheet on top stands, the room of that sheet ends above the toast: nothing of the
+   sheet lies under it. The shade goes on underneath, as a border of its own colour as high as the toasts need
+   (popover.js, room(), sets the width): the board stays shaded there, and a press beside a toast is a press on the
+   shade. */
+.pf-scrim { border: 0 solid var(--pf-scrim, rgba(9, 14, 24, 0.6)); background-clip: padding-box; }
 .pf-sheet { position: relative; flex: none; width: min(560px, 100%); border-radius: 14px; background: var(--pf-surface); color: var(--pf-text); box-shadow: var(--pf-shadow-pop); font: 14px/20px var(--pf-font); }
 .pf-app .pf-sheet:focus { outline: 0; }
 .pf-sheet[data-size="small"] { width: min(400px, 100%); }
@@ -420,4 +475,7 @@ img.pf-cover { height: 96px; }
   .pf-app .pf-top > .pf-file { border-width: 1px; } /* (a finger's see-through border of 6 px would be painted whole) */
   .pf-app [aria-pressed="true"].pf-tick, .pf-app [aria-checked="true"].pf-tick, .pf-app [aria-checked="true"].pf-lab-swatch { border-width: 3px; }
   .pf-app input:focus, .pf-app select:focus, .pf-app textarea:focus { outline: 2px solid Highlight !important; outline-offset: -2px; }
+  .pf-app .pf-more { height: 6px; border-style: dashed; border-color: CanvasText; border-radius: 0; }
+  .pf-app .pf-more[data-edge="down"] { border-bottom-width: 4px; }
+  .pf-app .pf-more[data-edge="up"] { border-top-width: 4px; }
 }

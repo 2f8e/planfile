@@ -400,7 +400,9 @@ export function mountSelect(ctx) {
     if (!bar || !bar.dock.isConnected) return
     const toasts = layers.el.querySelector('.pf-toasts')
     let need = 0
-    if (toasts && toasts.firstElementChild) need = Math.ceil(window.innerHeight - toasts.getBoundingClientRect().top) + TOAST_GAP
+    // (Where they rest, by the layout: while a popover is open the layers hold them above it, which calls for no
+    // room here.)
+    if (toasts && toasts.firstElementChild) need = Math.ceil(window.innerHeight - toasts.offsetTop) + TOAST_GAP
     bar.room.style.height = ''
     if (need > bar.room.offsetHeight) bar.room.style.height = need + 'px'
   }
@@ -519,7 +521,7 @@ export function mountSelect(ctx) {
         view = { box, anchor: anchorEl, refresh: build(box) }
         view.refresh()
       },
-      { test: opts.test, role: opts.role, focus: opts.focus },
+      { test: opts.test, role: opts.role, focus: opts.focus, side: 'above' },
     )
     if (view && !view.box.isConnected) view = null // the same button again: that closed it
     placeView()
@@ -531,8 +533,6 @@ export function mountSelect(ctx) {
   function placeView() {
     if (!view || !view.box.isConnected) return
     layers.place()
-    const top = view.anchor.getBoundingClientRect().top - view.box.offsetHeight - POP_GAP
-    view.box.style.top = Math.max(POP_EDGE, top) + 'px'
   }
   const closeView = (refocus) => {
     const mine = view && view.box.isConnected

@@ -475,6 +475,7 @@ export function mountBoards(ctx) {
     const off = () => {
       if (me.press === press) me.press = null
       for (const [type, fn] of listeners) grip.removeEventListener(type, fn)
+      grip.removeEventListener('touchmove', taken)
     }
     const move = (e) => {
       if (e.pointerId !== press.pointerId) return
@@ -497,9 +498,19 @@ export function mountBoards(ctx) {
       if (drop) ctx.act('Move board', () => moveBoard(store, drag.id, next ? next.getAttribute('data-id') : null))
       paintSheet()
     }
+    // The moves of a finger's drag are taken by the page, as the canvas takes them (drag.js). What was measured
+    // without that (tests/browser/m8-boards.test.mjs): a finger that lets go while it is still moving, and a tap
+    // at once after it, gave the page its pointer events and no click: the close button of the sheet, pressed
+    // right after a drop, did nothing. A finger that rests 150 ms before it lifts cures it, and so does taking
+    // the moves. The likely reason, a reading and not a thing seen: the browser has a fling to run out and takes
+    // the next tap for the hand that stops it, although the grip has `touch-action: none`.
+    const taken = (e) => {
+      if (me.drag) e.preventDefault()
+    }
     const listeners = [['pointermove', move], ['pointerup', () => stop(true)], ['pointercancel', () => stop(false)]]
     press.stop = stop
     for (const [type, fn] of listeners) grip.addEventListener(type, fn)
+    grip.addEventListener('touchmove', taken, { passive: false })
     try {
       grip.setPointerCapture(event.pointerId)
     } catch (err) {

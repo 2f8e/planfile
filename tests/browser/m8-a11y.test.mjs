@@ -328,6 +328,7 @@ function installAudit() {
     }
     for (const el of root.querySelectorAll('[role="menu"]')) {
       if (usable(el) && !el.querySelector('[role^="menuitem"]')) bad.push(tag(el) + ': a menu without a menu item')
+      if (usable(el) && !nameOf(el)) bad.push(tag(el) + ': a menu without a name')
     }
     for (const el of root.querySelectorAll('[role="dialog"]')) {
       if (!usable(el)) continue

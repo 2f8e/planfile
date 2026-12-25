@@ -133,6 +133,60 @@ change made here, so that Undo never takes back a later action: every "done, Und
 follows the same rule),
 `ctx.layers` (`open` for popovers, `sheet` for dialogs and drawers, `toast`, `onEscape`, `modalOpen`).
 
+What the layers see to themselves, so that no module has to (`popover.js`):
+
+- **Where a popover opens.** Under its anchor with a gap of 4 px where it fits, else above it, else beside it (right
+  before left), and where no side has room, whole in the window and over its anchor. A popover that hangs on the
+  board never lies over the top bar; one of the bar stays under its button. A module whose popover has to stand
+  on one side whatever would fit says so when it opens it (`side: 'above'`, the one side there is: the pickers of
+  the bar of selected cards); the layers put it there and keep it there, a module never moves the box itself, and
+  so the layers know where it stands when they place the toasts. `place()`, after its contents changed
+  size, goes by the same rule. One that is taller than its room is cut to the room and scrolls inside itself, and a
+  mark at its edge (`.pf-more`: a fade towards a line) says where more lies. While it is cut it says so
+  (`data-cut`), and a list inside it that scrolls by itself (the members of a picker) hands a drag on to it at its
+  own end: a finger on the rows reaches what lies under the cut.
+- **What a popover is called.** Every popover has an accessible name, and no module has to pass one. A popover
+  that names itself in `build` (`aria-label`: the pickers) keeps that name. Any other is named after the control
+  that opened it, by reference (`aria-labelledby`; a control without an id is lent one while the popover is open):
+  the menu of "More" is "More", and the menu of "Group: Label" says so. The same words stand beside the reference
+  (`aria-label`), for a control that leaves the page under its open popover. Where no control opened it (the card
+  menu, asked for on a tile by a key or the right mouse button), the popover has the name its module passes
+  (`opts.label`: "Card actions", as the pencil of the tile is called).
+- **Toasts.** A toast stays 4 s, and 60 ms more for every character over 40, 12 s at most; with a button, 8 s at
+  least; its clock stands while the pointer is over it or the focus in it. An error stays until it is closed. Three
+  are up at most, two at 600 px and under: the oldest that is no error goes when another comes. The limit takes no
+  error off the screen: errors alone can be four, and only a fifth takes the oldest. From 601 px up a toast is as
+  wide as its words, up to 560 px.
+- **What a toast never lies over.** The sheet on top ends above the toasts (one rule for every sheet, beside
+  `.pf-scrim` in `board.css`). The toasts sit above the open popover (held there by a `transform` on `.pf-toasts`:
+  who asks where the toasts rest reads the layout, `offsetTop`, not the painted box); where there is no room for
+  that (a menu as tall as a phone), the popover ends above them. The bar of selected cards keeps its own room
+  under itself (`select.js`). A press on a toast is no press outside the popover: the popover stays open, and the
+  keyboard goes back into it when the toast has gone.
+- **Undo and Redo say which step.** In the top bar each button tells the pointer what it would do, "Undo: Move
+  card (Ctrl+Z)" (`store.undoLabel`, `store.redoLabel`); its name stays "Undo (Ctrl+Z)". At 480 px and under the
+  two leave the bar and are the first two rows of the "⋯" menu, in the same words ("Undo: Move card"), switched
+  off when there is nothing to take back.
+- **Who gives way in a tight bar.** The name of the file in its chip first of all, from its 26 characters down to 60
+  px (the title of the chip has it whole, and the words of the chip, "Saving paused", are never cut); then the
+  description of the board; then the filter field, from its 200 px down to 140 (the "Filter" button beside it keeps
+  its words: its column is `max-content`, since a button with a least width, the 40 px of a finger, would shrink to
+  that in a column left to itself); then the name of the workspace,
+  which is cut short and, under 64 px, taken out; then the word of the "Group" control; the name of the board last.
+  The first four are the style sheets' (`boards.css`, and the top-bar part of `board.css` for the chip and the
+  field; the shrink factors are a million apart, because a name that loses a hundredth of a pixel shows its
+  ellipsis). The "Group" control does not shrink: its word is whole, or it is folded away (`pf-folded`, set by
+  `fitTop` in `render.js`) and the control is its icon in 42 px, the word still its name. It is folded when the
+  workspace has left the bar and nothing has room left to give, and it is the first to come back, once the free room
+  holds all of it with 20 px to spare. (As a shrinking item it took a share of what the description gave up, a hair,
+  and that hair cut its word: "Gro…".) With the file not connected, "Group: Members" is whole from 1024 px up. The
+  widest chip there is (a connected file with a long name, saving paused) leaves the name of the board whole at 1024
+  px, "Group" and "Group: Label" whole too, and "Group: Members" as its icon. Under 901 px the word is out of sight
+  by the style sheet, the same way: clipped, never `display: none`, so that it stays what the control is called.
+  `fitTop` looks when a width has changed, a layout after the style sheets have: for that one layout the box of the
+  workspace keeps a least width (28 px in `boards.css`: what cannot shrink in it), so that the name of the board
+  gives way and nothing lies over it, whatever takes the room (the text spacing of WCAG 1.4.12 too).
+
 ### Working in parallel
 
 Several owners build at the same time, and a build bundles every module: a half-written file of one owner breaks

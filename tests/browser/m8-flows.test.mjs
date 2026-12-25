@@ -1511,6 +1511,10 @@ try {
       },
     })
     // labels.js
+    // A press on a toast is no press outside a popover (tests/browser/m8-shell.test.mjs): after "Undo" in the toast
+    // of the first round "Labels" is still open, the label back in its rows. Escape closes it for the next round,
+    // which opens it from the "⋯" menu again.
+    let labelsOpen = true
     await site('a label deleted in "Labels"', {
       label: 'Delete label',
       text: 'Deleted the label \u201cbug\u201d, which was on 1 card',
@@ -1519,6 +1523,13 @@ try {
         await d.T('menu-labels').click()
         await p.locator(q('label-row') + '[data-id="' + bug + '"] ' + q('label-open')).click()
         await d.T('label-delete').click()
+      },
+      tidy: async () => {
+        if (!labelsOpen) return
+        labelsOpen = false
+        t.eq(await until(p, (id) => !!document.querySelector('[data-test="label-row"][data-id="' + id + '"]'), bug), true, 'a label deleted in "Labels": after "Undo" in the toast "Labels" is still open, with the label back in its rows')
+        await d.press('Escape')
+        t.eq(await until(p, () => !document.querySelector('[data-test="label-row"]')), true, 'a label deleted in "Labels": Escape closes "Labels"')
       },
     })
     // dialog.js
@@ -1584,17 +1595,32 @@ try {
       await p.locator('[data-id="' + id + '"] ' + q('board-option-menu')).click()
       await d.T(row).click()
     }
+    // A press on a toast is no press outside a popover (tests/browser/m8-shell.test.mjs): after "Undo" in the toast
+    // of the first round the switcher is still open, the board back in its rows. Escape closes it for the next
+    // round, which opens it with its button again.
+    const stillOpen = (name, id) => {
+      let first = true
+      return async () => {
+        if (first) {
+          first = false
+          t.eq([await F(p, 'count', 'board-menu'), await until(p, (id) => !!document.querySelector('[data-test="board-option"][data-id="' + id + '"]'), id)], [1, true], name + ': after "Undo" in the toast the switcher is still open, with the board back in its rows')
+          await d.press('Escape')
+          t.eq(await until(p, () => !document.querySelector('[data-test="board-menu"]')), true, name + ': Escape closes the switcher')
+        }
+        await onFlows()
+      }
+    }
     await site('a board deleted in the switcher', {
       label: 'Delete board',
       text: 'Deleted \u201cOther\u201d with its 2 lists and 1 card. Undo brings it all back.',
       act: () => boardRow(other, 'board-delete'),
-      tidy: onFlows,
+      tidy: stillOpen('a board deleted in the switcher', other),
     })
     await site('the board on screen archived in the switcher', {
       label: 'Archive board',
       text: 'Archived \u201cFlows\u201d, with everything on it. Undo opens it again.',
       act: () => boardRow(board, 'board-archive'),
-      tidy: onFlows,
+      tidy: stillOpen('the board on screen archived in the switcher', board),
     })
     // fileimport.js
     await site('a board imported from another file', {

@@ -97,6 +97,21 @@ function installReaders() {
       const below = Math.round(pop.top - on.bottom)
       return [Math.round(pop.left - on.left), below === 4 ? 'under' : Math.round(on.top - pop.bottom) === 4 ? 'over' : below]
     },
+    /**
+     * How the popover stands beside an element that has no room for it underneath or over it: [how far to the right
+     * of the element it begins, whether it would fit [underneath, over it under the top bar], whether it lies under
+     * the top bar, and inside the window less 8 px at the foot and at the right].
+     */
+    beside(anchor, cardId) {
+      const el = document.querySelector('.pf-pop')
+      const a = at(anchor, cardId)
+      if (!el || !a) return null
+      const pop = el.getBoundingClientRect()
+      const on = a.getBoundingClientRect()
+      const bar = document.querySelector('.pf-top').getBoundingClientRect()
+      const fits = [on.bottom + 4 + pop.height <= window.innerHeight - 8, on.top - 4 - pop.height >= bar.bottom + 4]
+      return [Math.round(pop.left - on.right), fits, pop.top >= bar.bottom, pop.bottom <= window.innerHeight - 8, pop.right <= window.innerWidth - 8]
+    },
     card(id) {
       const el = tile(id)
       if (!el) return null
@@ -657,14 +672,16 @@ try {
     const fresh = await elsewhere(page, (tx) => tx.create('label', { name: 'Fresh', color: 'gray' }))
     await see(page, 'ids', [], (await labelsIn(page)).map((l) => l[0]), 'a label created elsewhere gets its row')
     t.eq([(await P(page, 'rows')).length, (await P(page, 'rows')).pop()], [count + 1, ['Fresh', 'gray', 'false']], 'at the end of the list')
-    await see(page, 'under', [null, ids.e], [0, 'over'], 'the popover, taller now, still hangs on its tile: over it, there being no room underneath so far down the list')
+    // So far down the list there is no room under the tile, and over it the popover would lie on the top bar, which
+    // a popover never does (tests/browser/m8-shell.test.mjs): it stands beside its tile, 4 px to the right.
+    await see(page, 'beside', [null, ids.e], [4, [false, false], true, true, true], 'the popover, taller now, still hangs on its tile: beside it, 4 px to the right, there being no room underneath so far down the list and none over it under the top bar; it lies under the bar and inside the window')
     await elsewhere(page, (tx, store, [cardId, labelId]) => tx.update(cardId, { labels: [labelId] }), [ids.e, fresh])
     await see(page, 'rows', [], (await P(page, 'rows')).slice(0, -1).concat([['Fresh', 'gray', 'true']]), 'a label ticked on the card elsewhere shows its tick')
     await toggleOf(fresh).focus()
     await elsewhere(page, (tx, store, id) => tx.remove(id), fresh)
     await see(page, 'ids', [], (await labelsIn(page)).map((l) => l[0]), 'a label deleted elsewhere loses its row')
     t.eq([(await P(page, 'rows')).length, await P(page, 'focus'), (await P(page, 'pop')).test], [count, 'label-toggle:' + (await P(page, 'ids')).pop(), 'label-picker'], 'the focus, which was on that row, goes to the row next to it: the keyboard is not left with nothing')
-    await see(page, 'under', [null, ids.e], [0, 'over'], 'and the popover, shorter again, is back on its tile')
+    await see(page, 'beside', [null, ids.e], [4, [false, false], true, true, true], 'and the popover, shorter again, is back on its tile: beside it still')
 
     // the editor: what is untouched follows, what was typed is kept, a deleted label closes it
     await penOf(ids.design).click()

@@ -99,6 +99,7 @@ const live = (w, id) => w.store.get(id) !== undefined
   const id = w.store.tx('Add card', (x) => x.create('card', { list: f.todo, title: 'new', desc: 'kept through undo' }))
   const sCreate = w.clock.peek()
   t.eq([w.store.canUndo, w.store.canRedo], [true, false], 'T6 a local transaction can be undone')
+  t.eq([w.store.undoLabel, w.store.redoLabel], ['Add card', null], 'T6 undoLabel is the label of the step undo would take back; redoLabel is null with nothing to redo')
   t.eq([w.store.get(id).num, w.store.get('ws').cardSeq], [4, 4], '(set-up) the new card took number 4')
 
   w.time.ms += 5000
@@ -118,6 +119,7 @@ const live = (w, id) => w.store.get(id) !== undefined
   t.ok(sUndo > sCreate && stampOf(tomb, 'deleted') === sUndo && stampOf(w.store.get('ws'), 'cardSeq') === sCreate, 'T6 undo writes with a fresh stamp; the counter keeps the stamp of the create')
   t.eq(w.store.version, version + 1, 'T6 undo raises the version')
   t.eq([w.store.canUndo, w.store.canRedo], [false, true], 'T6 after undo there is something to redo')
+  t.eq([w.store.undoLabel, w.store.redoLabel], [null, 'Add card'], 'T6 and redoLabel names it; undoLabel is null with nothing left to undo')
 
   w.time.ms += 5000
   w.events.length = 0
@@ -130,6 +132,7 @@ const live = (w, id) => w.store.get(id) !== undefined
   t.eq(w.events[0].changes.map((c) => [c.id, c.kind]), [[id, 'restore']], 'T6 T4 redoing a create shows as a restore')
   t.ok(sRedo > sUndo && stampOf(back, 'deleted') === sRedo, 'T6 redo writes with a fresh stamp too')
   t.eq([w.store.canUndo, w.store.canRedo], [true, false], 'T6 after redo the step can be undone again')
+  t.eq([w.store.undoLabel, w.store.redoLabel], ['Add card', null], 'T6 and the labels are those of before the undo')
   t.eq(w.store.undo(), { applied: 1, skipped: 0 }, 'T6 undo after redo')
   t.eq(live(w, id), false, 'T6 and the record is deleted again')
   t.eq(w.store.redo(), { applied: 1, skipped: 0 }, 'T6 redo after undo after redo')

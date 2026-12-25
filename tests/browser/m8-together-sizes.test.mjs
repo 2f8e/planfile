@@ -1637,7 +1637,12 @@ async function look(width, height, theme, part = 'extras') {
     await escape(LAYER.dialog)
     // Undo takes the new card back
     if (await T('toast-action').count()) await press(T('toast-action').last())
-    else await press(T('undo'))
+    else if (width > 480) await press(T('undo'))
+    else {
+      // (at 480 px and under, Undo is the first row of the "⋯" menu: tests/browser/m8-shell.test.mjs)
+      await press(T('app-menu'))
+      await press(T('menu-undo'))
+    }
     await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length === 28)
 
     // A cover chosen from the action at the very end of a long sheet puts a band across its top: the picker and

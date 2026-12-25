@@ -324,7 +324,7 @@ export function mountMenus(ctx) {
         ctx.sayUndo('Card duplicated', 'card-duplicated')
         if (hooks.focusCard) hooks.focusCard(copy)
       })
-    const shown = show(anchor, { test: 'card-menu-pop' }, card, (menu) => {
+    const shown = show(anchor, { test: 'card-menu-pop', label: 'Card actions' }, card, (menu) => {
       const rec = card()
       const listId = store.value(rec, 'list')
       const all = cardsOf(store, listId)

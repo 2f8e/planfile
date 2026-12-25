@@ -601,8 +601,13 @@ async function look(width, height, theme) {
   await page.keyboard.type('Typed while the filter hides it')
   await page.keyboard.press('Enter')
   await until(page, () => document.querySelectorAll('[data-test="card-kept"]').length === 1)
-  await T('undo').click()
-  await T('redo').click()
+  // (At 480 px and under, Undo and Redo are the first two rows of the "⋯" menu: tests/browser/m8-shell.test.mjs.)
+  for (const name of ['undo', 'redo']) {
+    if (width <= 480) {
+      await T('app-menu').click()
+      await T('menu-' + name).click()
+    } else await T(name).click()
+  }
   await until(page, () => document.querySelectorAll('[data-test="toast"]').length > 0 && document.querySelectorAll('[data-test="card-kept"]').length === 1)
   await col(fx.ids.backlog).locator(q('composer-input')).click() // the composer stays open after a card
   await page.keyboard.type('A draft in the composer')

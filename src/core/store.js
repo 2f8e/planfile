@@ -1088,6 +1088,14 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
     get canRedo() {
       return redoStack.length > 0
     },
+    /** The label of the step undo() would take back, or null: what an interface says beside "Undo". */
+    get undoLabel() {
+      return undoStack.length > 0 ? undoStack[undoStack.length - 1].label : null
+    },
+    /** The label of the step redo() would bring back, or null. */
+    get redoLabel() {
+      return redoStack.length > 0 ? redoStack[redoStack.length - 1].label : null
+    },
     get problems() {
       return problems()
     },

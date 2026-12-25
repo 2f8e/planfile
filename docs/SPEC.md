@@ -328,6 +328,7 @@ store.list(type, { where, deleted, archived, orphans })   // array; ordered type
 store.children(parentId, type)                // through the ref index, ordered
 store.tx(label, (t) => { … }, { coalesce })   // the only way to change records
 store.undo()  store.redo()  store.canUndo  store.canRedo
+store.undoLabel  store.redoLabel              // the label of the step each would act on, or null
 store.subscribe(fn)                           // returns an unsubscribe function
 store.version                                 // integer, raised by every change that has an effect
 store.data()                                  // the canonical data object

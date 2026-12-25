@@ -8,14 +8,19 @@
 .pf-mark { margin-right: 6px; background: var(--pf-mark); color: var(--pf-on-mark); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .pf-mark .pf-i { stroke-width: 2.4; }
 .pf-brand { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* What gives way when the bar gets tight: the description, then the workspace, then the board name. The factors are
+/* What gives way when the bar gets tight: the name of the file in its chip (down to its least width: board.css),
+   the description, then the filter field (down to its least width: its rule is with the tools of the bar, in
+   board.css), then the workspace, then the board name. The factors are
    that far apart because a name that loses a hundredth of a pixel already shows its ellipsis. The workspace and the
    description are cut short; render.js takes each out (pf-out) where only a stump of it would be left: the
    description keeps its place, the workspace leaves the row (it stays measurable, so it can come back). The tools
-   on the right keep their size, and the file chip is never squeezed into its neighbours. */
-.pf-ws-box { flex: 0 1000000 auto; display: flex; align-items: center; min-width: 0; }
+   on the right keep their size, and the file chip is never squeezed into its neighbours: only the name of the file
+   in it gives way, and the words of the chip never. The box of the workspace
+   is never narrower than what cannot shrink in it (the padding of the name, 16 px, and the stroke, 12 at most):
+   in the one layout before render.js has looked, the board name gives way and nothing lies over it. */
+.pf-ws-box { flex: 0 1000000 auto; display: flex; align-items: center; min-width: 28px; }
 .pf-ws-box.pf-out, .pf-board-desc.pf-out { visibility: hidden; }
-.pf-ws-box.pf-out { position: absolute; width: 0; overflow: hidden; }
+.pf-ws-box.pf-out { position: absolute; width: 0; min-width: 0; overflow: hidden; }
 .pf-top > .pf-file { flex-shrink: 0; }
 .pf-ws { flex: 0 1 auto; min-width: 0; max-width: 36ch; height: 32px; padding: 0 8px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: var(--pf-quiet-board); font: 600 14px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
 .pf-ws:hover:not(:disabled) { background: var(--pf-glass); color: var(--pf-on-board); }
@@ -26,7 +31,7 @@
 .pf-top .pf-icon-btn.pf-switch:hover { background: var(--pf-glass-hover); }
 .pf-switch .pf-i { transition: transform 0.12s ease; }
 .pf-switch[aria-expanded="true"] .pf-i { transform: rotate(180deg); }
-.pf-board-desc { flex: 0 1000000000000 auto; min-width: 0; margin-left: 12px; color: var(--pf-quiet-board); font: 13px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-board-desc { flex: 0 1000000000000000000 auto; min-width: 0; margin-left: 12px; color: var(--pf-quiet-board); font: 13px/20px var(--pf-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-board-desc::before { content: ""; display: inline-block; width: 1px; height: 18px; margin-right: 14px; vertical-align: -4px; background: var(--pf-faint-board); }
 .pf-top .pf-grow { min-width: 8px; }
 .pf-top .pf-group { margin-left: 2px; }
@@ -142,4 +147,6 @@ textarea.pf-bm-desc:hover { box-shadow: inset 0 0 0 1px var(--pf-line-strong); }
   .pf-icon-btn.pf-switch { width: 40px; height: 40px; border-radius: 20px; }
   .pf-icon-btn.pf-bs-more { width: 40px; height: 40px; }
   .pf-inline-input { height: 40px; }
+  /* (the description of a board in "Manage boards": one line of it is 34 px for a mouse) */
+  textarea.pf-bm-desc { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
 }

@@ -96,7 +96,7 @@ function failure(label, err, explain) {
 export function mountBoard(planfile, root) {
   const store = planfile.store
   const state = createState(browserStorage())
-  const layers = createLayers()
+  const layers = createLayers({ bar: () => top }) // (the top bar: a picker that hangs on the board never lies over it)
   const painters = []
   let frame = 0
   let shown = null // the board record on screen
@@ -193,20 +193,63 @@ export function mountBoard(planfile, root) {
   const undoBtn = button('', { class: 'pf-icon-btn', test: 'undo', icon: 'undo', label: 'Undo (Ctrl+Z)', onclick: () => undo() })
   const redoBtn = button('', { class: 'pf-icon-btn', test: 'redo', icon: 'redo', label: 'Redo (Ctrl+Shift+Z)', onclick: () => redo() })
   const menuBtn = button('', { class: 'pf-icon-btn', test: 'app-menu', icon: 'more', label: 'More', 'aria-haspopup': 'menu', onclick: openMenu })
+  /** What Undo, or Redo, would do: "Undo: Move card" when there is a step to name, else the bare word. */
+  const stepWords = (verb, can, what) => (can && what ? verb + ': ' + what : verb)
+  // On a phone the two leave the bar (src/css/board.css) and are the first rows of the "⋯" menu: see openMenu.
+  const stepsBox = h('div', { class: 'pf-group pf-steps' }, undoBtn, redoBtn)
+  let stepRows = null // those two rows, while that menu is open: { box, undo, redo }
   const grow = h('span', { class: 'pf-grow' })
   // The workspace and the description are cut short when the bar gets tight. Where only a stump would be left, each
   // is taken out (pf-out): nothing half-shown in the bar, and no stop for the Tab key that cannot be seen. The
-  // workspace then leaves the row, so the board name moves up, and comes back once the room that is free (the
-  // description counts: it gives way first) holds a readable piece of it. The margin of 20 px keeps the two rules
-  // from undoing each other.
+  // workspace then leaves the row, so the board name moves up, and comes back once the room that is free holds a
+  // readable piece of it. The margin of 20 px keeps the two rules from undoing each other.
+  //
+  // Who gives way before whom is the style sheets' (src/css/boards.css, and src/css/board.css for the chip and the
+  // tools in the slot): the name of the file in the chip (filebar.js) down to its least width, the description,
+  // then the filter field (filter.js) down to its least width, then the workspace. The
+  // word of the "Group" control (lists.js) is the last: the control does not shrink, so its word is whole or folded
+  // away (pf-folded), never a stump. It goes when the workspace has left the row and nothing is left to give, the
+  // next thing to be cut being the name of the board; and it is the first to come back, once the room that is free
+  // holds all of it with those 20 px to spare. The workspace waits for it.
+  let fieldSeen = null // the filter field, once it is in the slot: its width is watched as the others are
   const fitTop = () => {
-    if (!wsBox.classList.contains('pf-out')) wsBox.classList.toggle('pf-out', wsBtn.scrollWidth > wsBtn.clientWidth && wsBtn.clientWidth < 64)
-    else if (grow.offsetWidth + descEl.offsetWidth >= Math.min(wsBtn.scrollWidth, 64) + crumb.offsetWidth + 20) wsBox.classList.remove('pf-out')
+    const fold = ctx.slot.querySelector(':scope > .pf-lanes-btn')
+    const word = fold && fold.querySelector('span')
+    const field = ctx.slot.querySelector('.pf-filter-field')
+    if (field !== fieldSeen) {
+      if (fieldSeen) fitWatch.unobserve(fieldSeen)
+      if (field) fitWatch.observe(field)
+      fieldSeen = field
+    }
+    // The least width of the field: none where the style sheet lets it give up nothing.
+    const least = field ? parseFloat(getComputedStyle(field).getPropertyValue('--pf-filter-min')) : NaN
+    const leastName = parseFloat(getComputedStyle(fileName).getPropertyValue('--pf-file-min')) // (the same for the name of the file)
+    // The room that is free, or held by those who give way before the workspace does.
+    const room = () => grow.offsetWidth + descEl.offsetWidth + (least >= 0 ? Math.max(0, field.offsetWidth - least) : 0) + (leastName >= 0 ? Math.max(0, fileName.offsetWidth - leastName) : 0)
+    let folded = !!fold && fold.classList.contains('pf-folded')
+    const out = wsBox.classList.contains('pf-out')
+    if (!out) wsBox.classList.toggle('pf-out', wsBtn.scrollWidth > wsBtn.clientWidth && wsBtn.clientWidth < 64)
     descEl.classList.toggle('pf-out', descEl.scrollWidth > descEl.clientWidth && descEl.clientWidth < 176)
+    if (word) {
+      const spare = room() - (parseFloat(getComputedStyle(grow).minWidth) || 0)
+      // (a word that the style sheet has taken out of sight, on a narrow window, is not there to be folded)
+      if (!folded && word.offsetWidth > 1 && wsBox.offsetWidth === 0 && spare <= 0) fold.classList.add('pf-folded')
+      else if (folded && spare >= word.scrollWidth + 20) fold.classList.remove('pf-folded')
+      folded = fold.classList.contains('pf-folded')
+    }
+    // The workspace after the word, in the same look: where the word came back without taking any room (on a window
+    // too narrow for it the style sheet keeps it out of sight) no width changes, and nothing would call for a second
+    // look. The room is read anew: a word that did come back has taken its part of it.
+    if (out && !folded && room() >= Math.min(wsBtn.scrollWidth, 64) + crumb.offsetWidth + 20) wsBox.classList.remove('pf-out')
   }
   const fitWatch = new ResizeObserver(fitTop)
   for (const el of [wsBox, descEl, grow]) fitWatch.observe(el)
+  // (The filter and the "Group" control come into the slot later, and the word of that control changes with the
+  // grouping: a folded control is as wide with any word.)
+  new MutationObserver(fitTop).observe(ctx.slot, { childList: true, subtree: true, characterData: true })
   const filebar = mountFilebar(ctx)
+  const fileName = filebar.chip.querySelector('.pf-file-name') // the name of the file in the chip: the first to give way
+  fitWatch.observe(fileName)
   const top = h(
     'header',
     { class: 'pf-top' },
@@ -219,7 +262,7 @@ export function mountBoard(planfile, root) {
     grow,
     ctx.slot,
     filebar.chip,
-    h('div', { class: 'pf-group' }, undoBtn, redoBtn),
+    stepsBox,
     menuBtn,
   )
 
@@ -328,6 +371,24 @@ export function mountBoard(planfile, root) {
         )
         const part = (title, list) => (list.length ? [menuLabel(title), ...list] : [])
         box.classList.add('pf-app-menu')
+        // Where the bar has no room for Undo and Redo (the style sheet takes them out of it), they are the first
+        // two rows here, and say what they would take back. A read-only workspace has neither, as it has no other
+        // row that writes.
+        stepRows = null
+        if (writes && getComputedStyle(stepsBox).display === 'none') {
+          const row = (name, run) =>
+            menuItem(
+              '',
+              () => {
+                close(true)
+                run()
+              },
+              { test: 'menu-' + name, icon: name },
+            )
+          stepRows = { box, undo: row('undo', undo), redo: row('redo', redo) }
+          paintSteps()
+          box.append(stepRows.undo, stepRows.redo, h('hr', { class: 'pf-menu-rule' }))
+        }
         box.append(...part('Workspace', rows.workspace), ...part('This board', rows.board), ...part('Appearance', themes), ...part('Help', rows.help))
         box.append(h('div', { class: 'pf-menu-foot', test: 'app-version' }, 'Planfile ' + planfile.version + ' · build ' + String(planfile.build).split('+').pop()))
       },
@@ -347,6 +408,21 @@ export function mountBoard(planfile, root) {
   }
   const undo = () => step('Undo', () => store.undo())
   const redo = () => step('Redo', () => store.redo())
+
+  /**
+   * The two rows of the "⋯" menu, while it is open: "Undo: Move card", and switched off with nothing to take back.
+   * A row that is switched off under the keyboard hands the focus to its neighbour, as the buttons in the bar do.
+   */
+  function paintSteps() {
+    if (!stepRows) return
+    if (!stepRows.box.isConnected) return void (stepRows = null)
+    const held = document.activeElement
+    for (const [row, verb, can, what] of [[stepRows.undo, 'Undo', store.canUndo, store.undoLabel], [stepRows.redo, 'Redo', store.canRedo, store.redoLabel]]) {
+      put(row.querySelector('.pf-menu-label'), stepWords(verb, can, what))
+      row.disabled = !can
+    }
+    if ((held === stepRows.undo || held === stepRows.redo) && held.disabled) (stepRows.box.querySelector('button:not(:disabled)') || menuBtn).focus()
+  }
 
   // Capture phase, and the event stops here: the diagnostics screen, once it has been opened, listens for the same
   // keys on the document and would undo a second time.
@@ -499,7 +575,14 @@ export function mountBoard(planfile, root) {
     const held = document.activeElement === undoBtn || document.activeElement === redoBtn ? document.activeElement : null
     undoBtn.disabled = frozen || !store.canUndo
     redoBtn.disabled = frozen || !store.canRedo
+    // What the pointer is told says which step it would be, in the words of the rows of the "⋯" menu: "Undo: Move
+    // card (Ctrl+Z)". The name of each button stays the plain one.
+    for (const [btn, verb, keys, what] of [[undoBtn, 'Undo', 'Ctrl+Z', store.undoLabel], [redoBtn, 'Redo', 'Ctrl+Shift+Z', store.redoLabel]]) {
+      const title = stepWords(verb, !btn.disabled, what) + ' (' + keys + ')'
+      if (btn.title !== title) btn.title = title
+    }
     if (held && held.disabled) (!undoBtn.disabled ? undoBtn : !redoBtn.disabled ? redoBtn : menuBtn).focus()
+    paintSteps()
     // The page title is the tab's: the board, then the workspace. The file's own title is the engine's business
     // (the workspace name, written on save); nothing reads this one back.
     const title = board ? name + ' · ' + ws : ws
@@ -508,6 +591,9 @@ export function mountBoard(planfile, root) {
   }
 
   function paint() {
+    // This paint draws all there is to draw: a frame that is still waiting would draw the same again. (At mount the
+    // state remembered for the workspace asks for one, a moment before the first paint.)
+    if (frame) cancelAnimationFrame(frame)
     frame = 0
     state.use(store.docId) // the workspace gets its id with its first change
     const board = pickBoard(store, state.get('boardId'))

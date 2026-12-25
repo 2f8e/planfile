@@ -148,6 +148,7 @@ Reading never throws for an unknown id or type; it returns `undefined` or an emp
 | `store.docId` | The workspace's id, or `null` in a freshly built file that was never changed. |
 | `store.readonly` | `true` when the data's schema is newer than this app. Every changing member then throws `E_READONLY` (T9). |
 | `store.canUndo`, `store.canRedo` | Booleans ([4.4](#44-undo-and-redo)). |
+| `store.undoLabel`, `store.redoLabel` | The label of the step that `undo()` or `redo()` would act on, or `null` when there is none ([4.4](#44-undo-and-redo)). |
 | `store.data()` | The whole workspace as one frozen data object: the header keys, `records` (every record, tombstones included, in file order) and `quarantine`. The same object is returned until something changes. |
 | `store.header` | A plain copy of the header keys (`format`, `schema`, `docId`, `rev`, `savedAt`, `savedBy`, `hlc`, and unknown ones). |
 | `store.problems`, `store.orphans()` | See [4.7](#47-problems-and-orphans). |
@@ -286,7 +287,7 @@ store.tx('Move card', (t) => t.move('c_login', { parent: 'l_gone' }))   // throw
 
 ### 4.4 Undo and redo
 
-`store.undo()` and `store.redo()` each return `{ applied, skipped }`, counted in fields. With nothing to undo or redo they return `{ applied: 0, skipped: 0 }` and emit nothing. `store.canUndo` and `store.canRedo` say whether there is a step; they are already up to date when the change event arrives.
+`store.undo()` and `store.redo()` each return `{ applied, skipped }`, counted in fields. With nothing to undo or redo they return `{ applied: 0, skipped: 0 }` and emit nothing. `store.canUndo` and `store.canRedo` say whether there is a step, `store.undoLabel` and `store.redoLabel` which one (the label of its transaction, or `null`: what an interface writes beside "Undo"); all four are already up to date when the change event arrives.
 
 **What is undoable:** transactions made with `store.tx` (origin `local`), `store.adoptOrphans()`, and `file.restoreSnapshot()`. Each is one step.
 
