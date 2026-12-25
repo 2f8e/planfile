@@ -62,14 +62,12 @@ const r1 = (v) => Math.round(v * 10) / 10
 const SMALL_BY_DESIGN = {
   dialog: [['dialog-check-tick', 'the tick box of a checklist item: the browser draws it at the size it is given, and the row it stands in is its own']],
 }
-const LINK_LINE = 'comments.css, under "pointer: coarse": "min-height: 32px" for the .pf-dlg-link of a comment and of the note of a draft'
 /**
  * Controls that a module's own least size keeps under 40 px against the rule, by layer, as [data-test, the line that
  * does it]: known of another module, each a finding. When the line is gone the name can be taken off this list.
+ * (None at present: the four small buttons of a comment are 40 px high since comments.css says so.)
  */
-const KNOWN_SMALL = {
-  dialog: [['comments-edit', LINK_LINE], ['comments-delete', LINK_LINE], ['comments-resume', LINK_LINE], ['comments-discard', LINK_LINE]],
-}
+const KNOWN_SMALL = {}
 /** Parts of a tile that lie over one another by the canvas's own design, as "a over b" (known of another module: each a finding). */
 const KNOWN_OVER = []
 
@@ -751,6 +749,12 @@ const finding = (text) => {
   findings.add(text)
   console.log('# finding: ' + text)
 }
+/** Something that was a finding once and was mended by its owner: measured again, it fails the test. */
+const mended = (text) => {
+  if (findings.has(text)) return
+  findings.add(text)
+  t.ok(false, 'mended once, and back: ' + text)
+}
 
 const X = (page, method, ...args) => page.evaluate(([m, a]) => window.__x[m](...a), [method, args])
 const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
@@ -1066,7 +1070,7 @@ async function look(width, height, theme, part = 'extras') {
       await X(page, 'still')
       const strip = await X(page, 'lanes')
       const hidden = strip.lanes.filter((lane) => lane.whole && lane.below && !lane.hit)
-      if (hidden.length) finding('lists.js / board.css (canvas): ' + at + ', lanes: with the first list collapsed to a strip, the left end of every lane header in view lies under the strip (' + hidden.length + ' of them: ' + say(hidden[0]) + '): a press on the arrow of a lane lands on the strip, not on the lane')
+      if (hidden.length) mended('lists.js / board.css (canvas): ' + at + ', lanes: with the first list collapsed to a strip, the left end of every lane header in view lies under the strip (' + hidden.length + ' of them: ' + say(hidden[0]) + '): a press on the arrow of a lane lands on the strip, not on the lane')
       else console.log('# ' + where + ': with the first list collapsed to a strip the lane buttons in view stay clear')
       await pic('lanes-' + key + '-strip', mode)
       await press(col(fx.ids.backlog).locator('.pf-list-open'))
@@ -1127,8 +1131,9 @@ async function look(width, height, theme, part = 'extras') {
     const barUp = () => until(page, (s) => !!document.querySelector(s) && document.querySelector(s).getAnimations().every((a) => a.playState !== 'running'), LAYER.bar)
     /**
      * Selected tiles, measured: where their parts lie and how they read (the instruments of claim 1), and their mark.
-     * Two things are known of select.css and told as findings, not asserted: the tint under the ring of the tick in
-     * the light theme, and the ground of the quick-edit button where that button always shows.
+     * (Two things were findings of select.css once and are mended: the tint under the ring of the tick in the light
+     * theme, which is asserted with every other icon now, and the ground of the quick-edit button where that button
+     * always shows, which fails the test if it is measured again.)
      */
     const marked = async (mode, ids) => {
       const seen = await tilesIn(mode, true, ids)
@@ -1144,12 +1149,10 @@ async function look(width, height, theme, part = 'extras') {
         for (const part of mark.into) say(part[0] + ' reaches ' + part[1] + ' px into the corner of the mark')
         for (const part of mark.bitten) {
           if (!eaten) eaten = [ids[i], mark]
-          finding('select.css `.pf-card[data-selected] .pf-card-edit` (select): ' + at + ': on a selected tile the quick-edit button, which always shows on a phone and is ' + r1(mark.square[2] - mark.square[0]) + ' x ' + r1(mark.square[3] - mark.square[1]) + ' px there, is given the colour of the tile as its ground, and that ground is painted over ' + part[1] + ' x ' + part[2] + ' px of the ' + part[0] + ' of ' + called(ids[i]) + ' (a tile that is not selected has no ground there)')
+          mended('select.css `.pf-card[data-selected] .pf-card-edit` (select): ' + at + ': on a selected tile the quick-edit button, which always shows on a phone and is ' + r1(mark.square[2] - mark.square[0]) + ' x ' + r1(mark.square[3] - mark.square[1]) + ' px there, is given the colour of the tile as its ground, and that ground is painted over ' + part[1] + ' x ' + part[2] + ' px of the ' + part[0] + ' of ' + called(ids[i]) + ' (a tile that is not selected has no ground there)')
         }
       })
-      const tinted = (line) => mode === 'light' && line.startsWith(called(fx.ids.band) + ': card-done icon ')
-      for (const line of seen.dim.filter(tinted)) finding('select.css `--pf-accent-soft` under the tick (select): light theme: on the tint of a selected tile the ring of the tick of a card that is not done stands at ' + line.split(' ').pop() + ' to 1 (3 to 1 is what a sign needs, and what it has on a tile that is not selected)')
-      return { seen, off, eaten, placed: seen.placed.filter((line) => !(touch && / over quick-edit$/.test(line))), dim: seen.dim.filter((line) => !tinted(line)) }
+      return { seen, off, eaten, placed: seen.placed.filter((line) => !(touch && / over quick-edit$/.test(line))), dim: seen.dim }
     }
     const free = await X(page, 'canvasBox')
 
@@ -1182,7 +1185,7 @@ async function look(width, height, theme, part = 'extras') {
     // ---- claim 1 again, on selected tiles ----
     const one = await marked(theme, dressed)
     t.eq([one.placed, one.off], [[], []], 'X11: ' + where + ': selected, each of those eleven tiles carries the mark (a ring that stands out 3 to 1 against the tile, a tick painted in its lower right corner), and still no two of its parts lie over one another, none leaves the tile, no tile is wider than its list, and no face, badge or chip reaches into the corner of the mark' + (touch ? ' (but for the ground of the quick-edit button: a finding)' : ''))
-    t.eq([one.dim, barText.low, barText.roots], [[], [], 1], 'X11: ' + where + ': on the tint of a selected tile and on each of the nine fills every text and icon keeps the contrast it needs (' + one.seen.texts + ' texts, ' + one.seen.icons + ' icons' + (theme === 'light' ? '; but for the ring of the tick on the tint: a finding' : '') + '), and every text of the bar reaches AA (' + barText.texts + ' texts)')
+    t.eq([one.dim, barText.low, barText.roots], [[], [], 1], 'X11: ' + where + ': on the tint of a selected tile and on each of the nine fills every text and icon keeps the contrast it needs (' + one.seen.texts + ' texts, ' + one.seen.icons + ' icons' + '), and every text of the bar reaches AA (' + barText.texts + ' texts)')
     await pic('select-covers')
     if (one.eaten) {
       await X(page, 'marks', [one.eaten[0]]) // (brings it into view)
@@ -1260,7 +1263,7 @@ async function look(width, height, theme, part = 'extras') {
       await press(T(button))
       await until(page, (s) => !document.querySelector(s), LAYER[key])
     }
-    t.eq([two.placed, two.off, two.dim, barText2.low, dim], [[], [], [], [], []], 'X11: ' + at + ' ' + other + ': in the other theme too: the eleven selected tiles carry their mark with nothing over anything and every text and icon at its contrast (' + two.seen.texts + ' texts, ' + two.seen.icons + ' icons' + (other === 'light' ? '; but for the ring of the tick on the tint: a finding' : '') + '), and every text of the bar and of its four pickers reaches AA (' + count + ' texts)')
+    t.eq([two.placed, two.off, two.dim, barText2.low, dim], [[], [], [], [], []], 'X11: ' + at + ' ' + other + ': in the other theme too: the eleven selected tiles carry their mark with nothing over anything and every text and icon at its contrast (' + two.seen.texts + ' texts, ' + two.seen.icons + ' icons' + '), and every text of the bar and of its four pickers reaches AA (' + count + ' texts)')
 
     // ---- the phone turned on its side: 360 px of height for the top bar, the canvas, the bar and a picker ----
     if (phone) {
@@ -1272,7 +1275,7 @@ async function look(width, height, theme, part = 'extras') {
       const side = await X(page, 'dock')
       await shot(page, height + 'x' + width + '-' + other + '-select-bar')
       const left = r1(side.canvas[3] - side.canvas[1])
-      if (left < 120) finding('select.css `.pf-sel-dock` (select), with the banner of a page that is not connected to its file: ' + turned + ' (the phone on its side): with cards selected the canvas is ' + left + ' px tall: the bar is ' + r1(side.bar[3] - side.bar[1]) + ' px tall there (its count, its actions and "Clear" in rows of their own) and ' + r1(side.window[1] - side.bar[3]) + ' px under it are kept for toasts; no card of the board can be seen, the selected ones neither')
+      if (left < 120) mended('select.css `.pf-sel-dock` (select), with the banner of a page that is not connected to its file: ' + turned + ' (the phone on its side): with cards selected the canvas is ' + left + ' px tall: the bar is ' + r1(side.bar[3] - side.bar[1]) + ' px tall there (its count, its actions and "Clear" in rows of their own) and ' + r1(side.window[1] - side.bar[3]) + ' px under it are kept for toasts; no card of the board can be seen, the selected ones neither')
       const wrong = []
       for (const [key, button, name] of PICKERS) {
         const from = await T(button).boundingBox()
@@ -1416,7 +1419,7 @@ async function look(width, height, theme, part = 'extras') {
       const hovered = await X(page, 'tile', id)
       const read = await X(page, 'read', id)
       t.ok(hovered.parts.includes('quick-edit'), at + ': with the pointer over the ' + name + ' tile its quick-edit button shows', JSON.stringify(hovered.parts))
-      for (const pair of hovered.over) finding('lists.js / board.css (canvas): ' + at + ', pointer over the ' + name + ' tile: ' + pair)
+      for (const pair of hovered.over) finding('lists.js / board.css (canvas): ' + at + ', pointer over the ' + name + ' tile: ' + pair + ' (left as it is: the button shows over that row only while the pointer is on the tile)')
       t.eq([hovered.over.filter((pair) => !/quick-edit/.test(pair)), hovered.out], [[], []], 'X11: ' + at + ' ' + theme + ': with the pointer over the ' + name + ' tile nothing but the quick-edit button lies over another part, and nothing leaves the tile')
       t.eq(read.low, [], 'X11: ' + at + ' ' + theme + ': and the button, like everything else on the ' + name + ' tile, has the contrast it needs (' + read.icons + ' icons)')
       if (id === fx.ids.full) await pic('tile-hover')
@@ -1442,7 +1445,7 @@ async function look(width, height, theme, part = 'extras') {
   await X(page, 'frames', 2)
   const filtered = await heads('the filter "' + WORD + '"')
   t.eq([filtered.bad, [filtered.out.doing.sum, filtered.out.doing.count], [filtered.out.waiting.sum, filtered.out.waiting.count], filtered.out.backlog.count], [[], ['1', '1 of 6'], ['21', '1 of 6'], '0 of 5'], 'X11: ' + at + ': under a filter the head shows the sum of the cards in view and "1 of 6", and still nothing lies over anything or leaves the head')
-  for (const key of ['doing', 'waiting']) if (filtered.out[key].cut && filtered.out[key].need < 140) finding('lists.js / board.css (canvas): ' + at + ', filter "' + WORD + '": the list name "' + filtered.out[key].name + '" reads "' + filtered.out[key].shows + '" (needs ' + filtered.out[key].need + ' px, has ' + filtered.out[key].has + ') beside the sum "' + filtered.out[key].sum + '" and "' + filtered.out[key].count + '"')
+  for (const key of ['doing', 'waiting']) if (filtered.out[key].cut && filtered.out[key].need < 140) mended('lists.js / board.css (canvas): ' + at + ', filter "' + WORD + '": the list name "' + filtered.out[key].name + '" reads "' + filtered.out[key].shows + '" (needs ' + filtered.out[key].need + ' px, has ' + filtered.out[key].has + ') beside the sum "' + filtered.out[key].sum + '" and "' + filtered.out[key].count + '"')
   if (phone) await ground('with the filter open and a word in it')
   await col(fx.ids.doing).scrollIntoViewIfNeeded()
   await pic('filter')
@@ -1631,7 +1634,7 @@ async function look(width, height, theme, part = 'extras') {
     await calm()
     const both = await X(page, 'layer', LAYER.members)
     await pic('members-toast')
-    if (both.toasts.length && both.under.length) finding('popover.js (layers): ' + at + ': a card is made from a template (a toast with Undo, at ' + JSON.stringify(both.toasts[both.toasts.length - 1]) + '), then another card is opened and its "Members" tapped: the picker (' + JSON.stringify(both.rect) + ') has ' + both.under.join(', ') + ' under the toast. A sheet ends above a toast, a popover does not')
+    if (both.toasts.length && both.under.length) mended('popover.js (layers): ' + at + ': a card is made from a template (a toast with Undo, at ' + JSON.stringify(both.toasts[both.toasts.length - 1]) + '), then another card is opened and its "Members" tapped: the picker (' + JSON.stringify(both.rect) + ') has ' + both.under.join(', ') + ' under the toast. A sheet ends above a toast, a popover does not')
     else console.log('# ' + at + ': the toast (' + JSON.stringify(both.toasts) + ') and the member picker (' + JSON.stringify(both.rect) + ') did not meet')
     await escape(LAYER.members)
     await escape(LAYER.dialog)
@@ -1722,7 +1725,7 @@ async function forced() {
   t.ok(await X(page, 'forced'), at + ': the page is told that colours are forced')
   await shot(page, 'forced-board')
   const ticks = await X(page, 'ticks')
-  if (ticks[1]) finding('board.css .pf-tick (canvas): ' + at + ': the check mark is drawn in the tick of ' + ticks[1] + ' of the ' + ticks[0] + ' cards that are not done (its colour, transparent by rule, is forced to the colour of text): every card looks ticked; a done card differs by its filled disc only')
+  if (ticks[1]) mended('board.css .pf-tick (canvas): ' + at + ': the check mark is drawn in the tick of ' + ticks[1] + ' of the ' + ticks[0] + ' cards that are not done (its colour, transparent by rule, is forced to the colour of text): every card looks ticked; a done card differs by its filled disc only')
   const seen = await X(page, 'tiles', [fx.ids.full, fx.ids.band, ...fx.ids.nine], false)
   const bad = []
   seen.forEach((one, i) => {
