@@ -1526,6 +1526,28 @@ try {
     await touch('touchEnd', [])
     await frames(p, 3)
     t.eq([barGhost.width, (await B(p, 'col', L.folded)).collapsed, await log(p)], [320, true, []], 'a finger held on the bar picks the collapsed list up; lifted in place, nothing happens and it stays collapsed')
+    // The click of a tap comes in a task of its own, some time after the touch has ended, and nothing says how long
+    // after: on a busy machine it came after a timer of 0 ms, and the bar took it for a tap (the list opened, once
+    // in some runs). Here the page's timers of 0 ms run at once, the order least kind to a drag that waits for its
+    // click by such a timer: the click is still the drag's, on a list and on a card.
+    await inPage(p, () => {
+      window.__timeout = window.setTimeout
+      window.setTimeout = (fn, ms, ...rest) => (ms ? window.__timeout(fn, ms, ...rest) : (queueMicrotask(() => fn(...rest)), 0))
+    })
+    await touch('touchStart', [[bar.x, bar.y]])
+    await until(p, () => window.__b.count('drag-ghost') === 1)
+    await touch('touchEnd', [])
+    await frames(p, 3)
+    const barLate = [(await B(p, 'col', L.folded)).collapsed, await log(p)]
+    const tile = await d.center(d.list(L.long).locator(q('card-tile')).first())
+    await touch('touchStart', [[tile.x, tile.y]])
+    await until(p, () => window.__b.count('drag-ghost') === 1)
+    await touch('touchEnd', [])
+    await frames(p, 3)
+    await inPage(p, () => {
+      window.setTimeout = window.__timeout
+    })
+    t.eq([barLate, await B(p, 'count', 'card-dialog'), await log(p), await calls(p)], [[true, []], 0, [], []], 'however late the click of the lifted finger comes, it is the drag\'s: the collapsed list stays collapsed, and a card that was held and let go in place is not opened')
     t.eq(await errors(p), [], 'no error toast in all of this')
   })
 

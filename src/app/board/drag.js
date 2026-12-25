@@ -33,6 +33,7 @@ import { cardsOf, listsOf } from './model.js'
 const START_PX = 4 // a mouse has to travel this far before a press becomes a drag
 const TOUCH_HOLD_MS = 350 // a finger has to rest this long; moving earlier is a scroll
 const TOUCH_SLOP_PX = 10
+const LATE_CLICK_MS = 700 // the click after a drag is waited for this long at most (swallowClick)
 const EDGE_X = 72 // auto-scroll zones: sideways at the edges of the canvas …
 const EDGE_Y = 56 // … and up or down at the edges of a list
 const SPEED_MIN = 120 // pixels per second where a zone begins …
@@ -535,14 +536,33 @@ export function mountDrag(ctx, lists) {
 
   // ---- the pointer ----
 
-  /** The click that follows a drag belongs to nobody: it must not rename a list or open a card. */
+  /**
+   * The click that follows a drag belongs to nobody: it must not rename a list or open a card. After a mouse it comes
+   * in the task of the button's release; after a finger it comes in a task of its own, some time after the touch has
+   * ended, and nothing says how long after (a timer of 0 ms let it through where the machine was busy: a collapsed
+   * list that was held and let go in place opened). So the wait ends with what ends it: the click itself, which is
+   * taken, or the next press or key, with which something new begins that owns its own click. Where no click comes
+   * (a finger that moved gives none) and nothing is pressed either, the wait ends by itself after LATE_CLICK_MS, so
+   * that a click made without a press (by a screen reader, say) is not taken long after. A click that code made
+   * (`el.click()`) is nobody's finger: it passes, and the wait goes on.
+   */
   function swallowClick() {
+    const off = () => {
+      clearTimeout(timer)
+      window.removeEventListener('click', swallow, true)
+      window.removeEventListener('pointerdown', off, true)
+      window.removeEventListener('keydown', off, true)
+    }
     const swallow = (click) => {
+      if (!click.isTrusted) return
       click.stopPropagation()
       click.preventDefault()
+      off()
     }
+    const timer = setTimeout(off, LATE_CLICK_MS)
     window.addEventListener('click', swallow, true)
-    setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+    window.addEventListener('pointerdown', off, true)
+    window.addEventListener('keydown', off, true)
   }
 
   function release() {
