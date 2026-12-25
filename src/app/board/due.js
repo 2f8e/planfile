@@ -18,7 +18,7 @@
 // On a read-only workspace the hook does nothing: there is nothing in the picker that does not write. The tile and
 // the dialog show spans and repeat marks all the same.
 import { setCardDone } from './actions.js'
-import { EVERY_MAX, REPEATS, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from './actions-dates.js'
+import { EVERY_MAX, REPEATS, isDate, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from './actions-dates.js'
 import { dueParts, dueValue, quickDays } from './actions-labels.js'
 import { button, fill, h, icon } from './dom.js'
 import { attempt, isArrow, openPicker, pickerHead } from './labels.js'
@@ -64,6 +64,15 @@ function formatter(parts, now) {
 }
 
 /**
+ * A date, or a span of two, as `format` writes it. A year below 1000 is written with four digits ("Dec 31, 0099"):
+ * "Dec 31, 99" would be read as another year than the one the card holds (a year typed with two digits is kept as
+ * that year by a date field).
+ */
+const fourDigits = (parts) => parts.map((part) => (part.type === 'year' ? part.value.padStart(4, '0') : part.value)).join('')
+const written = (format, date) => (date.getFullYear() < 1000 ? fourDigits(format.formatToParts(date)) : format.format(date))
+const writtenSpan = (format, from, to) => (from.getFullYear() < 1000 ? fourDigits(format.formatRangeToParts(from, to)) : format.formatRange(from, to))
+
+/**
  * What the device writes between the two ends of a span: its dash with the spaces it puts around it (ordinary ones
  * in one browser, thin ones in another), read from a span it wrote. " – " where that cannot be told.
  */
@@ -85,16 +94,19 @@ function joiner(now) {
 function datesText(start, due, now, long) {
   formatter('d', now) // (sets the year it is)
   const days = (info) => (long || info.date.getFullYear() !== yearNow ? 'dy' : 'd')
-  if (!due) return (start.days < 0 ? 'Started ' : 'Starts ') + formatter(days(start), now).format(start.date)
-  if (!start) return formatter(days(due) + (due.timed ? 't' : ''), now).format(due.date)
+  if (!due) return (start.days < 0 ? 'Started ' : 'Starts ') + written(formatter(days(start), now), start.date)
+  if (!start) return written(formatter(days(due) + (due.timed ? 't' : ''), now), due.date)
   // Within a year the span is written the device's own way ("Dec 20 – 27"); over the turn of a year each end is
   // written by itself, with the dash and the spaces of the former between them. A time of day belongs to the due date.
-  const from = new Date(start.date.getFullYear(), start.date.getMonth(), start.date.getDate())
-  const to = new Date(due.date.getFullYear(), due.date.getMonth(), due.date.getDate())
+  // (The day of each, without its time of day. Not `new Date(year, …)`: that reads a year below 100 as 19xx.)
+  const from = new Date(start.date)
+  const to = new Date(due.date)
+  from.setHours(0, 0, 0, 0)
+  to.setHours(0, 0, 0, 0)
   const key = (long ? 'L' : 'S') + from.getTime() + '/' + to.getTime()
   let span = SPANS.get(key)
   if (span === undefined) {
-    span = from.getFullYear() === to.getFullYear() ? formatter(days(due), now).formatRange(from, to) : formatter(days(start), now).format(from) + joiner(now) + formatter(days(due), now).format(to)
+    span = from.getFullYear() === to.getFullYear() ? writtenSpan(formatter(days(due), now), from, to) : written(formatter(days(start), now), from) + joiner(now) + written(formatter(days(due), now), to)
     if (SPANS.size >= SPANS_MAX) SPANS.clear()
     SPANS.set(key, span)
   }
@@ -123,6 +135,17 @@ export function mountDue(ctx) {
     const card = store.get(id)
     return card && card.type === 'card' ? card : null
   }
+  /** What a card holds as a date when that is one, else null: a text that names no day of the calendar (from a file) reads as no date. */
+  const dateOf = (card, field) => {
+    const value = store.value(card, field)
+    return isDate(value) ? value : null
+  }
+  /** Whether a card is on the board in view, whatever a filter shows of it: not archived, in a list of this board that is not archived either. */
+  const onBoard = (card) => {
+    const board = ctx.board()
+    const list = store.get(store.value(card, 'list'))
+    return store.value(card, 'archived') !== true && !!list && store.value(list, 'archived') !== true && !!board && store.value(list, 'board') === board.id
+  }
 
   /**
    * What a card has to show at the time `now`: `{ start, due }` as `dueInfo` gives them (a start that lies after
@@ -141,7 +164,7 @@ export function mountDue(ctx) {
 
   /** The value each quick choice gives now: its day, at the time of day the card's due date has (if it has one). */
   function choices(card) {
-    const time = dueParts(store.value(card, 'due')).time
+    const time = dueParts(dateOf(card, 'due')).time
     return quickDays(ctx.now()).map((choice) => ({ key: choice.key, label: choice.label, value: dueValue(choice.day, time) }))
   }
 
@@ -184,7 +207,9 @@ export function mountDue(ctx) {
       recur = due ? chosen() : null
       if (recur === undefined) return say('Every how many? A whole number from 1 to ' + EVERY_MAX + '.', view.every)
     }
-    commit('Set the dates', () => setDates(store, view.cardId, { start: view.touched.start ? start : undefined, due, recur }))
+    // (Fields that were not touched are not written: what the card holds there and is no date is not mended on the way.)
+    const kept = !quick && !view.touched.date && !view.touched.time
+    commit('Set the dates', () => setDates(store, view.cardId, { start: view.touched.start ? start : undefined, due: kept ? undefined : due, recur }))
   }
 
   function pick(key) {
@@ -247,10 +272,18 @@ export function mountDue(ctx) {
     if (!view) return
     if (!view.pop.isOpen()) return void (view = null)
     const card = cardOf(view.cardId)
-    if (!card) {
+    if (!card || (view.tiled && !onBoard(card))) {
+      // The card was deleted elsewhere, or the picker hung on its tile and the card has left the board (it was
+      // archived, its list was, or it went to another board). What was typed and not saved goes as Escape lets it
+      // go. A keyboard that was in here is parked on the board, which hands it to the card that took the place.
+      // A card that a filter hides is still on the board: its picker stays where it is, as the label picker does
+      // ("Mark as done" ticked here while done cards are hidden must not shut the picker under the hand).
       const gone = view.pop
       view = null
-      return gone.close(false) // the card was deleted elsewhere
+      const held = gone.box.contains(document.activeElement)
+      gone.close(false)
+      if (held && !ctx.layers.modalOpen()) ctx.lists.el.focus({ preventScroll: true })
+      return
     }
     const now = ctx.now()
     choices(card).forEach((choice, i) => {
@@ -261,14 +294,14 @@ export function mountDue(ctx) {
       view.days[i].textContent = text
     })
     // Set here or changed elsewhere: a field that has not been touched follows, one that has been is kept.
-    const due = store.value(card, 'due')
+    const due = dateOf(card, 'due')
     if (due !== view.due) {
       view.due = due
       const parts = dueParts(due)
       if (!view.touched.date) view.date.value = parts.day
       if (!view.touched.time) view.time.value = parts.time
     }
-    const start = store.value(card, 'start')
+    const start = dateOf(card, 'start')
     if (start !== view.from) {
       view.from = start
       if (!view.touched.start) view.start.value = dueParts(start).day
@@ -291,8 +324,10 @@ export function mountDue(ctx) {
   function open(cardId, anchorEl) {
     const card = cardOf(cardId)
     if (ctx.frozen() || !anchorEl || !card) return
+    // (Asked for from inside a tile of the canvas, the picker hangs on that tile: openPicker in labels.js.)
+    const tiled = !!anchorEl.closest('.pf-card') && ctx.lists.el.contains(anchorEl)
     const opened = openPicker(ctx, anchorEl, { test: 'due-picker', label: 'Dates', card: cardId, focus: '[data-test="due-today"]' }, (pop) => {
-      const next = { pop, cardId, due: undefined, from: undefined, rule: undefined, touched: { start: false, date: false, time: false, repeat: false }, height: 0 }
+      const next = { pop, cardId, tiled, due: undefined, from: undefined, rule: undefined, touched: { start: false, date: false, time: false, repeat: false }, height: 0 }
       const days = []
       next.quick = choices(card).map((choice) => {
         const day = h('span', { class: 'pf-due-day' })
@@ -333,7 +368,8 @@ export function mountDue(ctx) {
       next.unit = list('dates-unit', 'Days, weeks, months or years', UNIT_ROWS)
       next.custom = h('div', { class: 'pf-dates-every pf-dates-wide', test: 'dates-custom', hidden: true }, h('span', { class: 'pf-picker-label' }, 'Every'), next.every, boxed(next.unit))
       next.note = h('p', { class: 'pf-picker-note', test: 'due-note', role: 'alert', hidden: true })
-      next.remove = button('Remove due date', { class: 'pf-btn pf-quiet pf-danger', test: 'due-remove', onclick: () => commit('Remove the dates', () => setDates(store, cardId, { start: null, due: null })) })
+      // (It removes what the picker shows as a date: a text that is none is not written over on the way.)
+      next.remove = button('Remove due date', { class: 'pf-btn pf-quiet pf-danger', test: 'due-remove', onclick: () => commit('Remove the dates', () => setDates(store, cardId, { start: view.from === null ? undefined : null, due: view.due === null ? undefined : null })) })
       next.done = h('input', {
         type: 'checkbox',
         test: 'due-done',
@@ -378,7 +414,7 @@ export function mountDue(ctx) {
     order: 20,
     // (The canvas draws a card with a due date again when the day changes, and when its time of day has come; a
     // card with a start alone says "Starts" or "Started" by the day.)
-    sig: (card) => (card.start && !card.due ? today() : ''),
+    sig: (card) => (card.start && !(card.due && isDate(card.due)) ? today() : ''),
     paint(card, at) {
       const has = facts(card, at.now)
       if (!has) return null
@@ -408,7 +444,7 @@ export function mountDue(ctx) {
       title: 'Dates',
       build(api) {
         // One lasting button, as the dialog's own: the picker hangs from it while it changes what is drawn inside.
-        const el = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-due', 'aria-haspopup': 'true', onclick: () => pickFor(api.cardId, el) })
+        const el = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-due', 'aria-haspopup': 'dialog', onclick: () => pickFor(api.cardId, el) })
         let drawn = null
         return {
           el,

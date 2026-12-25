@@ -364,6 +364,16 @@ module adds `day` (29 to 31) for `month` and `year` while a due date had to stop
 - The next card is told in a toast with Undo ("Done. The next one is due Jan 3."), from the change event, whoever
   finished the card. It is said a frame after the step: after what the action itself says ("Card moved to …"), so
   that it is the Undo toast that stays, and not at all when another change was made here in between.
+- A date is the day its text names, or none. A file may hold the 31st of February or 25 o'clock (the registry takes
+  a day up to the 31st in every month and does not look at the time): `dueInfo` of `model.js` and `isDate` agree
+  that such a text is no date, so the tile, the dialog, the picker, the filter, the sort and `nextOf` read the card
+  as one without that date, and nothing is written to mend it ("Save" writes the fields that were touched, "Remove"
+  what the picker shows). A real day in a year below 100 is that year (not 19xx); `due.js` writes a year below 1000
+  with four digits ("Dec 27, 0026"), as a date field does: a year typed with two digits is kept as that year.
+- The picker opened on a tile (card menu, the key d) closes when its card is no longer on the board in view:
+  deleted, archived, its list archived, moved to another board, or the board itself archived. What was typed in it
+  goes as Escape lets it go, no toast is said, and a keyboard that was in it goes to the card that took the place.
+  A filter that hides the card does not close it. Opened from the card dialog, it stays as long as the dialog does.
 
 **The selection** is `ctx.selection = { ids(), has(id), toggle(id), set(ids), clear(), onChange(fn) }`, made by
 `select.js` when it is mounted; `ids()` answers in board order (lists left to right, cards top to bottom), and holds

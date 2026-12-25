@@ -14,7 +14,7 @@ import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, duplicateCard, markDone, moveCard, moveCards, setCardDone, setCardsDone } from '../../src/app/board/actions.js'
 import { EVERY_MAX, REPEATS, isDate, nextDue, nextOf, nextStart, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from '../../src/app/board/actions-dates.js'
 import { moveAllCards } from '../../src/app/board/actions-list.js'
-import { cardsOf, listsOf } from '../../src/app/board/model.js'
+import { cardsOf, dueInfo, listsOf, matches } from '../../src/app/board/model.js'
 
 const t = suite('m8-dates')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -401,6 +401,76 @@ const WEEKLY = { unit: 'week', every: 1 }
   t.eq([nextOf(store, store.get(a), NOON), nextOf(store, store.get(b), NOON)], [{ start: '2026-12-30', due: '2026-12-31', recur: WEEKLY, done: false, doneAt: null }, null], 'nextOf: what the next card takes in place of the card\u2019s own fields; null for a card that does not repeat')
   const copy = duplicateCard(store, a)
   t.eq(dates(store, copy), ['2026-12-23', '2026-12-24', WEEKLY], '"Duplicate" copies the dates and the rule as they are: a copy repeats too')
+}
+
+// ---- what the board reads of a date (dueInfo of model.js): the day the text names, or no date ----
+{
+  const read = (value) => {
+    const info = dueInfo(value, false, NOON)
+    return info ? [info.date.getFullYear(), info.date.getMonth() + 1, info.date.getDate(), info.timed ? [info.date.getHours(), info.date.getMinutes()] : null, info.state] : null
+  }
+  t.eq(
+    [read('0001-01-01'), read('0099-12-31'), read('0004-02-29'), read('0026-12-24T09:30'), read('2026-12-24T11:59'), read('9999-12-31')],
+    [[1, 1, 1, null, 'overdue'], [99, 12, 31, null, 'overdue'], [4, 2, 29, null, 'overdue'], [26, 12, 24, [9, 30], 'overdue'], [2026, 12, 24, [11, 59], 'overdue'], [9999, 12, 31, null, 'later']],
+    'dueInfo: a real day in a year below 100 is that day of that year (the year 1 is not 1901, the year 99 not 1999), long overdue; a leap day of the year 4 is one',
+  )
+  t.eq([dueInfo('0001-01-01', false, NOON).days, dueInfo('0099-12-31', false, NOON).days, dueInfo('2026-12-23', false, NOON).days], [-739973, -703815, -1], 'dueInfo: and its days are counted from that year')
+  const NONE = ['2026-02-31', '2026-13-01', '2026-01-01T25:00', '2026-01-01T23:60', '2026-02-29', '2026-04-31', '2026-00-10', '2026-12-00', '2026-12-32', '0000-01-01', '0100-02-29']
+  t.eq(NONE.map(read), NONE.map(() => null), 'dueInfo: a text that names no day of the calendar or no minute of a day is no date. It is not rolled over into another day: 31 February is not 3 March, month 13 not January, 25:00 not one o\u2019clock the day after')
+  const texts = []
+  for (const y of ['0000', '0001', '0004', '0099', '0100', '1900', '2000', '2024', '2026', '9999']) for (const m of ['00', '01', '02', '04', '12', '13']) for (const d of ['00', '01', '28', '29', '30', '31', '32']) for (const time of ['', 'T00:00', 'T23:59', 'T24:00', 'T12:60']) texts.push(y + '-' + m + '-' + d + time)
+  const apart = texts.filter((text) => (dueInfo(text, false, NOON) !== null) !== isDate(text))
+  const moved = texts.filter((text) => dueInfo(text, false, NOON) !== null).filter((text) => {
+    const date = dueInfo(text, false, NOON).date
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-') !== text.slice(0, 10)
+  })
+  t.eq([apart, moved, texts.length], [[], [], 2100], 'dueInfo and isDate agree on every one of 2,100 texts: what the board shows as a date is what the actions take for one; and the day it shows is the day the text names')
+  // An hour that a day does not have where the clocks change is still a date: the text is checked, not the clock.
+  const was = process.env.TZ
+  process.env.TZ = 'Europe/Berlin'
+  const gap = dueInfo('2027-03-28T02:30', false, NOON)
+  if (was === undefined) delete process.env.TZ
+  else process.env.TZ = was
+  t.eq([gap !== null, gap && [gap.date.getMonth() + 1, gap.date.getDate()], isDate('2027-03-28T02:30')], [true, [3, 28], true], 'dueInfo: 02:30 on the night the clocks go forward is a date of that day')
+
+  // The same for a start date: the five texts through everything that reads a start. And the early years in the
+  // arithmetic of days, which is done on numbers: it agrees with the calendar of `dueInfo` over nineteen centuries.
+  const FIVE = ['0001-01-01', '0099-12-31', '2026-02-31', '2026-13-01', '2026-01-01T25:00']
+  t.eq(
+    FIVE.map((text) => [isDate(text), read(text) && read(text).slice(0, 3), startsAfter(text, '2026-12-27'), nextStart(text, '2026-12-27', '2027-01-03')]),
+    [[true, [1, 1, 1], false, '0001-01-08'], [true, [99, 12, 31], false, '0100-01-07'], [false, null, false, null], [false, null, false, null], [false, null, false, null]],
+    'the same for a start date: 0001-01-01 and 0099-12-31 are dates of those years, and the start of a next card a week on is the 8th of January of the year 1 and the 7th of January of the year 100; 2026-02-31, 2026-13-01 and 2026-01-01T25:00 are no start at all: not after any due date, and not carried on',
+  )
+  t.eq(
+    [nextDue('0099-12-31', { unit: 'day', every: 1 }, '0099-12-31'), nextDue('0001-01-31', { unit: 'month', every: 1 }, '0001-01-31'), nextDue('0099-12-31', WEEKLY, todayOf(NOON)).due, Math.abs(dueInfo('0099-12-31', false, NOON).days - dueInfo('2026-12-31', false, NOON).days) % 7],
+    [{ due: '0100-01-01', rule: { unit: 'day', every: 1 } }, { due: '0001-02-28', rule: { unit: 'month', every: 1, day: 31 } }, '2026-12-31', 0],
+    'nextDue in early years: the day after the last day of the year 99 is the first of the year 100; a month after the 31st of January of the year 1 is the 28th of February; and a weekly card of the year 99 is next due on the 31st of December 2026, which the calendar of dueInfo counts a whole number of weeks later',
+  )
+  {
+    const { store, fresh, clock, todo, d } = open()
+    t.eq([setDates(store, d, { start: '0001-01-01', due: '0099-12-31', recur: WEEKLY }), dates(store, d), fresh()], [true, ['0001-01-01', '0099-12-31', WEEKLY], ['local:Set dates']], 'setDates takes a start in the year 1 and a due date in the year 99 as the dates they are')
+    setCardDone(store, d, true, { now: clock })
+    const next = cardsOf(store, todo, null, 0).find((card) => card.title === 'D' && store.value(card, 'done') !== true)
+    t.eq([dates(store, d), next && dates(store, next.id)], [['0001-01-01', '0099-12-31', null], ['1928-01-02', '2026-12-31', WEEKLY]], 'and finished, that card makes its next one: due on the 31st of December 2026, its start as many days before as the year 1 lies before the year 99 (the 2nd of January 1928)')
+  }
+
+  // A card that holds such a text (from a file: the registry takes a day up to the 31st in any month and does not
+  // look at the time of day; a 13th month it refuses): it reads as a card without that date, and nothing mends it.
+  const { store, fresh, clock, todo, done, a, b, c } = open()
+  put(store, a, { due: '2026-02-31', recur: WEEKLY })
+  put(store, b, { start: '2026-02-30', due: '2026-12-27' })
+  put(store, c, { start: '2026-12-20', due: '2026-01-01T25:00', recur: WEEKLY })
+  fresh()
+  const none = (id) => matches(store, store.get(id), { due: 'none' }, NOON)
+  const late = (id) => matches(store, store.get(id), { due: 'overdue' }, NOON)
+  t.eq([none(a), late(a), none(b), none(c), late(c)], [true, false, false, true, false], 'the filter "no due date" finds a card whose due date is no day, and "overdue" does not (31 February is not a day that has passed)')
+  t.eq([nextOf(store, store.get(a), NOON), nextOf(store, store.get(c), NOON), startsAfter('2026-13-01', '2026-12-27'), startsAfter('2026-12-28T25:00', '2026-12-27'), nextStart('2026-13-01', '2026-12-27', '2027-01-03')], [null, null, false, false, null], 'nextOf: a card whose due date is no day has no next card, whatever its rule; a start that is no day is no start')
+  setCardDone(store, a, true, { now: clock })
+  moveCard(store, c, done, null)
+  t.eq([titles(store, todo), titles(store, done), dates(store, a), dates(store, c)], ['A* B D', 'C*', [null, '2026-02-31', WEEKLY], ['2026-12-20', '2026-01-01T25:00', WEEKLY]], 'finished (by its tick, by a move into the list that completes its cards), such a card makes no next card, and keeps what it holds: nothing is written to mend the text')
+  t.eq([setDates(store, a, {}), setDates(store, a, { due: '2026-02-31' }), setDates(store, b, { start: '2026-13-01' }), setDates(store, b, { start: '2026-04-31' }), dates(store, a)], [false, false, false, false, [null, '2026-02-31', WEEKLY]], 'setDates: with nothing asked nothing is written, and such a text is not taken as a date to set')
+  fresh()
+  t.eq([setDates(store, b, { due: '2026-12-28' }), dates(store, b), fresh()], [true, ['2026-02-30', '2026-12-28', null], ['local:Set due date']], 'setDates: another field of such a card is written by itself; the start that is no day stays as the file had it')
 }
 
 // ---- the sources ----

@@ -157,8 +157,8 @@ const setCard = (page, id, fields) => elsewhere(page, (tx, store, [cardId, patch
 const pages = []
 const b = await launch()
 
-async function open(ctx, url) {
-  const page = await openApp(ctx, url, { view: 'board', init: '(' + installReaders.toString() + ')();' })
+async function open(ctx, url, board = true) {
+  const page = await openApp(ctx, url, { view: board ? 'board' : undefined, init: '(' + installReaders.toString() + ')();' })
   page.setDefaultTimeout(8000)
   page.warnings = []
   page.on('console', (m) => {
@@ -169,8 +169,8 @@ async function open(ctx, url) {
     if (dialog.type() !== 'beforeunload') page.dialogs.push(dialog.type() + ': ' + dialog.message())
     dialog.accept().catch(() => {})
   })
-  pages.push([url, page])
-  await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length > 0)
+  pages.push([url + (board ? '' : ' (the other tab)'), page])
+  if (board) await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length > 0)
   return page
 }
 
@@ -184,7 +184,8 @@ async function scenario(name, fn) {
 
 // ---- the fixture: one board, "To do", "Doing", "Done" (which completes its cards) and "Later" ----
 // Its stamps lie before the 24th of December 2026, the day every page of this test starts its clock on.
-function fixture() {
+// With `more`: a second board, "Elsewhere", and a fifth list of cards whose dates are none, or early (as a file may hold them).
+function fixture(more = false) {
   let ms = Date.UTC(2026, 11, 20, 12)
   let seed = 7
   const now = () => (ms += 1000)
@@ -194,7 +195,7 @@ function fixture() {
   const [todo, doing, done] = listsOf(store, board).map((list) => list.id)
   const [alpha, beta, gamma, delta, epsilon, zeta, evil, pattern] = addCards(store, todo, ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', HOSTILE, 'Pattern'])
   const [eta, theta, iota] = addCards(store, doing, ['Eta', 'Theta', 'Iota'])
-  const more = store.tx('fixture', (tx) => {
+  const made = store.tx('fixture', (tx) => {
     const later = tx.create('list', { board, name: 'Later' })
     const bug = tx.create('label', { name: 'Bug', color: 'red' })
     tx.update(gamma, { desc: 'Every **week**.', labels: [bug], estimate: 3, cover: 'blue', start: '2026-12-22', due: '2026-12-24T16:30', recur: { unit: 'week', every: 1 } })
@@ -210,16 +211,35 @@ function fixture() {
     tx.update(iota, { due: '2026-12-24', recur: { unit: 'year', every: 1 } })
     return { later, bug }
   })
-  const [mu, nu, xi] = addCards(store, more.later, ['Mu', 'Nu', 'Xi'])
+  const [mu, nu, xi] = addCards(store, made.later, ['Mu', 'Nu', 'Xi'])
   store.tx('fixture', (tx) => {
     tx.update(mu, { due: '2026-12-24', recur: { unit: 'day', every: 1 } })
     tx.update(xi, { due: '2026-12-24', recur: { unit: 'month', every: 1 } })
   })
-  return { ids: { todo, doing, done, later: more.later, bug: more.bug, alpha, beta, gamma, delta, epsilon, zeta, evil, pattern, eta, theta, iota, mu, nu, xi }, text: fileWith(html, serializeData(store.data())) }
+  const all = { board, todo, doing, done, later: made.later, bug: made.bug, alpha, beta, gamma, delta, epsilon, zeta, evil, pattern, eta, theta, iota, mu, nu, xi }
+  if (more) {
+    all.other = createBoard(store, 'Elsewhere', { starter: false })
+    store.tx('fixture', (tx) => {
+      all.there = tx.create('list', { board: all.other, name: 'There' })
+      all.odd = tx.create('list', { board, name: 'Odd' })
+    })
+    all.omega = addCards(store, all.there, ['Omega'])[0]
+    ;[all.short, all.hour, all.span, all.one, all.early, all.begun] = addCards(store, all.odd, ['Short month', 'Hour 25', 'Start on the 30th', 'Year one', 'Year 99', 'Begun in the year one'])
+    store.tx('fixture', (tx) => {
+      tx.update(all.short, { start: '2026-12-20', due: '2026-02-31', recur: { unit: 'week', every: 1 } })
+      tx.update(all.hour, { due: '2026-12-24T25:00', recur: { unit: 'day', every: 1 } })
+      tx.update(all.span, { start: '2026-02-30', due: '2026-12-27' })
+      tx.update(all.one, { due: '0001-01-01' })
+      tx.update(all.early, { start: '0099-12-25', due: '0099-12-31T16:30' })
+      tx.update(all.begun, { start: '0001-01-01' })
+    })
+  }
+  return { ids: all, text: fileWith(html, serializeData(store.data())) }
 }
 
 const fx = fixture()
 const { ids } = fx
+const wide = fixture(true)
 const HEAD = '"format":"planfile","schema":' + SCHEMA + ','
 if (!fx.text.includes(HEAD)) throw new Error('the fixture does not start its data with ' + HEAD)
 const newerText = fx.text.replace(HEAD, '"format":"planfile","schema":' + (SCHEMA + 1) + ', ')
@@ -330,6 +350,7 @@ try {
     await L('card-dialog').waitFor()
     await see(page, 'box', [], { title: 'Dates', key: 'dates', shown: true, off: false, empty: 'false', text: 'Dec 20 – 27, 2026', badge: ['later', 'Dec 20 – 27, 2026'], repeat: null }, 'X7: the card dialog has a box "Dates" in place of "Due date", with the span and its year')
     t.eq([await D(page, 'text', 'dialog-act-due'), await D(page, 'count', 'dialog-due'), await D(page, 'count', 'dialog-act-due')], ['Dates', 1, 1], 'X7: and one action "Dates" in place of "Due date"')
+    t.eq(await L('dialog-due').getAttribute('aria-haspopup'), 'dialog', 'the box says what it opens: a dialog, which the picker is (aria-haspopup="dialog", not "true", which announces a menu)')
     await L('dialog-due').click()
     await see(page, 'pop', [], { test: 'due-picker', card: ids.alpha, role: 'dialog', label: 'Dates', inView: true }, 'a click on the box opens the picker on it')
     t.eq(await D(page, 'fields'), { start: '2026-12-20', date: '2026-12-27', time: '', repeat: 'never', repeatOff: false, custom: null, note: '', remove: 'Remove dates', done: false }, 'the picker shows what the card has, and offers "Remove dates"')
@@ -771,6 +792,216 @@ try {
     await elsewhere(page, (tx, store, id) => void tx.remove(id), ids.alpha)
     await see(page, 'pop', [], null, 'the card is deleted elsewhere while its picker is open: the picker closes')
     t.eq([await log(page), await D(page, 'toasts'), page.errors], [['local:From elsewhere'], [], []], 'quietly: nothing is written, nothing is said, nothing failed')
+    await see(page, 'focus', [], 'card-tile:' + ids.beta, 'and the keyboard, which was in the picker, is not left on the page itself: it is on the card that took the place')
+
+    // The card is still in the store but has left the board in view: archived elsewhere, or its list archived. A
+    // picker that hangs on its tile goes with the tile; what was typed and not saved is dropped, as Escape drops it.
+    await dates(ids.beta)
+    const had = (await card(page, ids.beta)).due
+    await type('due-date', '01152027')
+    await log(page)
+    await setCard(page, ids.beta, { archived: true, archivedAt: '2026-12-24T09:20:00.000Z' })
+    await see(page, 'pop', [], null, 'the card is archived elsewhere while its picker is open with a date typed: its tile leaves the board, and the picker closes')
+    t.eq([await log(page), (await card(page, ids.beta)).due === had, await D(page, 'toasts'), page.errors], [['local:From elsewhere'], true, [], []], 'quietly: what was typed is written nowhere, nothing is said, nothing failed')
+    await see(page, 'focus', [], 'card-tile:' + ids.gamma, 'and the keyboard is on the card that took the place')
+    await dates(ids.eta)
+    await log(page)
+    await setCard(page, ids.doing, { archived: true })
+    await see(page, 'pop', [], null, 'the list of the card is archived elsewhere while its picker is open: the picker closes')
+    t.eq([await log(page), await D(page, 'toasts'), page.errors], [['local:From elsewhere'], [], []], 'as quietly')
+    await until(page, () => window.__d.focus() !== null && window.__d.focus() !== 'canvas')
+    t.ok(/^(card-tile:|composer-open$)/.test((await D(page, 'focus')) || ''), 'and the keyboard is on a list that is there (a card, or "Add a card"), not on the page itself', String(await D(page, 'focus')))
+    await dates(ids.xi)
+    await log(page)
+    await elsewhere(page, (tx, store, id) => {
+      const board = tx.create('board', { name: 'Elsewhere' })
+      tx.move(id, { parent: tx.create('list', { board, name: 'There' }) })
+    }, ids.xi)
+    await see(page, 'pop', [], null, 'the card is moved to another board elsewhere while its picker is open: the picker closes')
+    t.eq([await log(page), await D(page, 'ids', ids.later), await D(page, 'toasts'), page.errors], [['local:From elsewhere'], [ids.mu, ids.nu], [], []], 'as quietly: the card has left the list, nothing is said, nothing failed')
+    // Opened from the card dialog, the picker hangs on the dialog, which stays open on an archived card: so does the picker.
+    await tile(ids.gamma).locator(q('card-title')).click()
+    await L('card-dialog').waitFor()
+    await L('dialog-due').click()
+    await L('due-picker').waitFor()
+    await setCard(page, ids.gamma, { archived: true, archivedAt: '2026-12-24T09:21:00.000Z' })
+    await until(page, (id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.gamma)
+    await frames(page)
+    const over = await D(page, 'pop')
+    t.eq([over && over.test, over && over.card, await D(page, 'count', 'card-dialog'), page.errors], ['due-picker', ids.gamma, 1, []], 'opened from the card dialog, the picker stays when the card is archived elsewhere: the dialog still shows the card, and the picker hangs on the dialog, not on a tile')
+    await page.keyboard.press('Escape')
+    await shut()
+    await page.keyboard.press('Escape')
+    await L('card-dialog').waitFor({ state: 'detached' })
+
+    // A filter that hides the card is another matter: the card is still on the board. The picker stays where it is,
+    // as the label picker does: "Mark as done" ticked in it while done cards are hidden does not shut it under the hand.
+    await L('filter-button').click()
+    await L('filter-hide-done').click()
+    await page.keyboard.press('Escape')
+    await L('filter-pop').waitFor({ state: 'detached' })
+    await dates(ids.nu)
+    await log(page)
+    await L('due-done').click()
+    await see(page, 'ids', [ids.later], [ids.mu], 'with "Hide completed cards" on, "Mark as done" ticked in the picker of a card: the card is done and its tile leaves the list')
+    await frames(page)
+    const hid = await D(page, 'pop')
+    t.eq([hid && hid.test, hid && hid.card, hid && hid.inView, hid ? (await D(page, 'fields')).done : null, await log(page)], ['due-picker', ids.nu, true, true, ['local:Mark card done']], 'and the picker stays where it is, with its tick: a filter that hides the card does not take its picker away')
+    await L('due-done').click()
+    await see(page, 'ids', [ids.later], [ids.mu, ids.nu], 'the tick taken off again in the picker that stayed: the card is back in its list')
+    await page.keyboard.press('Escape')
+    await shut()
+    await L('filter-button').click()
+    await L('filter-hide-done').click()
+    await page.keyboard.press('Escape')
+    await L('filter-pop').waitFor({ state: 'detached' })
+    t.eq([await log(page), page.errors], [['local:Mark card not done'], []], 'nothing else was written, nothing failed')
+  })
+
+  // =================================================================================================================
+  // A real second tab on the same file: the card, its list and its board are archived there while "Dates" is open
+  // here, from the menu of the card. (No held clock in this one: both tabs and the file between them keep the time
+  // of the machine. The way the change travels is that of tests/browser/m8-outside.test.mjs.)
+  // =================================================================================================================
+  await scenario('archived in a second tab', async () => {
+    const W = wide.ids
+    const name = 'm8-dates-tabs.html'
+    b.server.put('/' + name, wide.text)
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'Europe/Berlin', locale: 'en-US' })
+    const p = await open(ctx, '/' + name)
+    await inPage(p, async (file) => {
+      await window.__t.seed(file, await (await fetch(location.href)).text())
+      await window.__t.link(file)
+      await window.__t.saved()
+    }, name)
+    const other = await open(ctx, '/' + name, false)
+    await inPage(other, async (file) => {
+      await window.__t.link(file)
+      await window.__t.saved()
+    }, name)
+    await p.bringToFront() // the tab opened last is the one in front, and the tab under test needs the frames
+    await until(p, () => !!document.querySelector('[data-test="file-chip"][data-state="linked"]'))
+    const h = hands(p)
+    /** The other tab has what the file has, changes a record and saves; this page is looked at again, and holds the change. */
+    const there = async (id, patch) => {
+      await inPage(p, () => window.__t.saved())
+      const key = await inPage(p, () => window.planfile.store.contentKey())
+      await inPage(other, async ([key, id, patch]) => {
+        window.dispatchEvent(new Event('focus'))
+        await window.__t.until(() => window.planfile.store.contentKey() === key, 20000, 'the other tab catches up')
+        await window.__t.saved()
+        window.planfile.store.tx('In the other tab', (tx) => void tx.update(id, patch))
+        await window.planfile.file.saveNow()
+      }, [key, id, patch])
+      await inPage(p, () => window.dispatchEvent(new Event('focus')))
+      const came = await until(p, ([id, patch]) => {
+        const rec = window.planfile.store.get(id)
+        return !!rec && Object.keys(patch).every((field) => rec[field] === patch[field])
+      }, [id, patch], 20000)
+      if (!came) throw new Error('the change of the other tab never arrived in this page')
+      await frames(p)
+    }
+    /** "Dates…" in the menu of a card, and a due date typed that is not saved. */
+    const typed = async (id) => {
+      await h.tile(id).hover()
+      await h.tile(id).locator(q('card-menu')).click()
+      await h.L('card-menu-due').click()
+      await h.L('due-picker').waitFor()
+      await h.type('due-date', '01152027')
+      t.eq([(await D(p, 'pop')).card, (await D(p, 'fields')).date], [id, '2027-01-15'], '"Dates…" in the menu of the card "' + (await card(p, id)).title + '", and another due date typed into it')
+      await log(p)
+      await D(p, 'said')
+      return (await card(p, id)).due
+    }
+    /** What this page itself wrote, of all that its log saw. */
+    const own = (entries) => [entries.length > 0, entries.filter((entry) => /^(local|undo|redo):/.test(entry))]
+
+    let had = await typed(W.beta)
+    await there(W.beta, { archived: true, archivedAt: new Date().toISOString() })
+    await see(p, 'pop', [], null, 'the card is archived in a second tab while "Dates" is open on its tile: the popover closes (no "Save" is left over a card nobody sees)')
+    t.eq([own(await log(p)), (await card(p, W.beta)).due === had, await D(p, 'said'), p.errors], [[true, []], true, [], []], 'quietly: the change came in, this page wrote nothing, the typed date is nowhere, no toast came up, nothing failed')
+    await see(p, 'focus', [], 'card-tile:' + W.gamma, 'and the keyboard, which was in the popover, is on the card that took the place')
+
+    had = await typed(W.eta)
+    await there(W.doing, { archived: true })
+    await see(p, 'pop', [], null, 'the list of the card is archived in a second tab while "Dates" is open on the tile: the popover closes')
+    t.eq([own(await log(p)), (await card(p, W.eta)).due === had, await D(p, 'said'), p.errors], [[true, []], true, [], []], 'as quietly')
+    await until(p, () => window.__d.focus() !== null && window.__d.focus() !== 'canvas')
+    t.ok(/^(card-tile:|composer-open$)/.test((await D(p, 'focus')) || ''), 'and the keyboard is on a list that is there (a card, or "Add a card"), not on the page itself', String(await D(p, 'focus')))
+
+    had = await typed(W.mu)
+    await there(W.board, { archived: true })
+    await see(p, 'pop', [], null, 'the board is archived in a second tab while "Dates" is open on a tile of it: the popover closes, and does not stand over the other board')
+    await until(p, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]') && window.__said.length > 0, W.omega)
+    await frames(p)
+    const said = await D(p, 'said')
+    t.eq([await D(p, 'ids', W.there), said.length, /was archived/.test(said[0] || ''), own(await log(p)), (await card(p, W.mu)).due === had, p.errors], [[W.omega], 1, true, [true, []], true, []], 'the page shows the other board and says once that this one was archived: the popover says nothing of its own, and nothing was written', JSON.stringify(said))
+    await until(p, () => window.__d.focus() !== null)
+    const at = await inPage(p, () => {
+      const el = document.activeElement
+      return [el === document.body || el === document.documentElement, !!el.closest('.pf-pop'), el.isConnected]
+    })
+    t.eq(at, [false, false, true], 'and the keyboard is on the page that is shown now: not on <body>, not in a popover that is gone', String(await D(p, 'focus')))
+  })
+
+  // =================================================================================================================
+  // Dates that are none, and early years: the board shows the day the text names, or no date. A file may hold the
+  // 31st of February or 25 o'clock (the registry takes them); nothing here reads another day into them, and
+  // nothing is written to mend them.
+  // =================================================================================================================
+  await scenario('dates that are none', async () => {
+    const W = wide.ids
+    b.server.put('/m8-dates-odd.html', wide.text)
+    const p = await open(await desk(), '/m8-dates-odd.html')
+    const h = hands(p)
+    t.eq(
+      [await D(p, 'meta', W.short), await D(p, 'meta', W.hour), await D(p, 'meta', W.span), await D(p, 'meta', W.one), await D(p, 'meta', W.early), await D(p, 'meta', W.begun)],
+      [[['card-start', 'Started Dec 20', '', 'Start date']], [], [['card-due', 'Dec 27', 'later', 'Due']], [['card-due', 'Jan 1, 0001', 'overdue', 'Overdue']], [['card-due', 'Dec 25 – 31, 0099, 4:30 PM', 'overdue', 'Overdue']], [['card-start', 'Started Jan 1, 0001', '', 'Start date']]],
+      'on the tiles: due "2026-02-31" is no date (not "Mar 3"): the card shows its start alone, and no repeat mark; "25:00" is no date; a start on the 30th of February is none, the due date stands alone; the year 1 is the year 1 (not 1901) and the year 99 the year 99 (not 1999), each written with four digits, as a due date, in a span and as a start alone',
+    )
+    t.eq([await D(p, 'name', W.short), await D(p, 'name', W.hour)].map((name) => /due|repeat/i.test(name || '')), [false, false], 'and the names of those two tiles speak of no due date and no repeat', JSON.stringify([await D(p, 'name', W.short), await D(p, 'name', W.hour)]))
+    // The picker of such a card: the due date reads as none; what it does not show it does not write.
+    await h.dates(W.short)
+    await see(p, 'fields', [], { start: '2026-12-20', date: '', time: '', repeat: 'weekly', repeatOff: true, custom: null, note: '', remove: 'Remove start date', done: false }, 'the picker of the card with due "2026-02-31": the due date is empty, "Repeat" waits for one, and what can be removed is the start date')
+    await log(p)
+    await h.L('due-save').click()
+    await h.shut()
+    t.eq([await log(p), (await card(p, W.short)).due, (await card(p, W.short)).recur, await D(p, 'toasts'), p.errors], [[], '2026-02-31', { unit: 'week', every: 1 }, [], []], '"Save" with nothing changed writes nothing: the text is not mended on the way, and its rule stays')
+    await p.keyboard.press('d')
+    await h.L('due-picker').waitFor()
+    await h.L('due-remove').click()
+    await h.shut()
+    await see(p, 'meta', [W.short], [], '"Remove start date": the tile has no date left to show')
+    t.eq([await log(p), (await card(p, W.short)).start, (await card(p, W.short)).due], [['local:Remove start date'], null, '2026-02-31'], 'it removed the start date and nothing else: the text that is no date was not written over')
+    await p.keyboard.press('Control+z')
+    await see(p, 'meta', [W.short], [['card-start', 'Started Dec 20', '', 'Start date']], 'Ctrl+Z brings the start date back')
+    await log(p)
+    // Finished, a card whose due date is none makes no next card, whatever its rule.
+    await h.tile(W.hour).locator(q('card-done')).click()
+    await until(p, (id) => window.planfile.store.get(id).done === true, W.hour)
+    await frames(p)
+    t.eq([await log(p), (await D(p, 'column', W.odd)).length, mine(await D(p, 'toasts')), (await card(p, W.hour)).due], [['local:Mark card done'], 6, [], '2026-12-24T25:00'], 'the card with due "…T25:00" and a daily rule is ticked: it is done, no next card is made and none is promised; its text stays')
+    // A date set over such a text is a date like any other.
+    await h.dates(W.hour)
+    await see(p, 'fields', [], { start: '', date: '', time: '', repeat: 'daily', repeatOff: true, custom: null, note: '', remove: null, done: true }, 'its picker shows no date and no time, and nothing to remove')
+    await h.L('due-tomorrow').click()
+    await h.shut()
+    await see(p, 'meta', [W.hour], [['card-due', 'Dec 25', 'done', 'Done'], ['card-repeat', '', '', 'Repeats daily']], '"Tomorrow" in it: the tile has a due date, and its repeat mark again')
+    t.eq([await log(p), (await card(p, W.hour)).due], [['local:Set due date'], '2026-12-25'], 'one transaction; the card has a real due date, without the time that was none')
+    // A year typed with two digits is the year the field keeps, and the tile says which.
+    await h.dates(W.span)
+    await see(p, 'fields', [], { start: '', date: '2026-12-27', time: '', repeat: 'never', repeatOff: false, custom: null, note: '', remove: 'Remove due date', done: false }, 'the picker of the card whose start is "2026-02-30": the start date is empty')
+    await h.type('due-date', '122726')
+    await h.L('due-save').click()
+    await h.shut()
+    await see(p, 'meta', [W.span], [['card-due', 'Dec 27, 0026', 'overdue', 'Overdue']], 'a year typed with two digits ("12/27/26") is kept by the field as the year 26: the tile says "Dec 27, 0026" and that it is overdue, not "Dec 27, 26"')
+    t.eq([(await card(p, W.span)).due, (await card(p, W.span)).start, await log(p)], ['0026-12-27', '2026-02-30', ['local:Set due date']], 'one transaction, the due date alone: the start that is none was not written over')
+    await h.tile(W.early).locator(q('card-title')).click()
+    await h.L('card-dialog').waitFor()
+    await until(p, () => !!window.__d.box() && window.__d.box().badge !== null)
+    t.eq([(await D(p, 'box')).text, (await D(p, 'box')).badge], ['Dec 25 – 31, 0099, 4:30 PMOverdue', ['overdue', 'Dec 25 – 31, 0099, 4:30 PMOverdue']], 'the dialog of the card of the year 99 says the span with that year, in four digits')
+    await p.keyboard.press('Escape')
+    await h.L('card-dialog').waitFor({ state: 'detached' })
   })
 
   // =================================================================================================================
