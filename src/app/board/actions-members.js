@@ -2,8 +2,12 @@
 // can read. Pure apart from the store it is handed: no window, no document, so it runs in Node.
 //
 // A member is a name the people of a workspace agreed on (`member`: `name`, `color`); there are no accounts. A card
-// holds its members as the set `assignees`. A set is kept sorted by id, and so is `store.list('member')`: the
-// members of a card come in the order of the workspace's members without sorting anything.
+// holds its members as the set `assignees`, which the store keeps sorted by id.
+//
+// Where members are listed to choose from (the sheet, the picker, the rows of the filter, the lanes) they stand in
+// the order of their names, whatever the case and the accents; two of one name by id (`membersOf`, `sortMembers`).
+// The order is the same on every device and in Node: it follows no language of a browser, for it decides under
+// which member a card is shown, and what a card loses when it is put under another (`putCardMember`).
 //
 // An action that finds nothing to do (the card already has the member, the name is the one it has) makes no
 // transaction and answers false; so does an action on a card or a member that has gone, and one that would give two
@@ -54,7 +58,46 @@ export function initials(name) {
   return (letter(words[0]) + (words.length > 1 ? letter(words[words.length - 1]) : '')).toUpperCase()
 }
 
-/** The members of a card that exist, in the order of the workspace's members. */
+/** A name as members are put in order: trimmed, without case and without accents. */
+export function nameKey(name) {
+  return clean(name).toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '')
+}
+
+// The key of a member record, kept with the record: a record is a new object whenever it changes.
+const KEYS = new WeakMap()
+function keyOf(store, member) {
+  let key = KEYS.get(member)
+  if (key === undefined) KEYS.set(member, (key = nameKey(store.value(member, 'name'))))
+  return key
+}
+
+/** Whether member `a` stands before member `b` where members are listed: by name, two of one name by id. */
+export function memberBefore(store, a, b) {
+  const [x, y] = [keyOf(store, a), keyOf(store, b)]
+  return x < y || (x === y && a.id < b.id)
+}
+
+/** Member records in the order they are listed in. → a new array. */
+export function sortMembers(store, members) {
+  return members.slice().sort((a, b) => (a === b ? 0 : memberBefore(store, a, b) ? -1 : 1))
+}
+
+/** The members of the workspace in the order they are listed in. */
+export function membersOf(store) {
+  return sortMembers(store, store.list('member'))
+}
+
+/** The member a card is shown under where cards are grouped by member: the first of its members as they are listed. → the record, or null for a card of nobody. */
+export function firstMember(store, card) {
+  let first = null
+  for (const id of store.value(card, 'assignees')) {
+    const member = store.get(id)
+    if (member && member.type === 'member' && (!first || memberBefore(store, member, first))) first = member
+  }
+  return first
+}
+
+/** The members of a card that exist, as its set holds them (by id). */
 export function assigneesOf(store, card) {
   const out = []
   for (const id of store.value(card, 'assignees')) {
@@ -148,33 +191,34 @@ export function setCardMember(store, cardId, memberId, on) {
 /**
  * Inside a transaction of somebody else (a card dropped into the lane of a member, a card made in one): the card
  * is made to show under that member, and no more is changed than that takes. A card shows under the first of its
- * members in the order of the workspace's members, which is the order of their ids and so of the set itself. It
- * loses the member it was shown under and every member of its own that stands before the new one, and gains the new
- * one; the members after the new one stay. For `memberId` null (the lane of the cards that have nobody) it loses
- * them all. The card is read from the transaction, so one that was made in it can be put too.
+ * members as members are listed (`firstMember`: by name). It loses the member it was shown under and every member
+ * of its own that stands before the new one in that order, and gains the new one; the members after the new one
+ * stay. For `memberId` null (the lane of the cards that have nobody) it loses them all. The card and the members
+ * are read from the transaction, so a card that was made in it can be put too.
  *
  * → false, and nothing written, for a card or a member that is not there. Otherwise the ids of the members that
- * came off besides the one the card was shown under, in their order: `[]` when only that one did, when none did,
- * and when the card was under the new member already (then nothing is written). An id in the set that names no
- * member is never counted; it is left where it is, and goes with the others when all are taken off.
+ * came off besides the one the card was shown under, in the order members are listed in: `[]` when only that one
+ * did, when none did, and when the card was under the new member already (then nothing is written). An id in the
+ * set that names no member is never counted; it is left where it is, and goes with the others when all are taken off.
  */
 export function putCardMember(t, store, cardId, memberId) {
   const card = typeof cardId === 'string' ? t.get(cardId) : undefined
   if (!card || card.type !== 'card') return false
-  const isMember = (id) => {
-    const rec = t.get(id)
-    return !!rec && rec.type === 'member'
+  const memberIn = (id) => {
+    const rec = typeof id === 'string' ? t.get(id) : undefined
+    return rec && rec.type === 'member' ? rec : null
   }
-  if (memberId !== null && !(typeof memberId === 'string' && isMember(memberId))) return false
+  const to = memberId === null ? null : memberIn(memberId)
+  if (memberId !== null && !to) return false
   const all = store.value(card, 'assignees')
-  const mine = all.filter(isMember)
-  const under = mine.length ? mine[0] : null
-  if (memberId === null) {
+  const mine = sortMembers(store, all.map(memberIn).filter(Boolean))
+  if (!to) {
     if (all.length) t.update(cardId, { assignees: [] })
-    return mine.slice(1)
+    return mine.slice(1).map((member) => member.id)
   }
-  if (under === memberId) return []
-  const off = mine.filter((id) => id === under || id < memberId)
-  t.update(cardId, { assignees: all.filter((id) => !off.includes(id)).concat(all.includes(memberId) ? [] : [memberId]) })
+  if (mine.length && mine[0].id === to.id) return []
+  // (The one it was shown under is the first of them, and stays the first of what comes off.)
+  const off = mine.filter((member, at) => at === 0 || memberBefore(store, member, to)).map((member) => member.id)
+  t.update(cardId, { assignees: all.filter((id) => !off.includes(id)).concat(all.includes(to.id) ? [] : [to.id]) })
   return off.slice(1)
 }

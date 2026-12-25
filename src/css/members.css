@@ -1,6 +1,7 @@
 /* members: styles of src/app/board/members.js (docs/BOARD.md, "Fourth round", step B): the sheet "Members", the
-   picker of a card, the faces on a tile and in the card dialog. A face itself (.pf-face: a circle with initials, its
-   nine colours and their text, in both themes) is board.css's; here is only where faces stand and how big. */
+   picker of a card, the faces on a tile, in the card dialog and in the rows of the filter. A face itself (.pf-face:
+   a circle with initials, its nine colours and their text, in both themes) is board.css's; here is only where faces
+   stand and how big. */
 
 /* ---- the sheet "Members" ---- */
 .pf-mem { padding: 12px 20px 16px; }
@@ -47,6 +48,14 @@
 .pf-mem-row[aria-pressed="false"] .pf-mem-mark { visibility: hidden; }
 .pf-btn.pf-mem-create, .pf-btn.pf-mem-manage { width: 100%; justify-content: flex-start; padding: 0 8px; }
 .pf-mem-create > span, .pf-mem-manage > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* what the picker shows: its list, or "Who are you?" (asked when "Assign to me" is pressed and nobody is "me" here) */
+.pf-mem-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* "Assign to me" while nobody is: a plain person where the face will be */
+.pf-face.pf-mem-nobody { background: var(--pf-hover); color: var(--pf-muted); }
+
+/* ---- the rows of the filter's section "Members": a face in front of a name; "No members" has a plain person
+   there, in a box as wide as a face, so that the texts line up ---- */
+.pf-mem-plain { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--pf-muted); }
 
 /* ---- faces on a card tile: at most three and a count, in one row at the end of the badges ---- */
 .pf-mem-faces { display: inline-flex; align-items: center; gap: 2px; }

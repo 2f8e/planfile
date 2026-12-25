@@ -87,6 +87,18 @@ function installReaders() {
     made: () => (one('filter-pop') ? Array.from(one('filter-pop').children).map((el) => el.tagName.toLowerCase() + (el.getAttribute('data-test') ? ' ' + el.getAttribute('data-test').replace(/^filter-due-.*/, 'filter-due') : '')) : null),
     /** The options a facet shows: [value, text, ticked, the colour of its chip, whether an icon stands in front, role]. */
     opts: (key) => all('filter-option-' + key).map((el) => [el.getAttribute('data-id'), el.textContent, el.getAttribute('aria-checked') === 'true', el.querySelector('.pf-chip') ? el.querySelector('.pf-chip').getAttribute('data-color') : null, el.firstElementChild.tagName.toLowerCase() === 'svg', el.getAttribute('role')]),
+    /**
+     * What stands in front of the label in each row of a facet: [value, the label, what is in front (null: nothing,
+     * 'icon', or the data-test of an element the option made), its aria-hidden, whether the label is a chip, how
+     * many icons the row holds].
+     */
+    fronts: (key) =>
+      all('filter-option-' + key).map((el) => {
+        const first = el.firstElementChild
+        const label = el.querySelector('.pf-menu-label')
+        const front = first === label ? null : first
+        return [el.getAttribute('data-id'), label.textContent, front && (front.tagName.toLowerCase() === 'svg' ? 'icon' : front.getAttribute('data-test')), front && front.getAttribute('aria-hidden'), !!el.querySelector('.pf-chip'), el.querySelectorAll('svg').length]
+      }),
     /** The row that folds a facet: [its text, aria-expanded], or null. */
     fold(key) {
       const el = all('filter-fold').find((row) => row.getAttribute('data-id') === key)
@@ -138,6 +150,7 @@ function installParts() {
   window.__notes = {} // card id → the strings the text part gives for it
   window.__stars = [] // the cards the facet "starred" lets through
   window.__crew = 40 // how many members the facet "crew" offers
+  window.__made = 0 // how often the facet "made-faces" was asked for the element of its first option
   window.__facets = {
     // the facet that keeps the cards with an even number (or the odd ones)
     parity: {
@@ -170,6 +183,43 @@ function installParts() {
         { value: 'cold', label: 'Cold', color: 'blue' },
       ],
       test: (card, values) => values.includes(num(card) <= 4 ? 'warm' : 'cold'),
+    },
+    // options that make what stands in front of their label themselves (`el`): one that does, and those that fail to.
+    // Card 1 passes for "face", card 2 for "throws".
+    made: {
+      key: 'made-faces',
+      order: 70,
+      title: 'Made',
+      options: () => [
+        {
+          value: 'face',
+          label: 'With a face',
+          icon: 'star',
+          color: 'red',
+          el() {
+            window.__made++
+            const el = document.createElement('span')
+            el.className = 'pf-face'
+            el.setAttribute('data-color', 'teal')
+            el.setAttribute('data-test', 'made-face')
+            el.textContent = 'MF'
+            return el
+          },
+        },
+        {
+          value: 'throws',
+          label: 'Throws',
+          icon: 'star',
+          color: 'blue',
+          el() {
+            throw new Error('no face today')
+          },
+        },
+        { value: 'none', label: 'Gives nothing', icon: 'star', el: () => null },
+        { value: 'text', label: 'Gives a text', color: 'green', el: () => 'MF' },
+        { value: 'plain', label: 'No function', icon: 'hash', el: 'a face, they say' },
+      ],
+      test: (card, values) => (values.includes('face') && num(card) === 1) || (values.includes('throws') && num(card) === 2),
     },
     // hostile words, and an option that has no label and the empty text for its value
     evil: {
@@ -944,6 +994,43 @@ try {
     await see(p, 'filter', [], { more: { evil: ['x', ''] } }, 'and the empty text is a value like any other: it is ticked and remembered')
     t.eq([(await B(p, 'opts', 'evil')).map((o) => o[2]), await B(p, 'focus'), (await B(p, 'control'))[2]], [[true, false, true], 'filter-option-evil', '2'], 'the row is ticked and keeps the keyboard; the button counts two')
     t.eq(await inPage(p, () => [window.__pwned, document.querySelectorAll('.pf-layers img, .pf-top img').length]), [undefined, 0], 'no markup was made of any of it and nothing ran')
+  })
+
+  await scenario('facets, a thing of their own in front', async () => {
+    b.server.put('/m8f-facets-made.html', fix.text)
+    const p = await open(await wide(), '/m8f-facets-made.html', { init: mount({ early: ['made', 'parity'] }) })
+    const d = drive(p)
+    const MADE = 'made-faces'
+    await see(p, 'shown', [], ALL, 'made: every card is shown')
+    await d.T('filter-button').click()
+    await see(p, 'heads', [], ['Labels', 'Due date', 'Number', 'Made', 'Templates'], 'a click on the Filter button opens the menu, with the facet whose options make what stands in front of them')
+    const ROWS = [
+      ['face', 'With a face', 'made-face', 'true', false, 0],
+      ['throws', 'Throws', null, null, false, 0],
+      ['none', 'Gives nothing', null, null, false, 0],
+      ['text', 'Gives a text', null, null, false, 0],
+      ['plain', 'No function', 'icon', 'true', false, 1],
+    ]
+    t.eq([(await B(p, 'fronts', MADE))[0], await inPage(p, () => {
+      const row = document.querySelector('[data-test="filter-option-made-faces"][data-id="face"]')
+      const made = row.querySelector('[data-test="made-face"]')
+      const label = row.querySelector('.pf-menu-label')
+      const [r, m, l] = [row, made, label].map((el) => el.getBoundingClientRect())
+      return [row.querySelectorAll('[data-test="made-face"]').length, made.textContent, made.getAttribute('data-color'), m.left >= r.left && m.right <= l.left && m.top >= r.top && m.bottom <= r.bottom, row.title, row.getAttribute('role'), window.__made > 0]
+    })], [ROWS[0], [1, 'MF', 'teal', true, 'With a face', 'menuitemcheckbox', true]], 'an option that gives `el`: the element its function made stands in front of the label, inside the row, hidden from assistive technology, for the label says the name. The option names an icon and a colour too: the row has neither, one thing stands in front')
+    t.eq([(await B(p, 'fronts', MADE)).slice(1), await B(p, 'opts', 'parity'), await B(p, 'toasts'), p.errors], [ROWS.slice(1), [['even', 'Even', false, null, true, 'menuitemcheckbox'], ['odd', 'Odd', false, 'purple', false, 'menuitemcheckbox']], [], []], 'a function that throws, one that gives nothing and one that gives a text leave their rows with the label alone, without the icon or the chip the option names; an `el` that is no function does not count, and that row has its icon. Nothing broke: every row is there, the facet after it too, and nothing complained')
+    const asked = await inPage(p, () => window.__made)
+    await d.option(MADE, 'face').click()
+    await see(p, 'shown', [], [ids.c1], 'a click on the row with the made element filters like any other')
+    t.eq([(await B(p, 'fronts', MADE))[0], await B(p, 'focus'), await B(p, 'filter'), (await inPage(p, () => window.__made)) > asked], [['face', 'With a face', 'made-face', 'true', false, 1], 'filter-option-' + MADE + ' face', { more: { [MADE]: ['face'] } }, true], 'the row is ticked and keeps the keyboard; it was drawn again, and its element was asked for again and stands in front as before')
+    await d.option(MADE, 'throws').click()
+    await see(p, 'shown', [], [ids.c1, ids.c2], 'a click on the row whose function throws ticks it too: the cards of either')
+    t.eq([(await B(p, 'fronts', MADE)).map((row) => row.slice(0, 3)), await B(p, 'filter'), (await B(p, 'control'))[2]], [ROWS.map((row) => row.slice(0, 3)), { more: { [MADE]: ['face', 'throws'] } }, '2'], 'the rows are what they were, the filter is remembered and the button counts two')
+    await d.press('ArrowDown', 'ArrowDown', 'Space')
+    await see(p, 'filter', [], { more: { [MADE]: ['face', 'throws', 'text'] } }, 'the arrow keys walk these rows like any others, and Space ticks the one they stop on')
+    await d.T('filter-clear').click()
+    await see(p, 'shown', [], ALL, 'and "Clear filter" clears it')
+    t.eq([await wrote(p), await B(p, 'toasts')], [[[], 0], []], 'nothing was changed, and nothing complained')
   })
 
   await scenario('facets, a phone', async () => {

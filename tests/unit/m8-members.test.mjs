@@ -11,7 +11,7 @@ import { COLORS, fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, duplicateCard, moveCards } from '../../src/app/board/actions.js'
-import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, freeMemberColor, initials, nameTaken, putCardMember, setCardMember } from '../../src/app/board/actions-members.js'
+import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, memberBefore, membersOf, nameKey, nameTaken, putCardMember, setCardMember, sortMembers } from '../../src/app/board/actions-members.js'
 import { listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-members')
@@ -208,13 +208,80 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
   t.eq([back.skipped, raw(store, three).slice().sort(), store.value(store.get(three), 'title')], [0, [bob, dee].sort(), 'Three, renamed'], 'undo is per field: a card that was renamed since gets the member back and keeps its new title')
 }
 
+// ---- the order members are listed in: by name, whatever the case and the accents; two of one name by id ----
+{
+  const { store, fresh, cards } = open()
+  const [one, two] = cards
+  const keys = [
+    ['Ann', 'ann'],
+    ['  ÉLODIE  Durand ', 'elodie  durand'],
+    ['Zoë', 'zoe'],
+    ['e\u0301mile', 'emile'],
+    ['ÅNGSTRÖM', 'angstrom'],
+    ['İpek', 'ipek'],
+    ['Ñu', 'nu'],
+    ['7 of 9', '7 of 9'],
+    ['🦊', '🦊'],
+    ['', ''],
+    [null, ''],
+    [undefined, ''],
+  ]
+  t.eq(keys.map(([name]) => nameKey(name)), keys.map(([, want]) => want), 'nameKey: a name trimmed, in lower case and without its accents, whether an accent is part of the letter or stands behind it; no name gives ""')
+  // Added in an order that is not the order of their names: ids rise as members are added.
+  const made = ['bob', 'Élodie', 'Zoë', 'Zoe', 'ann', 'Bea', 'émile', 'Zed', 'eve']
+  const ids = Object.fromEntries(made.map((name) => [name, createMember(store, { name })]))
+  const said = (members) => members.map((m) => store.value(m, 'name'))
+  fresh()
+  t.eq([said(store.list('member')), Object.values(ids).every((id, i, all) => !i || all[i - 1] < id)], [made, true], 'store.list("member") gives them as they were added, which is by id')
+  const want = ['ann', 'Bea', 'bob', 'Élodie', 'émile', 'eve', 'Zed', 'Zoë', 'Zoe']
+  t.eq(said(membersOf(store)), want, 'membersOf: by name. "ann" stands before "Bea" and "bob" (case does not count), "Élodie" and "émile" between "bob" and "eve" (an accent does not count), and of "Zoë" and "Zoe", one name in this order, the one with the smaller id is first')
+  t.eq([said(membersOf(store)), [...made].sort(), [...made].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1)].map((list) => list.join(' ')), [want.join(' '), 'Bea Zed Zoe Zoë ann bob eve Élodie émile', 'ann Bea bob eve Zed Zoe Zoë Élodie émile'], 'which is neither the order of the code units nor that of the lower-case names')
+  t.eq([said(sortMembers(store, store.list('member').reverse())), said(sortMembers(store, [])), said(sortMembers(store, [store.get(ids.Zoe), store.get(ids.ann)]))], [want, [], ['ann', 'Zoe']], 'sortMembers puts any members in that order, whatever order they came in, and leaves the array it was given alone')
+  const before = (a, b) => memberBefore(store, store.get(ids[a]), store.get(ids[b]))
+  t.eq([before('ann', 'bob'), before('bob', 'ann'), before('Zoë', 'Zoe'), before('Zoe', 'Zoë'), before('ann', 'ann'), before('Élodie', 'eve'), before('eve', 'émile')], [true, false, true, false, false, true, false], 'memberBefore: the same order, two at a time; a member does not stand before itself')
+  t.eq(fresh(), [], 'reading the order writes nothing')
+
+  // a new name is a new place, and undo gives the old one back
+  editMember(store, ids.ann, { name: 'Zz' })
+  t.eq(said(membersOf(store)), ['Bea', 'bob', 'Élodie', 'émile', 'eve', 'Zed', 'Zoë', 'Zoe', 'Zz'], 'a member that is renamed takes the place of its new name')
+  store.undo()
+  t.eq(said(membersOf(store)), want, 'and one undo puts it back where it was')
+  t.eq([editMember(store, ids.Zoe, { name: 'ZOÉ' }), said(membersOf(store)).slice(-2), store.undo().skipped], [true, ['Zoë', 'ZOÉ'], 0], 'two names that differ in case and accents only keep the order of their ids')
+
+  // the member a card is shown under: the first of its members in this order
+  const first = (card) => {
+    const found = firstMember(store, store.get(card))
+    return found && store.value(found, 'name')
+  }
+  const give = (card, list) => store.tx('Set up', (tx) => tx.update(card, { assignees: list.map((name) => ids[name] || name) }))
+  give(one, ['bob', 'ann', 'Zed'])
+  t.eq([raw(store, one)[0] === ids.bob, first(one), names(store, one)], [true, 'ann', ['bob', 'ann', 'Zed']], 'firstMember: a card of bob, ann and Zed is shown under ann, though its set, kept by id, begins with bob; assigneesOf still gives the set as it is kept')
+  give(one, ['Zoe', 'Zoë'])
+  give(two, ['émile', 'eve', 'Élodie'])
+  t.eq([first(one), first(two)], ['Zoë', 'Élodie'], 'of two of one name, the one with the smaller id; accents do not count')
+  give(one, [])
+  give(two, ['Zed', 'eve'])
+  t.eq([first(one), firstMember(store, store.get(one)), first(two)], [null, null, 'eve'], 'a card of nobody: null')
+  store.tx('From elsewhere', (tx) => tx.remove(ids.eve), { origin: 'external' })
+  t.eq([first(two), raw(store, two).includes(ids.eve)], ['Zed', true], 'a member that is gone is passed over, though the set still names it: the card is shown under the next')
+  store.tx('From elsewhere', (tx) => tx.remove(ids.Zed), { origin: 'external' })
+  t.eq([first(two), raw(store, two).length], [null, 2], 'and under nobody when none of them is left')
+  fresh()
+  // (the board asks this for every card at every paint)
+  give(one, ['Zoe', 'bob', 'ann', 'Bea'])
+  const calls = { list: 0, get: 0 }
+  const spy = { value: (rec, field) => store.value(rec, field), get: (id) => (calls.get++, store.get(id)), list: (...args) => (calls.list++, store.list(...args)) }
+  t.eq([store.value(firstMember(spy, store.get(one)), 'name'), calls], ['ann', { list: 0, get: 4 }], 'firstMember reads the card\'s own members and nothing else: it never lists the members of the workspace')
+}
+
 // ---- a lane's put: inside the transaction of a drop ----
 {
   const { store, fresh, cards, todo, doing } = open()
   const [one, two, three] = cards
-  for (const name of ['Ann', 'Bob', 'Cat', 'Dan', 'Eve']) createMember(store, { name })
-  // The order of the lanes is the order of the workspace's members: by id, as a card's own set is kept.
-  const [ann, bob, cat, dan, eve] = store.list('member').map((m) => m.id)
+  // Added against the order of their names, so that an order by id (which is how a card's own set is kept) would
+  // show: the lanes stand in the order of the names, and so does what "before" means here.
+  const [eve, cat, ann, dan, bob] = ['Eve', 'Cat', 'Ann', 'Dan', 'Bob'].map((name) => createMember(store, { name }))
+  const S = (...ids) => ids.sort() // a set as the store keeps it
   const set = (card, ids) => store.tx('Set up', (tx) => tx.update(card, { assignees: ids }))
   /** Put `card` under `to` in a transaction of its own, from the members `from`. → [what put answered, the set after, the events, how often it wrote]. */
   const put = (card, from, to) => {
@@ -225,26 +292,32 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
     return [out, raw(store, card), fresh(), writes]
   }
   const moved = ['local:Move card']
-  t.eq(store.list('member').map((m) => store.value(m, 'name')), ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'], 'five members, in the order they were added')
-  t.eq(put(one, [ann, dan], bob), [[], [bob, dan], moved, 1], 'a card of Ann and Dan put under Bob is Bob\'s and Dan\'s: it loses the member it was shown under and keeps the one behind the new lane. Nothing came off besides Ann: []')
-  t.eq(put(one, [ann, bob, dan], cat), [[bob], [cat, dan], moved, 1], 'Ann, Bob and Dan under Cat: Ann, whom it was shown under, and Bob, who stands before Cat, come off; Dan stays. Bob is what came off besides: [bob]')
-  t.eq(put(one, [ann, bob, dan], eve), [[bob, dan], [eve], moved, 1], 'under the last member, Eve: all three stand before her and come off')
-  t.eq(put(one, [cat, dan], ann), [[], [ann, dan], moved, 1], 'under a member that stands before the one it was shown under (Cat and Dan under Ann): Cat comes off, or the card would be no less Cat\'s than it was; Dan stays')
-  t.eq(put(one, [cat, dan, eve], bob), [[], [bob, dan, eve], moved, 1], 'nobody stands before Bob on a card of Cat, Dan and Eve: only Cat comes off')
-  t.eq(put(one, [ann, bob, dan], bob), [[], [bob, dan], moved, 1], 'under a member the card has already, behind another: Ann comes off, Bob is not added twice')
+  t.eq([store.list('member').map((m) => store.value(m, 'name')), membersOf(store).map((m) => m.id), [eve, cat, ann, dan, bob].every((id, i, all) => !i || all[i - 1] < id)], [['Eve', 'Cat', 'Ann', 'Dan', 'Bob'], [ann, bob, cat, dan, eve], true], 'five members, added (and so kept, by id) as Eve, Cat, Ann, Dan, Bob, and listed as Ann, Bob, Cat, Dan, Eve')
+  t.eq(put(one, [ann, dan], bob), [[], S(bob, dan), moved, 1], 'a card of Ann and Dan put under Bob is Bob\'s and Dan\'s: it loses the member it was shown under and keeps the one behind the new lane. Nothing came off besides Ann: []. (By id, Dan stands before Bob and would have gone.)')
+  t.eq(put(one, [ann, bob, dan], cat), [[bob], S(cat, dan), moved, 1], 'Ann, Bob and Dan under Cat: Ann, whom it was shown under, and Bob, who stands before Cat, come off; Dan stays. Bob is what came off besides: [bob]')
+  t.eq(put(one, [ann, bob, dan], eve), [[bob, dan], [eve], moved, 1], 'under the last member, Eve: all three stand before her and come off, and what came off besides is told in the order of the names: Bob, Dan. (By id nobody stands before Eve.)')
+  t.eq(put(one, [cat, dan], ann), [[], S(ann, dan), moved, 1], 'under a member that stands before the one it was shown under (Cat and Dan under Ann): Cat comes off, or the card would be no less Cat\'s than it was; Dan stays')
+  t.eq(put(one, [cat, dan, eve], bob), [[], S(bob, dan, eve), moved, 1], 'nobody stands before Bob on a card of Cat, Dan and Eve: only Cat comes off')
+  t.eq(put(one, [ann, bob, dan], bob), [[], S(bob, dan), moved, 1], 'under a member the card has already, behind another: Ann comes off, Bob is not added twice')
   t.eq(put(one, [ann, bob, dan], dan), [[bob], [dan], moved, 1], 'under the last of its own: the two before come off')
-  t.eq(put(one, [bob, dan], bob), [[], [bob, dan], [], 0], 'a card that is under that member already: nothing is written, no event, and the answer is still a yes ([])')
+  t.eq(put(one, [bob, dan], bob), [[], S(bob, dan), [], 0], 'a card that is under that member already: nothing is written, no event, and the answer is still a yes ([])')
+  t.eq(put(one, [eve, cat], cat), [[], S(cat, eve), [], 0], 'under Cat already, though Eve begins its set: nothing is written')
   t.eq(put(one, [dan], dan), [[], [dan], [], 0], 'and so for the only member it has')
   t.eq(put(one, [], cat), [[], [cat], moved, 1], 'a card of nobody gets the member and loses nothing')
   t.eq(put(one, [ann, bob, dan], null), [[bob, dan], [], moved, 1], 'into the lane of nobody (null): all come off; besides Ann, that is Bob and Dan')
   t.eq(put(one, [cat], null), [[], [], moved, 1], 'the only member comes off: nothing besides')
   t.eq(put(one, [], null), [[], [], [], 0], 'a card of nobody put with nobody: nothing is written')
-  t.eq([put(one, [ann, dan], bob)[1], (store.undo(), raw(store, one)), fresh()], [[bob, dan], [ann, dan], ['undo:Move card']], 'one undo gives the card the members it had')
+  t.eq([put(one, [ann, dan], bob)[1], (store.undo(), raw(store, one)), fresh()], [S(bob, dan), S(ann, dan), ['undo:Move card']], 'one undo gives the card the members it had')
+
+  // two of one name: the smaller id is the first of them
+  const [zoeA, zoeB] = [createMember(store, { name: 'Zoë' }), createMember(store, { name: 'Zoe' })]
+  t.eq([zoeA < zoeB, put(two, [zoeB, eve], zoeA), put(two, [zoeA, eve], zoeB), put(two, [zoeB], zoeA)], [true, [[], S(zoeA, zoeB), moved, 1], [[zoeA], [zoeB], moved, 1], [[], [zoeA], moved, 1]], 'Zoë (added first) and Zoe are one name in this order, so Zoë stands before Zoe. Eve and Zoe under Zoë: Eve comes off, Zoe stays behind her. Eve and Zoë under Zoe: Eve comes off and Zoë, who stood before Zoe, besides. Zoe alone under Zoë: Zoe comes off')
+  set(two, [])
 
   // what is not there
   set(one, [bob, dan])
   fresh()
-  t.eq([store.tx('Move card', (tx) => [putCardMember(tx, store, 'c_nope', bob), putCardMember(tx, store, one, 'u_nope'), putCardMember(tx, store, one, two), putCardMember(tx, store, bob, bob), putCardMember(tx, store, undefined, undefined), putCardMember(tx, store, one, undefined), putCardMember(tx, store, null, null)]), raw(store, one), fresh()], [[false, false, false, false, false, false, false], [bob, dan], []], 'a card or a member that is not there fails no transaction and changes nothing: the drop itself must not be lost to it')
+  t.eq([store.tx('Move card', (tx) => [putCardMember(tx, store, 'c_nope', bob), putCardMember(tx, store, one, 'u_nope'), putCardMember(tx, store, one, two), putCardMember(tx, store, bob, bob), putCardMember(tx, store, undefined, undefined), putCardMember(tx, store, one, undefined), putCardMember(tx, store, null, null)]), raw(store, one), fresh()], [[false, false, false, false, false, false, false], S(bob, dan), []], 'a card or a member that is not there fails no transaction and changes nothing: the drop itself must not be lost to it')
 
   // as the canvas calls it
   set(one, [bob, cat, eve])
@@ -252,9 +325,9 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
   fresh()
   const seen = []
   const both = moveCards(store, [one, two], doing, null, { each: (tx, id) => seen.push(putCardMember(tx, store, id, dan)) })
-  t.eq([both, seen, raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[one, two], [[cat], []], [dan, eve], [dan], doing, ['local:Move 2 cards']], 'moveCards of actions.js with `each` moves the cards and puts them in ONE transaction')
+  t.eq([both, seen, raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[one, two], [[cat], []], S(dan, eve), [dan], doing, ['local:Move 2 cards']], 'moveCards of actions.js with `each` moves the cards and puts them in ONE transaction')
   store.undo()
-  t.eq([raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [[bob, cat, eve], [], todo, ['undo:Move 2 cards']], 'and one undo takes back the move and gives back the members')
+  t.eq([raw(store, one), raw(store, two), store.value(store.get(one), 'list'), fresh()], [S(bob, cat, eve), [], todo, ['undo:Move 2 cards']], 'and one undo takes back the move and gives back the members')
   const made = store.tx('Add card', (tx) => {
     const id = tx.create('card', { list: todo, title: 'Made in a lane' })
     return [id, putCardMember(tx, store, id, bob)]
@@ -267,15 +340,15 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
   store.tx('Set up', (tx) => tx.update(two, { assignees: [ann, bob, cat, dan] }))
   store.tx('From elsewhere', (tx) => (tx.remove(ann), tx.remove(cat)), { origin: 'external' })
   fresh()
-  t.eq([raw(store, two), names(store, two)], [[ann, bob, cat, dan], ['Bob', 'Dan']], 'a card that still names Ann and Cat, who are gone: it is shown under Bob')
-  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, eve)), raw(store, two), fresh()], [[dan], [ann, cat, eve], moved], 'put under Eve: Bob and Dan come off, and only Dan besides the one it was shown under. An id that names nobody is not counted and is left where it is')
+  t.eq([raw(store, two), names(store, two).sort(), store.value(firstMember(store, store.get(two)), 'name')], [S(ann, bob, cat, dan), ['Bob', 'Dan'], 'Bob'], 'a card that still names Ann and Cat, who are gone: it is shown under Bob')
+  t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, eve)), raw(store, two), fresh()], [[dan], S(ann, cat, eve), moved], 'put under Eve: Bob and Dan come off, and only Dan besides the one it was shown under. An id that names nobody is not counted and is left where it is')
   t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, eve)), fresh()], [[], []], 'and it is under Eve now, whatever stands before her in the set: nothing to write')
   t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, two, null)), raw(store, two), fresh()], [[], [], moved], 'into the lane of nobody: every id goes, and nothing is counted besides Eve')
   t.eq([store.tx('Move card', (tx) => putCardMember(tx, store, three, ann)), raw(store, three), fresh()], [false, [], []], 'a member that is gone is no lane to put a card in: false')
 
   store.tx('Delete member', (tx) => {
     tx.remove(bob)
-    t.eq([putCardMember(tx, store, one, bob), putCardMember(tx, store, made[0], dan), store.value(tx.get(made[0]), 'assignees')], [false, [], [bob, dan]], 'a member deleted earlier in the same transaction is not put, and is no longer counted among the members of a card')
+    t.eq([putCardMember(tx, store, one, bob), putCardMember(tx, store, made[0], dan), store.value(tx.get(made[0]), 'assignees')], [false, [], S(bob, dan)], 'a member deleted earlier in the same transaction is not put, and is no longer counted among the members of a card')
   })
 }
 

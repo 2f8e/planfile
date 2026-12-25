@@ -208,9 +208,27 @@ export function mountFilter(ctx) {
   }
 
   /**
+   * What an option makes itself to stand in front of its label (`el`, a function): a face, a swatch. It is shown
+   * and not read out, for the label says the name. → the element, or null when the function throws or answers
+   * anything but an element: the row then has its label alone.
+   */
+  function madeBy(option) {
+    let made = null
+    try {
+      made = option.el()
+    } catch (err) {
+      made = null // the row is not lost to it
+    }
+    if (!(made instanceof Element)) return null
+    made.setAttribute('aria-hidden', 'true')
+    return made
+  }
+
+  /**
    * The section of a facet: its title, and a row for each thing it offers, ticked when it is picked. An option with
-   * a colour shows as a chip of that colour, like a label; its icon stands in front. Nothing for a facet that offers
-   * nothing. `more` is what is picked in all the facets.
+   * a colour shows as a chip of that colour, like a label; its icon stands in front. An option that makes what
+   * stands in front itself (`el`) has that and neither icon nor chip: one such thing a row. Nothing for a facet
+   * that offers nothing. `more` is what is picked in all the facets.
    */
   function facetRows(facet, more) {
     const options = optionsOf(facet)
@@ -245,7 +263,10 @@ export function mountFilter(ctx) {
     head.setAttribute('data-id', key)
     const rows = shown.map((option) => {
       const text = String(option.label || option.value || facet.title || key) // a row is never without a name
-      const row = menuRow(option.color ? h('span', { class: 'pf-chip', 'data-color': option.color }, text) : text, toggle(option.value), { test: 'filter-option-' + key, title: text, icon: option.icon, checked: on.includes(option.value), check: true })
+      const own = typeof option.el === 'function'
+      const row = menuRow(!own && option.color ? h('span', { class: 'pf-chip', 'data-color': option.color }, text) : text, toggle(option.value), { test: 'filter-option-' + key, title: text, icon: own ? null : option.icon, checked: on.includes(option.value), check: true })
+      const made = own ? madeBy(option) : null
+      if (made) row.prepend(made)
       row.setAttribute('data-id', String(option.value)) // also when the value is the empty text
       return row
     })

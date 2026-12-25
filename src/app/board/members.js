@@ -7,6 +7,9 @@
 // and parts on the surfaces of other modules (ctx.parts): the faces on a tile, a box and an action in the card
 // dialog, a row in the card menu, the key `m`, a facet and searched text for the filter, a way to group lanes.
 //
+// Where members are listed to choose from (the sheet, the picker, the rows of the filter, the lanes) they stand in
+// the order of their names (`membersOf` of actions-members.js); the faces of a card stand as its set holds them.
+//
 // "Me", the member this browser is, is interface state (`ctx.state`, key `me`: the id of a member that exists, or
 // null), never content: it is not in the file. It is kept true here: when its member goes, it is null at once (the
 // comments module writes it as the author of a comment), and it is that member again should the member come back
@@ -17,8 +20,8 @@
 // same object is left alone. A row is an element that lives as long as its member, so the focus and what is typed
 // survive every repaint. On a read-only workspace nothing that writes is offered; the faces are shown, and so is
 // "This is me", which writes nothing.
-import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, freeMemberColor, initials, nameTaken, putCardMember, setCardMember } from './actions-members.js'
-import { button, h, icon } from './dom.js'
+import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, membersOf, nameTaken, putCardMember, setCardMember } from './actions-members.js'
+import { button, h, icon, place, setCaret } from './dom.js'
 import { menuItem } from './popover.js'
 import { stampOf } from '../../core/record.js'
 import { COLORS, fieldDef } from '../../core/registry.js'
@@ -38,7 +41,7 @@ const cut = (name, max) => (name.length > max ? name.slice(0, max - 1).replace(/
 const quoted = (name) => '“' + cut(name, 40) + '”'
 /** Names as a sentence lists them: "Ann", "Ann and Bob", "Ann, Bob and Cy"; of more than three, two and how many others. */
 function listed(names) {
-  const all = names.map((name) => cut(name, 30))
+  const all = names.map((name) => cut(name, 20))
   if (all.length > 3) return all[0] + ', ' + all[1] + ' and ' + (all.length - 2) + ' others'
   return all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all[all.length - 1]
 }
@@ -62,6 +65,15 @@ export function mountMembers(ctx) {
     const rec = typeof id === 'string' ? store.get(id) : undefined
     return rec && rec.type === 'card' ? rec : null
   }
+  /**
+   * Whether the card is on the board on screen: not archived, in a list of that board that is not archived. (A filter
+   * may hide its tile all the same.)
+   */
+  const onBoard = (card) => {
+    const board = ctx.board()
+    const list = board && !store.value(card, 'archived') ? store.get(store.value(card, 'list')) : null
+    return !!list && list.type === 'list' && !store.value(list, 'archived') && store.value(list, 'board') === board.id
+  }
   const nameOf = (member) => store.value(member, 'name') || ''
   /** What a member is called on screen; one without a name (a file edited by hand) is said to have none. */
   const called = (member) => nameOf(member) || '(no name)'
@@ -74,6 +86,25 @@ export function mountMembers(ctx) {
       out = { value: fn() }
     })
     return out
+  }
+
+  /**
+   * What has the keyboard inside `box`, before its rows are put in another order: a row that is moved may lose it
+   * (dom.js moves a row with its state where the browser can). → a function that gives it back, with its caret, and
+   * keeps it in view.
+   */
+  function holdFocus(box) {
+    const at = document.activeElement
+    if (!at || !box.contains(at)) return () => {}
+    const caret = typeof at.selectionStart === 'number' ? [at.selectionStart, at.selectionEnd] : null
+    return (moved) => {
+      if (!moved || !at.isConnected) return
+      if (document.activeElement !== at) {
+        at.focus({ preventScroll: true })
+        if (caret) setCaret(at, caret[0], caret[1])
+      }
+      if (document.activeElement === at) at.scrollIntoView({ block: 'nearest' })
+    }
   }
 
   /** The face of a member: a circle with its initials, in its colour (the colours and their text are board.css's). */
@@ -308,8 +339,10 @@ export function mountMembers(ctx) {
   function paintSheet() {
     const s = sheet
     if (!s) return
-    const all = store.list('member')
+    const all = membersOf(store)
     const mineId = state.get('me')
+    const keep = holdFocus(s.list)
+    let moved = false
     const at = document.activeElement
     const held = at && s.list.contains(at) ? at.closest('[data-test="members-row"]') : null
     const heldAt = held ? Array.prototype.indexOf.call(s.list.children, held) : -1
@@ -320,7 +353,10 @@ export function mountMembers(ctx) {
       if (!row) s.rows.set(member.id, (row = makeRow(member.id)))
       const mine = member.id === mineId
       if (row.rec !== member || row.mine !== mine) paintRow(row, member, mine)
-      if (s.list.children[i] !== row.el) s.list.insertBefore(row.el, s.list.children[i] || null)
+      if (s.list.children[i] !== row.el) {
+        if (row.el.parentNode === s.list) moved = true // a new name, a new place
+        place(s.list, row.el, s.list.children[i] || null)
+      }
       here.add(member.id)
       // Renamed or recoloured elsewhere while its form is open: what has not been touched here follows.
       const f = row.form
@@ -337,6 +373,7 @@ export function mountMembers(ctx) {
       row.el.remove()
       s.rows.delete(row.id)
     }
+    keep(moved)
     if (s.none.hidden !== all.length > 0) s.none.hidden = all.length > 0
     if (s.list.hidden !== !all.length) s.list.hidden = !all.length
     if (held && !held.isConnected) {
@@ -396,6 +433,42 @@ export function mountMembers(ctx) {
     paintPicker()
   }
 
+  /**
+   * "Assign to me" while this browser is nobody: the picker asks "Who are you?" where its list was, with a row for
+   * each member. A press on one answers it (`answer`); the arrow in the head, like the one of the label picker,
+   * leaves it unanswered and shows the list again.
+   */
+  function ask() {
+    const p = pick
+    if (!p || p.who || me() || !store.list('member').length) return
+    p.who = true
+    paintPicker()
+    const first = p.whoList.querySelector('button')
+    if (first) first.focus()
+  }
+
+  /** Leave the question without an answer: the list is back, and the keyboard is on "Assign to me". */
+  function endAsk() {
+    const p = pick
+    if (!p || !p.who) return
+    p.who = false
+    paintPicker()
+    ;(seen(p.mine) ? p.mine : p.search).focus()
+  }
+
+  /** The answer to "Who are you?": this browser is that member, and the card gets it, which is what was asked for. */
+  function answer(id) {
+    const p = pick
+    if (!p || !p.who || !memberOf(id)) return
+    p.who = false
+    lost = null
+    state.set({ me: id })
+    attempt('Assign member', () => setCardMember(store, p.cardId, id, true)) // (a member the card has already stays on it)
+    if (pick !== p) return
+    paintPicker()
+    ;(seen(p.mine) ? p.mine : p.search).focus()
+  }
+
   /** "Add …": a member with the name that was typed, on the card at once, in one transaction. */
   function create() {
     const p = pick
@@ -418,7 +491,7 @@ export function mountMembers(ctx) {
     if (el === p.search && key !== 'ArrowDown' && key !== 'ArrowUp') return // the field keeps Home, End and the sideways arrows
     event.preventDefault()
     if (key === 'ArrowLeft' || key === 'ArrowRight') return
-    const rows = [p.mine, ...shownRows().map((row) => row.bar)].filter(seen)
+    const rows = [p.mine, ...shownRows().map((row) => row.bar), ...p.whoList.querySelectorAll('button')].filter(seen)
     if (!rows.length && (key === 'Home' || key === 'End')) return
     const stops = [p.search, ...rows, p.create, p.manage].filter(seen)
     const at = stops.indexOf(el)
@@ -460,15 +533,57 @@ export function mountMembers(ctx) {
   }
 
   /**
+   * The question "Who are you?" of the open picker: shown while it is asked, with a row for each member. → null when
+   * the keyboard is where it was, true when it was put on another row of the question (the one it was on is gone),
+   * false when it was in the question and the question is gone.
+   */
+  function paintWho(p, all) {
+    const at = document.activeElement
+    const held = p.ask.contains(at) || at === p.back ? at : null
+    const heldAt = held ? Array.prototype.indexOf.call(p.whoList.children, held.closest('li')) : -1
+    const title = p.who ? 'Who are you?' : 'Members'
+    if (p.title.textContent !== title) p.title.textContent = title
+    p.box.setAttribute('aria-label', title)
+    p.back.hidden = !p.who
+    p.ask.hidden = !p.who
+    p.main.hidden = p.who
+    if (!p.who) {
+      if (p.whoList.firstChild) p.whoList.replaceChildren()
+      p.whoFor = null
+      return held ? false : null
+    }
+    // One row for each member, made again when one of them changed: there are few, and nothing is typed in them.
+    if (!p.whoFor || p.whoFor.length !== all.length || all.some((member, i) => member !== p.whoFor[i])) {
+      p.whoFor = all
+      p.whoList.replaceChildren(
+        ...all.map((member) => {
+          const name = called(member)
+          const letters = h('span', { class: 'pf-face', 'aria-hidden': 'true', 'data-color': store.value(member, 'color') }, initials(nameOf(member)))
+          return h('li', { class: 'pf-mem-pick', test: 'member-who-row', id: member.id }, h('button', { type: 'button', class: 'pf-mem-row', test: 'member-who', title: name, 'aria-label': name, onclick: () => answer(member.id) }, letters, h('span', { class: 'pf-mem-name', test: 'member-who-name' }, name)))
+        }),
+      )
+    }
+    if (!held || held.isConnected) return null
+    const next = p.whoList.children[Math.min(Math.max(heldAt, 0), p.whoList.children.length - 1)]
+    ;(next ? next.querySelector('button') : p.back).focus()
+    return true
+  }
+
+  /**
    * Bring the open picker in line with the store. Called after every paint (`painted`: the tile it hangs on may be
-   * somewhere else now) and at once after an action of its own. A card deleted elsewhere closes it.
+   * somewhere else now) and at once after an action of its own. A card that was deleted elsewhere closes it, and so
+   * does one that left the board and took the tile the picker hung on with it.
    */
   function paintPicker(painted) {
     const p = pick
     if (!p) return
     if (!p.box.isConnected) return void (pick = null) // closed since: Escape, a press outside, a second press
     const card = cardOf(p.cardId)
-    if (!card) {
+    // Gone from the board with its tile: the card, its list or the board was archived elsewhere. The picker closes
+    // and says nothing, as it does for a card that was deleted. It stays over the dialog of the card, which still
+    // shows the card, and it stays when only a filter hides the tile (a member ticked under "No members"): that card
+    // is on the board, and there may be another member to tick.
+    if (!card || (!p.anchor.isConnected && !onBoard(card))) {
       const held = p.box.contains(document.activeElement)
       pick = null
       layers.close(false)
@@ -480,20 +595,29 @@ export function mountMembers(ctx) {
     const mine = store.value(card, 'assignees')
     const typed = p.search.value.trim()
     const query = typed.toLowerCase()
-    const all = store.list('member')
+    const all = membersOf(store)
     const self = me()
     const at = document.activeElement
     const heldAt = Array.prototype.findIndex.call(p.list.children, (el) => el.contains(at))
     const held = heldAt < 0 ? null : p.list.children[heldAt].getAttribute('data-id')
     const onMine = at === p.mine
-    // "Assign to me", on top while nothing is searched for.
-    p.mine.hidden = !self || !!query
-    if (self) {
-      p.mineFace.textContent = initials(nameOf(self))
-      p.mineFace.setAttribute('data-color', store.value(self, 'color'))
-      p.mine.setAttribute('aria-pressed', String(mine.includes(self.id)))
-      p.mine.title = 'You are ' + called(self)
+    // "Who are you?" stands where the list was, for as long as there is somebody to be and nobody is it.
+    if (p.who && (self || !all.length)) p.who = false
+    const asked = paintWho(p, all)
+    // "Assign to me", on top while nothing is searched for and there is somebody to be. Nobody yet: it asks who.
+    p.mine.hidden = !all.length || !!query
+    const letters = self ? initials(nameOf(self)) : ''
+    if (p.mineLetters !== letters) {
+      p.mineLetters = letters
+      p.mineFace.replaceChildren(self ? letters : icon('user')) // nobody yet: a plain person
     }
+    if (self) p.mineFace.setAttribute('data-color', store.value(self, 'color'))
+    else p.mineFace.removeAttribute('data-color')
+    p.mineFace.classList.toggle('pf-mem-nobody', !self)
+    p.mine.setAttribute('aria-pressed', String(!!self && mine.includes(self.id)))
+    p.mine.title = self ? 'You are ' + called(self) : 'Asks who you are first'
+    const keep = holdFocus(p.list)
+    let moved = false
     const here = new Set()
     let shown = 0
     let exact = false
@@ -502,7 +626,10 @@ export function mountMembers(ctx) {
       if (!row) p.rows.set(member.id, (row = makePickRow(member.id)))
       const on = mine.includes(member.id)
       if (row.rec !== member || row.on !== on) paintPickRow(row, member, on)
-      if (p.list.children[i] !== row.el) p.list.insertBefore(row.el, p.list.children[i] || null)
+      if (p.list.children[i] !== row.el) {
+        if (row.el.parentNode === p.list) moved = true
+        place(p.list, row.el, p.list.children[i] || null)
+      }
       const name = nameOf(member).toLowerCase()
       row.el.hidden = !!query && !name.includes(query)
       if (!row.el.hidden) shown++
@@ -514,6 +641,7 @@ export function mountMembers(ctx) {
       row.el.remove()
       p.rows.delete(row.id)
     }
+    keep(moved)
     p.list.hidden = !shown
     const none = shown ? '' : !all.length && !typed ? 'No members yet. Type a name to add the first one.' : typed ? 'No member is called ' + quoted(typed) : ''
     if (p.none.textContent !== none) p.none.textContent = none
@@ -524,11 +652,13 @@ export function mountMembers(ctx) {
     const onCreate = at === p.create
     p.create.hidden = !offer
     // A control that had the keyboard and is gone: the row that took the place of a deleted one, else the field.
-    if ((held && !here.has(held)) || (onMine && p.mine.hidden) || (onCreate && !offer)) {
+    if (!p.who && ((held && !here.has(held)) || (onMine && p.mine.hidden) || (onCreate && !offer) || asked === false)) {
       const rows = shownRows()
       const next = held ? rows.find((row) => Array.prototype.indexOf.call(p.list.children, row.el) >= heldAt) || rows[rows.length - 1] : null
       ;(next ? next.bar : p.search).focus()
     }
+    // "Who are you?" is asked where the list stood: the picker, which is the shorter for it, keeps its place.
+    if (p.who && p.box.getBoundingClientRect().bottom <= window.innerHeight - 8) return
     const height = p.box.offsetHeight
     if (height === p.height && !painted) return
     p.height = height
@@ -551,13 +681,18 @@ export function mountMembers(ctx) {
     layers.open(
       anchor,
       (box) => {
-        const p = { box, cardId, anchor, rows: new Map(), height: 0 }
+        const p = { box, cardId, anchor, rows: new Map(), height: 0, who: false, whoFor: null, mineLetters: null }
         const quiet = (event) => {
           if (ARROWS.includes(event.key)) event.stopPropagation()
         }
         p.search = h('input', { class: 'pf-input', test: 'member-search', type: 'text', maxlength: nameMax, placeholder: 'Search or add a member', 'aria-label': 'Search or add a member', autocomplete: 'off', spellcheck: 'false', oninput: () => paintPicker(), onkeydown: searchKeys })
         p.mineFace = h('span', { class: 'pf-face', 'aria-hidden': 'true' })
-        p.mine = h('button', { type: 'button', class: 'pf-mem-row', test: 'member-mine', hidden: true, onclick: () => toggle(state.get('me')) }, p.mineFace, h('span', { class: 'pf-mem-name' }, 'Assign to me'), h('span', { class: 'pf-mem-mark' }, icon('check')))
+        p.mine = h('button', { type: 'button', class: 'pf-mem-row', test: 'member-mine', hidden: true, onclick: () => (me() ? toggle(state.get('me')) : ask()) }, p.mineFace, h('span', { class: 'pf-mem-name' }, 'Assign to me'), h('span', { class: 'pf-mem-mark' }, icon('check')))
+        // "Who are you?": asked where the list is, when "Assign to me" is pressed and this browser is nobody yet.
+        p.whoList = h('ul', { class: 'pf-mem-list', test: 'member-who-list', 'aria-label': 'Who are you?' })
+        p.ask = h('div', { class: 'pf-mem-pane', test: 'member-ask', hidden: true }, h('p', { class: 'pf-picker-note', test: 'member-ask-note' }, 'Pick your name: the card is assigned to you, and this browser remembers it.'), p.whoList)
+        p.title = h('h2', { class: 'pf-picker-title', test: 'member-title' }, 'Members')
+        p.back = button('', { class: 'pf-icon-btn', test: 'member-back', icon: 'left', label: 'Back', hidden: true, onclick: () => endAsk() })
         p.list = h('ul', { class: 'pf-mem-list', test: 'member-list' })
         p.none = h('p', { class: 'pf-picker-note', test: 'member-none', hidden: true })
         p.createText = h('span')
@@ -576,8 +711,8 @@ export function mountMembers(ctx) {
           all[event.shiftKey ? all.length - 1 : 0].focus()
         })
         box.append(
-          h('header', { class: 'pf-picker-head', onkeydown: quiet }, h('h2', { class: 'pf-picker-title', test: 'member-title' }, 'Members'), button('', { class: 'pf-icon-btn', test: 'member-close', icon: 'x', label: 'Close', onclick: () => layers.close(true) })),
-          h('div', { class: 'pf-picker-pane', onkeydown: pickerKeys }, p.search, p.mine, p.list, p.none, p.create, p.manage),
+          h('header', { class: 'pf-picker-head', onkeydown: quiet }, p.back, p.title, button('', { class: 'pf-icon-btn', test: 'member-close', icon: 'x', label: 'Close', onclick: () => layers.close(true) })),
+          h('div', { class: 'pf-picker-pane', onkeydown: pickerKeys }, (p.main = h('div', { class: 'pf-mem-pane' }, p.search, p.mine, p.list, p.none, p.create, p.manage)), p.ask),
         )
         pick = p
         paintPicker()
@@ -688,17 +823,21 @@ export function mountMembers(ctx) {
   // The key `m` on a card, listed between the keys of labels (40) and the dates (50): through the hook as well.
   ctx.parts.keys.push({ id: 'members', group: 'card', order: 45, text: 'Members', keys: ['m'], on: 'card', can: () => !ctx.frozen() && !!ctx.board() && !!ctx.hooks.memberPicker, run: (cardId, tileEl) => ctx.hooks.memberPicker(cardId, tileEl) })
 
-  // The filter: "Assigned to me" while this browser is somebody, "No members", then every member.
+  // The filter: "Assigned to me" while this browser is somebody, "No members", then every member by name. In front
+  // of a name stands the face (the filter takes an element of ours for it, `el`); in front of "No members" a plain
+  // person in a box as wide as a face, so that the texts of the rows line up.
   ctx.parts.filter.push({
     key: 'members',
     order: 30,
     title: 'Members',
     options() {
-      const all = store.list('member')
+      const all = membersOf(store)
       if (!all.length) return []
-      const out = all.map((member) => ({ value: member.id, label: called(member) }))
-      out.unshift({ value: NOBODY, label: 'No members' })
-      if (me()) out.unshift({ value: ME, label: 'Assigned to me' })
+      const faceOf = (member) => () => h('span', { class: 'pf-face', 'data-color': store.value(member, 'color') }, initials(nameOf(member)))
+      const out = all.map((member) => ({ value: member.id, label: called(member), el: faceOf(member) }))
+      out.unshift({ value: NOBODY, label: 'No members', el: () => h('span', { class: 'pf-mem-plain' }, icon('user')) })
+      const self = me()
+      if (self) out.unshift({ value: ME, label: 'Assigned to me', el: faceOf(self) })
       return out
     },
     test(card, values) {
@@ -717,9 +856,9 @@ export function mountMembers(ctx) {
     },
   })
 
-  // Lanes: one for each member, then "No members" (docs/BOARD.md, the part `lanes`). A card with several members is
-  // in the lane of the first of them. The canvas asks `of` for every card at every paint: it reads the card's own
-  // set and looks nothing up but the members it names.
+  // Lanes: one for each member, in the order of their names, then "No members" (docs/BOARD.md, the part `lanes`).
+  // A card with several members is in the lane of the first of them in that order. The canvas asks `of` for every
+  // card at every paint: it reads the card's own set and looks nothing up but the members it names.
   //
   // A card that is put into another lane keeps the members that do not stand in the way (`putCardMember`). When it
   // lost more than the one it was shown under, nobody saw that happen: it is said in a toast with Undo, once the
@@ -762,13 +901,10 @@ export function mountMembers(ctx) {
     key: 'member',
     order: 20,
     title: 'Members',
-    lanes: () => store.list('member').map((member) => ({ id: member.id, title: called(member), color: store.value(member, 'color') })).concat([{ id: NO_LANE, title: 'No members' }]),
+    lanes: () => membersOf(store).map((member) => ({ id: member.id, title: called(member), color: store.value(member, 'color') })).concat([{ id: NO_LANE, title: 'No members' }]),
     of(card) {
-      for (const id of store.value(card, 'assignees')) {
-        const member = store.get(id)
-        if (member && member.type === 'member') return id
-      }
-      return NO_LANE
+      const first = firstMember(store, card)
+      return first ? first.id : NO_LANE
     },
     // Inside the transaction of a drop into another lane, or of a card made in a lane: the card is shown under the
     // member of that lane, or has nobody. → false, and nothing written, for a card or a lane that is not there.
@@ -789,7 +925,9 @@ export function mountMembers(ctx) {
   })
   state.subscribe((keys) => {
     tidyMe()
-    if (keys.includes('me')) paintSheet()
+    if (!keys.includes('me')) return
+    paintSheet()
+    paintPicker()
   })
   ctx.onPaint(() => {
     tidyMe()
