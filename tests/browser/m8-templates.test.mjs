@@ -461,9 +461,13 @@ try {
     t.eq([await B(p, 'focus'), await d.opener(ids.doing).getAttribute('aria-expanded')], ['template-open:' + ids.doing, 'false'], 'the keyboard is back on the button, which says it is closed')
     await d.press('Space')
     await see(p, 'focus', [], 'template-pick:' + ids.t1, 'Space opens it too')
-    await d.press('Shift+Tab', 'Shift+Tab')
-    await see(p, 'picker', [], null, 'Tab past the first control closes the popover')
-    t.eq(await B(p, 'focus'), 'template-open:' + ids.doing, 'with the keyboard back on the button')
+    // Tab stays inside the popover, as in the other pickers: it goes round, both ways
+    t.eq([await walk('Shift+Tab'), await walk('Shift+Tab'), (await B(p, 'picker')) !== null], ['template-close', 'template-edit:' + ids.b1, true], 'X11: Shift+Tab from the first control of the popover lands on the last one, and the popover is still open')
+    t.eq([await walk('Tab'), (await B(p, 'picker')) !== null], ['template-close', true], 'X11: Tab from the last control lands on the first, and the popover is still open')
+    t.eq([await walk('Tab'), await walk('Tab')], ['template-pick:' + ids.t1, 'template-edit:' + ids.t1], 'and Tab goes on through the controls from there')
+    await d.press('Escape')
+    await see(p, 'picker', [], null, 'X11: Escape closes it')
+    t.eq([await B(p, 'focus'), await d.opener(ids.doing).getAttribute('aria-expanded')], ['template-open:' + ids.doing, 'false'], 'X11: and the keyboard is back on the button next to "Add a card"')
     const before = await B(p, 'cards', ids.doing)
     await d.press('Enter')
     await see(p, 'focus', [], 'template-pick:' + ids.t1, 'open again')
@@ -700,6 +704,30 @@ try {
     await see(p, 'focus', [], 'template-search', 'with eight templates the field is there')
     await d.T('template-search').fill('<i>x</i>')
     await see(p, 'picker', [], { title: 'Card templates', search: '<i>x</i>', rows: [], none: 'No template matches “<i>x</i>”', count: '0 of 8 templates' }, 'a search text that holds markup is quoted letter for letter')
+    // a text that turns the direction of writing: what it opened is closed again inside the quotes
+    await d.T('template-search').fill('\u202exyz')
+    await see(p, 'picker', [], { title: 'Card templates', search: '\u202exyz', rows: [], none: 'No template matches “\u202exyz\u202c”', count: '0 of 8 templates' }, 'X11: a search text that holds U+202E (right-to-left override) is quoted with the mark closed again in front of the closing quote')
+    const closes = await inPage(p, () => {
+      const node = document.querySelector('[data-test="template-none"]').firstChild
+      const box = (i) => {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        return range.getBoundingClientRect()
+      }
+      let right = 0
+      for (let i = 0; i < node.data.length - 1; i++) right = Math.max(right, box(i).right)
+      return [node.data.slice(-1), box(node.data.length - 1).left >= right - 0.5]
+    })
+    t.eq(closes, ['”', true], 'X11: and on the screen the closing quote stands behind the text it closes, at the end of the note (left open, the mark would take it to the front)')
+    // a title whose sixtieth character lies inside an emoji that joiners hold together: the cut is made in front of the emoji
+    const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'
+    const joined = await outside(p, (tx, a) => tx.create('card', { list: a.list, title: a.title, template: true }), { list: e.done, title: 'Z'.repeat(56) + FAMILY + FAMILY })
+    await d.T('template-search').fill('ZZZZ')
+    await step(p, 'a card is made from the template whose title has a family of four where the toast cuts it', () => d.row(joined).locator(q('template-pick')).click(), [CREATED])
+    const whole = 'Card “' + 'Z'.repeat(56) + '…” created from template'
+    await until(p, (want) => window.__b.toasts().some((toast) => toast[1] === want), whole)
+    t.eq((await B(p, 'toasts')).filter((toast) => toast[1].startsWith('Card “ZZZZ')), [['info', whole, 'Undo']], 'X11: the toast cuts that title in front of the family, not through it (cut after 60 units, the family would be quoted as a man)')
     t.eq([await B(p, 'made'), await inPage(p, () => window.__pwned)], [0, undefined], 'nothing on the page was made from markup, and no script ran')
   })
 

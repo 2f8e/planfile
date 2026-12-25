@@ -26,10 +26,52 @@ const SAID_MAX = 60 // how much of a title a toast quotes
 const READ_ONLY = 'This workspace is read-only here, so there is nothing to change'
 const ARROWS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']
 
-/** A title as a toast quotes it: on one line, cut where it gets long, in curly quotes. */
+/**
+ * The marks that close what `text` opened and left open of the marks that turn the direction of writing (U+202E,
+ * "right-to-left override", and its kin). Left open, such a mark turns what stands after the text too: the closing
+ * quote would stand in front of what it closes. '' for a text that leaves nothing open. (popover.js does the same
+ * for the text of a toast; a note and a name for a screen reader are no toasts.)
+ */
+function shut(text) {
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return ''
+  const open = [] // the closing mark each open one needs, innermost last
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x202c) {
+      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or override, never an isolate
+    } else if (c === 0x2069) {
+      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+  }
+  return open.reverse().join('')
+}
+
+/**
+ * `line` in at most `max` characters, with the mark that it was cut. The cut lies between two characters as a reader
+ * sees them: never through half a character, and never through an emoji that joiners hold together (cut after its
+ * first part, a family of four would be quoted as a man).
+ */
+function clip(line, max) {
+  if (line.length <= max) return line
+  let out = ''
+  try {
+    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
+      if (part.index + part.segment.length > max) break
+      out += part.segment
+    }
+  } catch (err) {
+    out = '' // no segmenter here: by code point, below
+  }
+  return (out || line.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')) + '…'
+}
+
+/** A title or a typed text as a sentence of this module quotes it: on one line, cut where it gets long, in curly quotes that stand where they are written. */
 function quoted(text) {
   const line = String(text || '').replace(/\s+/g, ' ').trim()
-  return '“' + (line.length > SAID_MAX ? line.slice(0, SAID_MAX).replace(/[\uD800-\uDBFF]$/, '') + '…' : line || 'Untitled card') + '”'
+  const said = line ? clip(line, SAID_MAX) : 'Untitled card'
+  return '“' + said + shut(said) + '”'
 }
 
 const count = (n) => (n === 1 ? '1 template' : n + ' templates')
@@ -393,6 +435,17 @@ export function mountTemplates(ctx) {
         const said = h('p', { class: 'pf-tpl-count', test: 'template-count', hidden: true })
         box.classList.add('pf-picker')
         box.setAttribute('aria-label', 'Card templates')
+        // Tab stays inside the popover, as in the pickers of the members, the cover, the dates and the unit: past the
+        // last control it goes round to the first, and back. (The popover's own handler, which closes it there, comes
+        // after this one and leaves a key alone that was taken.) Escape closes it.
+        box.addEventListener('keydown', (event) => {
+          if (event.key !== 'Tab') return
+          const all = Array.from(box.querySelectorAll('button:not(:disabled), input:not(:disabled)')).filter(seen)
+          const at = all.indexOf(document.activeElement)
+          if (!all.length || (at >= 0 && at !== (event.shiftKey ? 0 : all.length - 1))) return
+          event.preventDefault()
+          all[event.shiftKey ? all.length - 1 : 0].focus()
+        })
         const head = h('header', { class: 'pf-picker-head', onkeydown: keys }, h('h2', { class: 'pf-picker-title', test: 'template-title' }, 'Card templates'), shutBtn)
         box.append(head, h('div', { class: 'pf-picker-pane', onkeydown: keys }, search, list, none, said))
         view = { listId, anchor: anchorEl, box, search, list, none, count: said, shut: shutBtn, rows: new Map(), heads: new Map(), all: [], version: -1, boardId: null, height: 0, at: -1 }
