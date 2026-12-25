@@ -42,8 +42,6 @@ const NOT_BARE = '.pf-card, .pf-list-head, .pf-lane, .pf-list[data-collapsed], '
 const TABBABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled)' // where Tab stops in a picker of the bar
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']
 const TOAST_GAP = 8 // between the bar and the toasts under it
-const POP_GAP = 4 // between a button of the bar and its picker, and
-const POP_EDGE = 8 // between a picker and the edge of the window (both as popover.js has them)
 const FEW = 8 // up to this many tiles are looked up one by one
 
 // Icons the table of dom.js lacks, on its 24 by 24 grid.
@@ -527,8 +525,9 @@ export function mountSelect(ctx) {
     placeView()
   }
   /**
-   * A picker of the bar opens upwards, whatever its height. Under its button (where a popover goes while it fits the
-   * window) a short one would lie on the rest of the bar and under the toasts.
+   * A picker of the bar opens upwards, whatever its height (`side: 'above'`, which the layers keep to): under its
+   * button, where a popover goes while it fits the window, a short one would lie on the rest of the bar and under
+   * the toasts. What is in it changes while it is open, so the layers are asked to place it again.
    */
   function placeView() {
     if (!view || !view.box.isConnected) return
