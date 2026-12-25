@@ -51,13 +51,16 @@ export function countsText({ lists, cards }, joiner = ', ') {
 
 /**
  * The board to show when the board `goneId` can no longer be opened: the one that followed it in `order` (the ids
- * of the boards as they were offered before), else the one before it. → a board id, or null when none is left.
+ * of the boards as they were offered before), else the one before it, else the first board that has come since
+ * (one change can take the open board away and bring another back: `order` is as old as the last paint).
+ * → a board id, or null when no board is left.
  */
 export function boardAfter(store, order, goneId) {
-  const open = new Set(boardsOf(store).map((board) => board.id))
+  const now = boardsOf(store).map((board) => board.id)
+  const open = new Set(now)
   const at = order.indexOf(goneId)
   const tries = at < 0 ? order : order.slice(at + 1).concat(order.slice(0, at).reverse())
-  return tries.find((id) => open.has(id)) || null
+  return tries.find((id) => open.has(id)) || now.find((id) => id !== goneId) || null
 }
 
 // ---- the workspace ----
