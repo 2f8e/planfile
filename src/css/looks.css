@@ -60,6 +60,8 @@
 
 @media (pointer: coarse) {
   .pf-cover-size, .pf-est-input { height: 40px; }
+  /* the common units are small buttons of the dialog's kind, 36 px there: in the popover a finger gets its 40 */
+  .pf-est-units .pf-btn.pf-dlg-small { height: 40px; }
 }
 @media (forced-colors: active) {
   /* forced colours take the fill of a whole-card cover away: a heavy top edge still says that the card has one */

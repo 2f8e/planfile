@@ -12,7 +12,7 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, setCardDone } from '../../src/app/board/actions.js'
 import { archiveDays, setArchiveDays } from '../../src/app/board/actions-archive.js'
-import { ESTIMATE_MAX, UNITS, UNIT_DEFAULT, UNIT_MAX, coverOf, estimateOf, estimateUnit, parseEstimate, removeCover, setCover, setEstimate, setEstimateUnit, sumEstimates, withUnit } from '../../src/app/board/actions-looks.js'
+import { ESTIMATE_MAX, UNITS, UNIT_DEFAULT, UNIT_MAX, closedUnit, coverOf, estimateOf, estimateUnit, parseEstimate, removeCover, setCover, setEstimate, setEstimateUnit, sumEstimates, withUnit } from '../../src/app/board/actions-looks.js'
 import { listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-looks')
@@ -162,7 +162,8 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
     tx.update(one, { estimate: 1.006 })
     tx.update(two, { estimate: 12345.678 })
   })
-  t.eq([sumEstimates(store, [store.get(one)]).sum, sumEstimates(store, [store.get(two)]).sum, sumEstimates(store, [])], [1.01, 12345.68, { count: 0, sum: 0, done: 0 }], 'a number a file brought with more decimals, or larger than the field takes, is counted to the hundredth')
+  const both = sumEstimates(store, [store.get(one), store.get(two)])
+  t.eq([sumEstimates(store, [store.get(one)]).sum, estimateOf(store, store.get(two)), [both.count, both.sum], sumEstimates(store, [])], [1.01, null, [1, 1.01], { count: 0, sum: 0, done: 0 }], 'a number a file brought with more decimals is counted to the hundredth; one larger than the field takes (12345.678) is no estimate, as the field would have refused it: it is not counted')
   store.tx('by hand', (tx) => {
     tx.update(one, { estimate: 1.005 })
     tx.update(two, { estimate: -0.004 })
@@ -170,6 +171,18 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   })
   const read = [one, two, three].map((id) => estimateOf(store, store.get(id)))
   t.eq([read, Object.is(read[1], 0), sumEstimates(store, [one, two, three].map((id) => store.get(id))).sum], [[1, 0, 1.01], true, 2.01], 'estimateOf reads such a number to the hundredth too, so that a tile and the sum never disagree: 1.005, which a number format writes as 1.01, is 1 for both; and what rounds to nought is nought, without a sign')
+  // (the text side of X11 found 1e308 from a file shown as the sign of infinity: on the tile, in the field, in the sum)
+  store.tx('by hand', (tx) => {
+    tx.update(one, { estimate: 1e308 })
+    tx.update(two, { estimate: 1e308 })
+    tx.update(three, { estimate: -1 })
+    tx.update(many[0], { estimate: 9999.004 })
+    tx.update(many[1], { estimate: 9999.006 })
+  })
+  const far = [one, two, three, many[0], many[1]].map((id) => store.get(id))
+  t.eq([far.map((card) => estimateOf(store, card)), sumEstimates(store, far), sumEstimates(store, far.slice(0, 3)), far.map((card) => store.value(card, 'estimate'))], [[null, null, null, 9999, null], { count: 1, sum: 9999, done: 0 }, { count: 0, sum: 0, done: 0 }, [1e308, 1e308, -1, 9999.004, 9999.006]], 'what the field would refuse a file cannot bring in either: 1e308, a number below nought and one that is more than 9999 to the hundredth are no estimates. estimateOf answers null for them; a sum counts the others alone and stays a number (two cards of 1e308 added up were the sign of infinity, on the tile and in the sum); 9999.004 is 9999; and the records keep what the file brought, nothing is written to mend them')
+  const junk = (value) => estimateOf({ value: () => value }, {})
+  t.eq(['NaN', '12', '', NaN, Infinity, -Infinity, true, null, undefined, [3], { valueOf: () => 3 }].map(junk), [null, null, null, null, null, null, null, null, null, null, null], 'and whatever is no number is no estimate: a text (also one that reads as a number, or says NaN), NaN itself, the two infinities, true, nothing, a list, an object')
 }
 
 // ---- the unit ----
@@ -203,6 +216,7 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   t.eq([held({ estimateUnit: ' T-shirt\tsizes ' + 'y'.repeat(40) }), held({ estimateUnit: 'ünïts ✓' })], ['T-shirt sizes yyyyyy', 'ünïts ✓'], 'a word that came with a file is read the same way: one line, 20 characters at most')
   store.tx('by hand', (tx) => tx.update('ws', { settings: [1, 2] }))
   t.eq([setEstimateUnit(store, 'hours'), store.value(store.get('ws'), 'settings')], [true, { estimateUnit: 'hours' }], 'settings that are no object are replaced by one that holds the unit')
+  t.eq(['5 points', '5 Ann \u202egnp.exe', '5 \u2067a\u202eb', '5 \u202ea\u202c', '5 \u2066\u202eab\u2069', '5 a\u202c\u2069b'].map(closedUnit), ['5 points', '5 Ann \u202egnp.exe\u202c', '5 \u2067a\u202eb\u202c\u2069', '5 \u202ea\u202c', '5 \u2066\u202eab\u2069', '5 a\u202c\u2069b'], 'closedUnit: a unit that leaves a mark open which turns the direction of writing (U+202E, an isolate) gets it closed where the unit ends, innermost first, so that the sentence after it is not turned; what the unit closed itself, and a closing mark that closes nothing, stay as they are; a unit without such marks comes back untouched')
   t.eq([withUnit('3', 3, 'points'), withUnit('1', 1, 'points'), withUnit('1', 1, 'hours'), withUnit('1', 1, 'days'), withUnit('0', 0, 'points'), withUnit('1.5', 1.5, 'hours'), withUnit('1', 1, 'story points'), withUnit('1', 1, 'kudos'), withUnit('1', 1, 's')], ['3 points', '1 point', '1 hour', '1 day', '0 points', '1.5 hours', '1 story points', '1 kudos', '1 s'], 'withUnit: "1 point", "1 hour", "1 day" for exactly one of the units offered; a word the workspace made up is never bent')
 }
 

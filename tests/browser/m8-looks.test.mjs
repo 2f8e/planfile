@@ -743,6 +743,20 @@ try {
     await see(page, 'sum', [ids.l1], ['0.3', 'Estimates: 0.3 points, 0.2 done', true, 'img', true], 'X5: the list adds its cards up without the dust of binary fractions: 0.1 and 0.2 are 0.3; the done card counts, and the title says how much of the sum is done')
     t.eq([(await P(page, 'dialog')).est, await P(page, 'selected'), await P(page, 'focus')], ['0.1', '0.1', 'estimate-input'], 'the field keeps the focus, with its number selected: the next digits typed replace it')
 
+    // Ctrl+Z in the field is the field's own undo (a text field keeps that key). It takes back what was typed since
+    // the number was saved, and no more: behind that stands the text from before, and leaving the field with it wrote
+    // a second step. (Found by the keyboard side of X11: Enter, Ctrl+Z, Tab wrote "Clear estimate".)
+    spent = await cost(() => page.keyboard.press('Control+z'))
+    const kept = [spent, (await P(page, 'dialog')).est, await P(page, 'selected'), await card(page, ids.a)]
+    spent = await cost(() => page.keyboard.press('Tab'))
+    t.eq([kept, spent, await card(page, ids.a)], [[[[], 0], '0.1', '0.1', ['yellow full', 0.1]], [[], 0], ['yellow full', 0.1]], 'X5: Ctrl+Z in the field right after Enter does not reach behind the number that was saved: the field keeps it, selected, and leaving the field then writes nothing (no "Clear estimate")')
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.type('9')
+    await page.keyboard.press('Control+z')
+    const back = [(await P(page, 'dialog')).est, await P(page, 'focus')]
+    await page.keyboard.press('Control+z')
+    t.eq([back, (await P(page, 'dialog')).est, await P(page, 'selected'), await log(page)], [['0.1', 'estimate-input'], '0.1', '0.1', []], 'X5: a digit typed after that the field\'s own Ctrl+Z does take back, as far as the saved number and no further; nothing is written')
+
     await page.keyboard.type('2,5')
     spent = await cost(() => page.keyboard.press('Tab'))
     t.eq([spent, await card(page, ids.a), (await P(page, 'dialog')).est], [[['local:Set estimate'], 1], ['yellow full', 2.5], '2.5'], 'X5: leaving the field saves too, in one transaction and one write; a comma is read as it was typed, and the field then shows the number the way this browser\'s locale writes it: 2.5')
@@ -996,6 +1010,43 @@ try {
     await until(page, (id) => !document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-estimate"]'), ids.l2)
     await log(page)
 
+    // What the text side of X11 found. A number a file brought that the field would have refused (1e308) was shown
+    // as the sign of infinity on the tile, in the field and in the sum. And a unit that leaves a mark open which turns
+    // the direction of writing (U+202E) turned the words after it in the title of a sum, and took the three dots of
+    // the row of the list menu to its front.
+    const RLO_UNIT = 'Ann \u202egnp.exe'
+    await elsewhere(page, (tx, s, a) => {
+      tx.update(a.odd[0], { estimate: 1e308 })
+      tx.update(a.odd[1], { estimate: -1 })
+      tx.update(a.odd[2], { estimate: 12345.678 })
+      tx.update(a.odd[3], { estimate: 2 })
+      tx.update('ws', { settings: { ...s.value(s.get('ws'), 'settings'), estimateUnit: a.unit } })
+    }, { odd, unit: RLO_UNIT })
+    await until(page, (id) => !!document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-estimate"]'), ids.l2)
+    const far = []
+    for (const id of odd) far.push((await P(page, 'face', id)).est)
+    t.eq([far, await P(page, 'sum', ids.l2)], [[null, null, null, ['2', 'Estimate: 2 ' + RLO_UNIT, true]], ['2', 'Estimates: 2 ' + RLO_UNIT + '\u202c, all done', true, 'img', true]], 'X5: what the field would refuse a file cannot bring in either: 1e308, a number below nought and 12345.678 are no estimates: their tiles show no number and the sum is that of the fourth card alone, where tile and sum said "\u221e". And in the title of the sum a unit that leaves U+202E open is closed where the unit ends, so that ", all done" after it reads from left to right')
+    await openCard(odd[0])
+    t.eq([(await P(page, 'dialog')).est, (await P(page, 'dialog')).unit, (await P(page, 'field'))[4]], ['', RLO_UNIT, 'None'], 'X5: the dialog of that card shows an empty field, "None", and not "\u221e"')
+    await page.keyboard.press('Escape')
+    await T('card-dialog').waitFor({ state: 'detached' })
+    await colOf(ids.l2).locator(q('list-menu')).click()
+    await T('list-menu-estimate-unit').waitFor()
+    t.eq(await inPage(page, () => {
+      const label = document.querySelector('[data-test="list-menu-estimate-unit"] .pf-menu-label')
+      const whole = document.createRange()
+      whole.selectNodeContents(label)
+      const dots = document.createRange()
+      dots.setStart(label.lastChild, label.lastChild.length - 1)
+      dots.setEnd(label.lastChild, label.lastChild.length)
+      return [label.textContent, dots.toString(), Math.abs(dots.getBoundingClientRect().right - whole.getBoundingClientRect().right) <= 1]
+    }), ['Estimate unit: ' + RLO_UNIT + '\u2026', '\u2026', true], 'X5: the row of the list menu names that unit as the text it is, and its three dots stand at the end of the row, after the unit: the unit turns nothing but itself')
+    await page.keyboard.press('Escape')
+    await T('list-menu-estimate-unit').waitFor({ state: 'detached' })
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => !document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-estimate"]'), ids.l2)
+    await log(page)
+
     // the unit popover
     await colOf(ids.l3).locator(q('list-menu')).click()
     await T('list-menu-estimate-unit').click()
@@ -1169,6 +1220,10 @@ try {
     await p.locator(q('list-menu-estimate-unit')).tap()
     await see(p, 'pop', [], { test: 'estimate-unit-pop', card: null, role: 'dialog', label: 'Estimate unit', inView: true }, 'X5: 360 px: the unit popover opens from the menu of a list, all of it inside the window')
     await shot(p, 'x5-360-dark-unit')
+    // (the popover grows into place: its controls are measured once it is at rest)
+    await p.waitForFunction(() => document.querySelector('[data-test="estimate-unit-pop"]').getAnimations({ subtree: true }).every((one) => one.playState !== 'running'))
+    const fingers = await inPage(p, () => Array.from(document.querySelectorAll('[data-test="estimate-unit-pop"] button, [data-test="estimate-unit-pop"] input')).map((el) => [el.getAttribute('data-test'), Math.round(Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height))]))
+    t.eq([fingers.filter((one) => one[1] < 40), fingers.filter((one) => one[0] === 'estimate-unit-pick').length], [[], 3], 'X5: 360 px: the field, "Save", "Close" and the three common units of the unit popover are targets of 40 px or more')
     await p.locator(q('estimate-unit-pick') + '[data-id="hours"]').tap()
     await see(p, 'sum', [ids.l1], ['2.7', 'Estimates: 2.7 hours, 0.2 done', true, 'img', true], 'X5: 360 px: a tap on "hours" changes the unit')
     // what the other modules show on a tile, on whole-card covers, in the dark and with the quick-edit button in view

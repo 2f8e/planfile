@@ -12,7 +12,7 @@
 //
 // The store changes underneath an open dialog and an open popover (rule 2). The field follows the store while it is
 // untouched, and keeps what is being typed into it; the popover closes when the list it hangs on is gone.
-import { ESTIMATE_DECIMALS, UNITS, UNIT_MAX, estimateOf, estimateUnit, parseEstimate, setEstimate, setEstimateUnit, sumEstimates, withUnit } from './actions-looks.js'
+import { ESTIMATE_DECIMALS, UNITS, UNIT_MAX, closedUnit, estimateOf, estimateUnit, parseEstimate, setEstimate, setEstimateUnit, sumEstimates, withUnit } from './actions-looks.js'
 import { button, fill, h, icon } from './dom.js'
 import { menuItem } from './popover.js'
 
@@ -51,6 +51,8 @@ export function mountEstimates(ctx) {
 
   /** "3 points": a number in words, for a title. */
   const worded = (value) => withUnit(written(value), value, unit())
+  /** The same inside a sentence that goes on after it: what the unit leaves open is closed where it ends. */
+  const wordedIn = (value) => closedUnit(worded(value))
 
   /** Run a store action now. A failure becomes a toast (ctx.act). → whether it ran to the end; `out.value` is what it gave. */
   function attempt(label, fn, out = {}) {
@@ -93,11 +95,11 @@ export function mountEstimates(ctx) {
     if (whole.count) {
       const total = written(whole.sum)
       const done = whole.done === 0 ? 'none' : whole.done === whole.sum ? 'all' : written(whole.done)
-      if (shown === all) out = { text: total, title: 'Estimates: ' + worded(whole.sum) + ', ' + done + ' done' }
+      if (shown === all) out = { text: total, title: 'Estimates: ' + wordedIn(whole.sum) + ', ' + done + ' done' }
       else {
         // (as without a filter, a sum is shown only when a card in view has an estimate: a bare "0" says nothing)
         const part = sumEstimates(store, shown)
-        if (part.count) out = { text: written(part.sum), title: 'Estimates: ' + written(part.sum) + ' of ' + worded(whole.sum) + ' shown by the filter; of the whole list, ' + done + ' done' }
+        if (part.count) out = { text: written(part.sum), title: 'Estimates: ' + written(part.sum) + ' of ' + wordedIn(whole.sum) + ' shown by the filter; of the whole list, ' + done + ' done' }
       }
     }
     said = { shown, all, version: store.version, unit: word, out }
@@ -148,6 +150,7 @@ export function mountEstimates(ctx) {
     const note = h('p', { class: 'pf-est-note', test: 'estimate-note', role: 'alert', hidden: true })
     let held // the estimate the field was last brought in line with
     let shown = '' // the text it showed then: a field that still shows it has not been touched
+    let floor = true // nothing was typed since then: the field's own undo has nothing of this number to take back
 
     const say = (reason) => {
       if (note.textContent === reason) return
@@ -172,6 +175,7 @@ export function mountEstimates(ctx) {
       held = estimateOf(store, api.card())
       shown = held === null ? '' : written(held, true)
       if (input.value !== shown) input.value = shown
+      floor = true
       say('')
       watch()
     }
@@ -182,7 +186,20 @@ export function mountEstimates(ctx) {
       if (!read.ok) return say(read.reason)
       if (attempt(read.value === null ? 'Clear estimate' : 'Set estimate', () => setEstimate(store, api.cardId, read.value))) follow()
     }
-    input.addEventListener('input', () => {
+    input.addEventListener('input', (event) => {
+      // Ctrl+Z in the field is the field's own undo, and the browser keeps what it can take back for as long as the
+      // page lives. It goes back as far as the number the field was last given (saved by Enter or by leaving it, put
+      // back by Escape, changed from elsewhere) and stops there: behind it stands a text from before, and leaving
+      // the field with that text would save it as a step of its own ("Clear estimate" after "Set estimate", where
+      // one step was to be taken back: that is the board's Undo, outside the field).
+      if (event.inputType === 'historyUndo') {
+        if (floor) {
+          input.value = shown
+          input.select()
+          return
+        }
+        floor = input.value === shown
+      } else floor = false
       say('')
       watch()
     })
@@ -306,9 +323,11 @@ export function mountEstimates(ctx) {
     order: 65, // docs/BOARD.md: between the card limit (60) and the done rule (70)
     // On every list, also one that shows no sum yet: the unit is the workspace's, and it is chosen before the first
     // estimate as well as after. The row names the unit in force, so the menu tells it without being opened further.
+    // The unit stands in an element that keeps the direction of its writing to itself: one that leaves U+202E open
+    // took the three dots to its front.
     rows(listId, menu) {
       return menuItem(
-        'Estimate unit: ' + unit() + '…',
+        ['Estimate unit: ', h('bdi', null, unit()), '…'],
         () => {
           const at = menu.anchor
           menu.close(false)

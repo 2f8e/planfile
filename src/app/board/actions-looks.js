@@ -94,14 +94,18 @@ export function parseEstimate(text) {
 }
 
 /**
- * The estimate of a card as the board shows and counts it: a number to the hundredth, or null when it has none (or
- * holds something that is no finite number). The field takes two decimals, but a file may bring more: read here once,
- * the number on a tile, the number in the field and the share in a sum are one number, and a sum is the sum of what
- * the tiles show.
+ * The estimate of a card as the board shows and counts it: a number to the hundredth, or null when it has none. The
+ * field takes two decimals, but a file may bring more: read here once, the number on a tile, the number in the field
+ * and the share in a sum are one number, and a sum is the sum of what the tiles show. What the field would refuse a
+ * file cannot bring in either: something that is no number, a number below nought, one above ESTIMATE_MAX (1e308 was
+ * shown as the sign of infinity, and two of them made a sum of it) is no estimate, on the tile, in the field and in
+ * every sum. Nothing is written to mend it: the record keeps what the file brought.
  */
 export function estimateOf(store, card) {
   const value = card ? store.value(card, 'estimate') : null
-  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * SCALE) / SCALE || 0 : null
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  const read = Math.round(value * SCALE) / SCALE || 0 // (a number that rounds to nought is nought, without a sign)
+  return read >= 0 && read <= ESTIMATE_MAX ? read : null
 }
 
 /**
@@ -170,4 +174,26 @@ export function setEstimateUnit(store, word) {
  */
 export function withUnit(text, value, unit) {
   return text + ' ' + (value === 1 && UNITS.includes(unit) ? unit.slice(0, -1) : unit)
+}
+
+/**
+ * A text that ends in a unit, for a sentence that goes on after it. A unit is a text of the workspace, and it can hold
+ * a mark that turns the direction of writing (U+202E, "right-to-left override", and its kin). Left open, the mark
+ * turns the words after the unit too ("Estimates: 5 <unit>, none done" read backwards from the unit on). Whatever
+ * the text opened and did not close is closed at its end; a text without such marks comes back untouched.
+ */
+export function closedUnit(text) {
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
+  const open = [] // the closing mark each open one needs, innermost last
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x202c) {
+      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or override, never an isolate
+    } else if (c === 0x2069) {
+      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+  }
+  return text + open.reverse().join('')
 }
