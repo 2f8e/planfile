@@ -1,0 +1,11 @@
+/* Settings (settings.js): rows of a label and a control, in three parts. */
+.pf-set-part { outline: none; }
+.pf-set-part + .pf-set-part { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--pf-line); }
+.pf-set-part > .pf-fs-sub { margin: 0; }
+.pf-set-note { margin: 0 0 8px; font-size: 13px; }
+.pf-set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
+.pf-set-row > .pf-input { flex: 1 1 200px; min-width: 0; }
+.pf-set-label { flex: 0 0 172px; font-weight: 600; }
+.pf-set-check { margin: 0 0 12px; }
+.pf-set-part .pf-fs-list { margin-top: 6px; }
+.pf-set-part .pf-fs-actions { margin: 0 0 8px; }

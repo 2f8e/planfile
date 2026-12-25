@@ -34,7 +34,7 @@ jobs:
           - part: board 3
             files: browser/m8-s browser/m8-t
           - part: servers
-            files: browser/m9- browser/m10- browser/m11- browser/m12-
+            files: browser/m9- browser/m10- browser/m11- browser/m12- browser/m13-
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -50,4 +50,5 @@ jobs:
       - name: Test
         env:
           PLANFILE_PLAYWRIGHT: ${{ runner.temp }}/pw/node_modules
+          PLANFILE_SLOWER: 2 # a shared machine with two tests at a time: the time limits of the board are doubled here
         run: node tools/test.mjs --jobs 2 --timeout 300 ${{ matrix.files }}

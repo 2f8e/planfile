@@ -21,6 +21,7 @@ The boxes of M8 (and X11 under "Board extras") were ticked from the two commands
 - [x] M10 saving into Dropbox and Google Drive (`docs/DECISIONS.md` 44), against stand-ins for both services: sign-in, a new file, a second device, merging, a save Drive let us cover, loading again, no network — `tests/browser/m10-cloud.test.mjs`, `tests/unit/m10-cloud.test.mjs`
 - [x] M11 new versions (`docs/DECISIONS.md` 45): the check, the notice, fetching and putting in the new app, the workflows that test and release — `tests/browser/m11-updates.test.mjs`, `tests/unit/m11-updates.test.mjs`
 - [x] M12 saving to S3 storage and Nextcloud (`docs/DECISIONS.md` 46): signing, connecting, a second device, merging, storage without `If-Match` refused, the secret kept or asked for again — `tests/unit/m12-stores.test.mjs`, `tests/browser/m12-stores.test.mjs`
+- [x] M13 Settings (`docs/DECISIONS.md` 47): one sheet for this browser, this workspace and about; the built script indented with tabs (48) — `tests/browser/m13-settings.test.mjs`, `tests/unit/m0-build.test.mjs`
 
 ## Build (section 5)
 

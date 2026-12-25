@@ -22,7 +22,7 @@ import vm from 'node:vm'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const ENTRY = 'src/app/main.js'
-export const MAX_BYTES = 1024 * 1024 // B4 as amended (DECISIONS 38): the engine and the board interface together
+export const MAX_BYTES = 2 * 1024 * 1024 // B4 as amended (DECISIONS 49): a guard against accidents, to be raised when a feature needs it
 export const NEXT_VERSION = '99.0.0'
 
 const VERSION_FILE = 'src/core/version.js'
@@ -724,8 +724,9 @@ export function analyzeModule(rel, src) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Leaving the comments out (rule B7, DECISIONS 40). The sources are commented heavily on purpose; the built file does
-// not need the comments, and they are about a fifth of the script. Nothing else changes: no name is shortened, no
-// line is re-indented, every line of code stays as written, in the same order.
+// not need the comments, and they are about a fifth of the script. The indentation is written with tabs, one for two
+// spaces (DECISIONS 48). Nothing else changes: no name is shortened, every line of code stays as written, in the same
+// order.
 //
 // What happens to a comment depends on what shares its line (comments with only spaces between them count as one):
 //   - nothing else on its line(s): the line(s) go, line break included;
@@ -741,7 +742,7 @@ export function analyzeModule(rel, src) {
 //
 // Tracing a line of the built file back: the nearest line above it that reads `// <path>.js` names the module (those
 // lines are written by the bundler, after the comments are gone). The lines under it are the module's own lines, in
-// order and unchanged, less the comment-only lines, so the text of the line is found in that file as it stands. The
+// order, less the comment-only lines, so the text of the line is found in that file, behind its indentation. The
 // build itself keeps the exact source line of every output line (`lines` below) for its own error messages.
 
 /**
@@ -825,6 +826,25 @@ export function stripJsComments(src, lex = tokenize(src)) {
     return { s, e, text: e < b ? '' : ' ' }
   })
   return { text: cut.text, lines: cut.lines, errors, unsure: limit }
+}
+
+/**
+ * JavaScript with a tab for every two spaces of indentation. Only the white space between a line break and the first
+ * token of a line is touched, so the inside of a string or a template stays as it is, and so does the number of lines.
+ */
+export function tabIndent(src, lex = tokenize(src)) {
+  if (lex.errors.length) return src
+  let text = ''
+  let pos = 0
+  for (const tok of lex.toks) {
+    const at = src.lastIndexOf('\n', tok.s - 1) + 1
+    if (at >= pos && at < tok.s && /^ +$/.test(src.slice(at, tok.s))) {
+      const n = tok.s - at
+      text += src.slice(pos, at) + '\t'.repeat(n >> 1) + ' '.repeat(n % 2)
+      pos = tok.s
+    }
+  }
+  return text + src.slice(pos)
 }
 
 /** Index of the first token at which two token lists differ in kind, text or the line break before it; -1 when none. */
@@ -1094,7 +1114,7 @@ function transformModule(mod) {
 }
 
 /**
- * A checked module without its comments: { mod, lines, unsure }. `mod` is the analysis of the lean text, with the
+ * A checked module without its comments, indented with tabs: { mod, lines, unsure }. `mod` is the analysis of the lean text, with the
  * import targets of the original; `lines` maps its lines to source lines; `unsure` is null or a one-line note saying
  * from where the comments were kept. The build checks its own work here: the lean text must hold exactly the tokens
  * of the source, each with the same line break (or none) before it. Anything else is a fault in this file, and the
@@ -1102,7 +1122,7 @@ function transformModule(mod) {
  */
 function leanModule(mod) {
   const cut = stripJsComments(mod.src, mod.lex)
-  const lean = analyzeModule(mod.rel, cut.text)
+  const lean = analyzeModule(mod.rel, tabIndent(cut.text))
   const starts = lineStarts(mod.src)
   const at = firstTokenDifference(mod.lex.toks, lean.lex.toks)
   if (at >= 0 || lean.problems.length || lean.imports.length !== mod.imports.length) {

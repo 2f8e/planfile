@@ -2,6 +2,18 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 0.4.0
+
+### Settings
+
+"Settings…" in the "⋯" menu brings together what was spread over the app:
+
+- **This browser:** the theme, the automatic check for new versions, and the cloud sign-ins kept here, which you can now forget.
+- **This workspace:** its name, the unit of estimates, and when archived cards are deleted.
+- **About Planfile:** the version, whether there is a newer one, what is new, and where to report a problem. You can check for a new version here without a connected file.
+
+The places where these were set before are still there.
+
 ## 0.3.0
 
 ### Two more places to save

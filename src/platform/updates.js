@@ -15,7 +15,7 @@ import { compareVersions } from '../core/upgrade.js'
 const UPDATE_REPO = '2f8e/planfile'
 const LATEST = 'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest'
 const FILES = 'https://raw.githubusercontent.com/' + UPDATE_REPO + '/'
-const PAGES = 'https://github.com/' + UPDATE_REPO + '/releases/tag/'
+const HOME = 'https://github.com/' + UPDATE_REPO
 const KNOWN_KEY = 'planfile:update' // { at, version }: the last answer; `version` is null when there is no release
 const AUTO_KEY = 'planfile:update-auto' // 'on' or 'off'
 const PUT_KEY = 'planfile:update-put' // the version whose notice was put away
@@ -152,8 +152,8 @@ export function createUpdates({ current, changed }) {
       if (!parts || parts.build.split('+')[0] !== version) throw new PlanfileError('E_NOT_PLANFILE', 'what came is not Planfile ' + version)
       return { version, build: parts.build, text: res.text }
     },
-    /** Open the page that says what is new. */
-    show: () => void window.open(PAGES + 'v' + known.version, '_blank', 'noopener,noreferrer'),
+    /** Open a page of the project: 'notes' says what is new, in the latest version known or else in this one. */
+    show: (what = 'notes') => void window.open(HOME + (what === 'home' ? '' : what === 'report' ? '/issues/new' : '/releases/tag/v' + (info().newer ? known.version : current)), '_blank', 'noopener,noreferrer'),
     putAway() {
       if (known.version !== null) write(PUT_KEY, known.version)
       changed()

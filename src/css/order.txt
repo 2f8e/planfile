@@ -16,3 +16,4 @@ looks.css
 templates.css
 dates.css
 select.css
+settings.css

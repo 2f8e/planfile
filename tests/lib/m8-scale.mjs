@@ -67,8 +67,14 @@ function median(list) {
 }
 const p95 = (list) => sorted(list)[Math.min(list.length - 1, Math.floor(list.length * 0.95))]
 const show = (list) => 'median ' + ms(median(list)) + ', p95 ' + ms(p95(list)) + ', slowest ' + ms(Math.max(...list)) + ' of ' + list.length
-/** A budget is pass or fail. One that passes within 30% of its limit is pointed out in the log. */
-function budget(value, limit, name) {
+/**
+ * A budget is pass or fail. One that passes within 30% of its limit is pointed out in the log. PLANFILE_SLOWER is what
+ * the limits are multiplied by on a machine that is known to be slow: .github/workflows/tests.yml sets it for the
+ * shared machines of GitHub. Without it the limits are the ones above.
+ */
+const SLOWER = Math.max(1, Number(process.env.PLANFILE_SLOWER) || 1)
+function budget(value, strict, name) {
+  const limit = strict * SLOWER
   if (value >= limit * 0.7 && value < limit) note('NEAR LIMIT: ' + name + ' is within 30% of its limit of ' + limit + ' ms')
   return t.ok(value < limit, name, 'measured ' + ms(value) + ', the limit is ' + limit + ' ms')
 }

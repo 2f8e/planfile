@@ -304,7 +304,7 @@ function drive(ask) {
 /**
  * The services as the file engine uses them.
  *   services         [{ id, name, fields, direct }]: `fields` are what a service needs to know: 'key', 'secret', …
- *   info(id)         { ready, signedIn, app }: are the keys there, and is there a sign-in? `app`: the fields but the secret
+ *   info(id)         { ready, signedIn, known, app }: are the keys there, is there a sign-in, is anything kept at all? `app`: the fields but the secret
  *   begin(id, app)   keep the keys, start a sign-in → { url, code, show(), finish(code, signal) }: show() opens the
  *                    service's page; finish() ends the sign-in, with the code the person pasted where `code` is ''
  *                    A `direct` service has no such page: finish() tries the fields. With `app.keep` the secret stays
@@ -471,7 +471,8 @@ export function createCloud() {
       const app = appOf(id)
       const ready = services[id].fields.every((name) => app[name] !== '' || (services[id].direct && name === 'secret'))
       delete app.secret
-      return { ready, signedIn: authOf(id) !== null, app }
+      const signedIn = authOf(id) !== null
+      return { ready, signedIn, known: signedIn || readKey(APP_KEY + id) !== null, app }
     },
     async begin(id, given) {
       const service = services[id]
@@ -513,6 +514,12 @@ export function createCloud() {
     signOut(id) {
       held.delete(id)
       writeKey(AUTH_KEY + id, null)
+    },
+    /** Forget the sign-in and the keys. */
+    forget(id) {
+      held.delete(id)
+      writeKey(AUTH_KEY + id, null)
+      writeKey(APP_KEY + id, null)
     },
     list: async (id) => (await (services[id].direct ? services[id].list(wholeApp(id)) : services[id].list())).filter((f) => /\.html?$/i.test(f.name)).sort((a, b) => b.modified - a.modified),
     at: (id, { file, create }) => handleOf(id, create ? { id: '', name: create, path: '' } : { id: file.id, name: file.name, path: '' }, !!create),

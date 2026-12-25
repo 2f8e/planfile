@@ -13,7 +13,7 @@ import { replaceApp } from '../../src/core/upgrade.js'
 import { APP_VERSION, SCHEMA } from '../../src/core/version.js'
 import {
   BuildError, ENTRY, MAX_BYTES, analyzeModule, buildHtml, bundleSources, checkBuild, checkSources, firstTokenDifference, intoFile, main, moduleVar,
-  stripCssComments, stripJsComments, tokenize,
+  stripCssComments, stripJsComments, tabIndent, tokenize,
 } from '../../tools/build.mjs'
 import { suite } from '../lib/assert.mjs'
 
@@ -489,6 +489,13 @@ try {
     const made = stripJsComments('x = a <!/**/--b\ny = a--/**/>b\nz = 1 </**//script>/.test(s)\n')
     t.eq(made.text, 'x = a <! --b\ny = a-- >b\nz = 1 < /script>/.test(s)\n', 'DECISIONS 40 where a comment was all that kept <! from --, -- from >, or < from /script, a space keeps them apart')
     t.ok(!made.text.includes(COMMENT) && !made.text.includes('-->') && !made.text.toLowerCase().includes(CLOSE), 'B3 leaving a comment out forms no <!--, no --> and no closing script tag that was not there')
+  }
+  {
+    const src = 'function f() {\n  if (a) {\n    b(`x\n    y ${\n      c}\n  z`)\n   d("  ")\n\n  }\n}\n'
+    const got = tabIndent(src)
+    t.eq(got, 'function f() {\n\tif (a) {\n\t\tb(`x\n    y ${\n\t\t\tc}\n  z`)\n\t d("  ")\n\n\t}\n}\n', 'DECISIONS 48 a tab for two spaces before the first token of a line; the text of a template and a string stays')
+    t.eq(firstTokenDifference(tokenize(src).toks, tokenize(got).toks), -1, 'DECISIONS 48 and the tokens are the same')
+    t.eq(tabIndent('a = "x\n  b'), 'a = "x\n  b', 'DECISIONS 48 what cannot be read is left alone')
   }
   {
     const got = stripJsComments('#!/usr/bin/env node // part of the line\n// gone\nrun() // gone\n')
@@ -1039,7 +1046,7 @@ try {
   t.ok(checked.ok && checked.problems.length === 0, 'B4 the check passes on the real tree', JSON.stringify(checked.problems))
   t.eq([checked.bytes, checked.build], [bytesOf(real.html), real.build], 'B4 the check reports the size and build id of the real build')
   t.eq(await checkSources(), [], 'B4 checkSources finds no violation in the real sources')
-  t.eq(MAX_BYTES, 1024 * 1024, 'B4 the default size limit is 1 MB (DECISIONS 38)')
+  t.eq(MAX_BYTES, 2 * 1024 * 1024, 'B4 the default size limit is 2 MB (DECISIONS 49)')
   t.ok(checked.bytes <= MAX_BYTES, 'B4 the real build is within the limit')
   {
     const over = await checkBuild({ maxBytes: checked.bytes - 1 })
