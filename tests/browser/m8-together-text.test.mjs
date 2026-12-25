@@ -70,6 +70,8 @@ const P = 'window.__pwned=1'
 const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'
 /** A text whose unit number `cut - 1` is the first half of an emoji: cut after `cut` units, it would end in half a character. */
 const cutInside = (cut, families) => 'Z'.repeat(cut - 4) + FAMILY.repeat(families)
+/** The first three of the family: a man, a woman and a girl, held together by joiners (eight units). */
+const TRIO = FAMILY.slice(0, 8)
 
 /**
  * Findings that are known and handed to their owners: `[where, what, whose]`. A line of a walk that starts with
@@ -479,11 +481,12 @@ function installPage() {
   const layer = () => document.querySelector('.pf-layers [role="dialog"], .pf-layers [role="menu"], .pf-layers .pf-pop, .pf-layers .pf-sheet')
   /**
    * The lanes whose fold is to be pressed so that the lane of card `cardId` (the lane of the first of its members,
-   * or of its labels: `field`) is open and every other but the last is folded. → their ids
+   * or of its labels: `field`) is open and every other but the last is folded. Which of them is the first is the
+   * board's to say (members by their ids, or by their names): it is the first as the page lists the lanes. → their ids
    */
   const lanesToTurn = (cardId, field) => {
-    const type = field === 'assignees' ? 'member' : 'label'
-    const own = (val(cardId, field) || []).find((id) => (store().get(id) || {}).type === type)
+    const held = val(cardId, field) || []
+    const own = all('lane').map((el) => el.getAttribute('data-lane')).find((id) => held.includes(id)) // the first of its lanes as they are listed
     return all('lane')
       .slice(0, -1)
       .filter((el) => (el.getAttribute('data-lane') !== own) !== el.hasAttribute('data-folded'))
@@ -845,7 +848,20 @@ function installPage() {
     const out = findings()
     const where = 'unit/' + key
     const ends = (title) => title.endsWith(' ' + unit) || (unit === 'points' && title.endsWith(' point'))
-    const names = (title) => title.includes(' ' + unit + ', ') || (unit === 'points' && title.includes(' point, '))
+    // The title of a sum goes on after the unit ("…, none done"). A unit that opens a direction of writing and does not
+    // close it may be closed there, in front of the comma (U+202C ends an embedding or an override, U+2069 an
+    // isolate): the title names the unit with such marks after it as well as without them. (Whether the words after
+    // the unit are turned is asked by `closedIn`, below; after a unit that opens nothing, no mark is taken.)
+    const opens = /[\u202a-\u202e\u2066-\u2068]/.test(unit)
+    const says = (title, word) => {
+      for (let at = title.indexOf(' ' + word); at >= 0; at = title.indexOf(' ' + word, at + 1)) {
+        let end = at + 1 + word.length
+        if (opens) while (title[end] === '\u202c' || title[end] === '\u2069') end++
+        if (title.startsWith(', ', end)) return true
+      }
+      return false
+    }
+    const names = (title) => says(title, unit) || (unit === 'points' && says(title, 'point'))
     let tiles = 0
     let sums = 0
     let turned = false
@@ -1143,9 +1159,11 @@ const TEXTS = [
   { key: 'rlo', text: 'Ann \u202egnp.exe', initials: 'AG', same: true },
   { key: 'lri', text: 'Bo \u2066tfel', initials: 'BT', same: true },
   { key: 'long', text: 'Wm'.repeat(2500), initials: 'W', same: true },
-  // (as a member: a toast quotes 39 units of a name, and a list of names 29 of each: units 38 and 28 are the first
-  // halves of emoji. As a label: a list of labels quotes 30 units, and unit 29 is half an emoji. As a title: 60.)
-  { key: 'zwj', text: FAMILY + ' ' + 'Z'.repeat(10) + FAMILY + 'ZZ' + FAMILY.repeat(5), label: cutInside(30, 3), title: cutInside(60, 4), initials: FAMILY + 'Z', same: true },
+  // (as a member: a toast quotes 39 units of a name, and a list of names 29 of each, or 19: units 38, 28 and 18 are
+  // each the first half of the woman of a family, so a cut there leaves a man and a joiner, whichever of the lengths
+  // the board cuts at. It is as wide as it was with one family and ten letters there: too wide for a row of a picker.
+  // As a label: a list of labels quotes 30 units, and unit 29 is half an emoji. As a title: 60.)
+  { key: 'zwj', text: FAMILY + ' ' + 'ZZZ' + TRIO + 'ZZ' + TRIO + 'ZZ' + FAMILY + 'ZZZZZ' + FAMILY.repeat(4), label: cutInside(30, 3), title: cutInside(60, 4), initials: FAMILY + 'Z', same: true },
   { key: 'spaces', text: '   ', initials: '?', same: true },
   { key: 'number', text: '12345', initials: '1', same: true },
   { key: 'crlf', text: 'Line one\r\nLine two', initials: 'LT', same: true },
@@ -1183,8 +1201,10 @@ function fixture() {
     // the extras, next to each other
     const five = card(work, 'Five faces', { assignees: [m('rlo'), m('img'), m('zwj'), m('lri'), m('crlf')], labels: [l('rlo'), l('img')], due: day(2) + 'T14:30', cover: 'green', estimate: 3 })
     const many = card(work, 'Many comments', { assignees: [m('spaces'), m('number')], start: day(-1), cover: 'blue full', estimate: 2.5 })
-    // (four labels and three members: in lanes it is shown under the first of each, and loses the others when it is put where nothing is)
-    const again = card(work, 'Every week', { due: day(1), start: day(0), recur: { unit: 'week', every: 1 }, assignees: [m('long'), m('zwj'), m('crlf')].sort(), labels: [l('img'), l('script'), l('rlo'), l('zwj')].sort() })
+    // (four labels and three members: in lanes it is shown under the first of each, and loses the others when it is put
+    // where nothing is. The first of its members is the first by id and by name alike, and so is the first of the
+    // five above: whichever way the board lists its members, the toasts name the same ones.)
+    const again = card(work, 'Every week', { due: day(1), start: day(0), recur: { unit: 'week', every: 1 }, assignees: [m('style'), m('zwj'), m('crlf')].sort(), labels: [l('img'), l('script'), l('rlo'), l('zwj')].sort() })
     const closed = card(done, 'Done, and it repeats', { due: day(-1), recur: { unit: 'day', every: 1 }, done: true, doneAt: stamp, estimate: 1 })
     tx.create('check', { card: five, text: 'One item' })
     const comments = rows.map((row) => {
@@ -1854,7 +1874,8 @@ try {
         const type = f === 'assignees' ? 'member' : 'label'
         const live = s.value(s.get(id), f).filter((x) => (s.get(x) || {}).type === type)
         const title = (x) => (type === 'member' ? window.__s.called(x) : window.__s.val(x, 'name') || window.__s.val(x, 'color').replace(/^./, (c) => c.toUpperCase()) + ' label')
-        return { all: live, names: live.slice(1).map(title) }
+        const listed = window.__s.all('lane').map((el) => el.getAttribute('data-lane')).filter((x) => live.includes(x)) // in the order of the lanes
+        return { all: live, names: listed.slice(1).map(title) }
       }, [cardId, field])
     const held = (cardId, field) => inPage(p, ([id, f]) => window.__s.val(id, f), [cardId, field])
 
@@ -1895,7 +1916,7 @@ try {
       await d.undo()
       t.eq(await held(cardId, 'assignees'), members.all, 'Undo in the toast gives it its members back')
     }
-    t.eq(found, [], 'X11: the toasts "Also removed the labels \u2026 from this card." (markup, U+202E, emoji with joiners at the thirtieth character) and "Also removed \u2026 from this card." (emoji with joiners at the twenty-ninth character and a name of two lines; U+202E, U+2066 and two others): each names what came off as text, whole or cut short and never through half a character; "from this card." reads from left to right and stands at the end; the toast fits the window')
+    t.eq(found, [], 'X11: the toasts "Also removed the labels \u2026 from this card." (markup, U+202E, emoji with joiners at the thirtieth character) and "Also removed \u2026 from this card." (emoji with joiners where the name is cut, after nineteen characters or after twenty-nine, and a name of two lines; U+202E, U+2066 and two others): each names what came off as text, whole or cut short and never through half a character; "from this card." reads from left to right and stands at the end; the toast fits the window')
     await group('none')
     t.eq(await scan(p), [], 'X11: nothing but text came of those toasts')
   })
