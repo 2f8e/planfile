@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distDir, distText, fileWith, launch, openApp } from '../lib/browser.mjs'
+import { distText, fileWith, launch, openApp } from '../lib/browser.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { extractDataText, extractParts, parseDataText, serializeData } from '../../src/core/format.js'
 
@@ -18,7 +18,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planfile-m11-'))
 fs.writeFileSync(path.join(dir, 'plan.html'), text)
 const plan = pathToFileURL(path.join(dir, 'plan.html')).href
 const NO_PICKERS = 'delete window.showOpenFilePicker; delete window.showSaveFilePicker;'
-const AUTO = 'if (!localStorage.getItem("planfile:update-auto")) localStorage.setItem("planfile:update-auto", "on");'
+// Switched on in the loaded page, not by an init script: an init script that touches localStorage runs before the page
+// is there, and Chromium then now and then shows a reloaded page from disk an empty localStorage (measured: 23 of 92
+// reloads, against 0 of 94 without such a script).
+const switchOn = (page) => page.evaluate(() => window.planfile.updates.setAuto(true))
 const LINKED = 'window.__fake = window.__makeFakeHandle("plan.html", ' + JSON.stringify(text).replace(/</g, '\\u003c') + ', {}); window.__planfileTest = { handleStore: { get: () => window.__fake, put: () => undefined, delete: () => undefined } };'
 const b = await launch()
 
@@ -54,7 +57,8 @@ const downloaded = async (page, press) => {
   await ctx.close()
 }
 {
-  const { ctx, log, page } = await open(AUTO + LINKED, { tag: 'v99.0.0', file: newer('99.0.0') })
+  const { ctx, log, page } = await open(LINKED, { tag: 'v99.0.0', file: newer('99.0.0') })
+  await switchOn(page)
   await page.waitForSelector(q('banner-update'), { timeout: 9000 })
   t.eq(log, [{ url: 'https://api.github.com/repos/2f8e/planfile/releases/latest', said: [] }], 'a few seconds after the load the page asks once, and says nothing about itself')
   t.ok((await page.textContent(q('banner-update'))).includes('Planfile 99.0.0 is available'), 'and a notice names the new version')
@@ -69,7 +73,8 @@ const downloaded = async (page, press) => {
   await ctx.close()
 }
 {
-  const { ctx, log, page } = await open(AUTO + NO_PICKERS, { tag: 'v99.0.0', file: newer('99.0.0') })
+  const { ctx, log, page } = await open(NO_PICKERS, { tag: 'v99.0.0', file: newer('99.0.0') })
+  await switchOn(page)
   await page.waitForSelector(q('banner-update'), { timeout: 9000 })
   await page.evaluate(() => {
     const s = window.planfile.store
