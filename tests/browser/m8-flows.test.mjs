@@ -1141,7 +1141,7 @@ try {
     await p.locator(q('filter-label') + '[data-id="' + bug + '"]').click()
     await shows([[a1, a3, a5, a6], [b2, b4], [], [d1]], 'a label picked there: the card without it goes')
     await d.T('filter-hide-done').click()
-    await shows([[a1, a3, a6], [b2, b4], [], []], '"Hide completed cards" picked there: the completed ones go')
+    await shows([[a1, a3, a6], [b2, b4], [], []], '"Hide done cards" picked there: the completed ones go')
     t.eq([await F(p, 'counts'), await F(p, 'notes'), await F(p, 'text', 'filter-count'), await F(p, 'pop')], [['3 of 6', '2 of 5', '0 of 1', '0 of 1'], [C, D], '2', 'filter-pop'], 'the counts follow; the button counts two conditions; the popover stays open meanwhile')
     await d.press('Escape')
     await see(p, 'focus', [], ['filter-button', null], 'Escape closes the popover: the focus is on the Filter button')
@@ -1678,7 +1678,7 @@ try {
     await step(p, 'Undo in the toast of the list', () => undoIn('List \u201cDone\u201d restored').click(), ['undo:Restore list'])
     t.eq((await F(p, 'snap')) === kept, true, 'only the list goes back into the archive: the card restored before it stays on the board')
     await exact('a list deleted in the drawer', () => arc('list', D, 'delete').click(), 'Delete list', 'List deleted with its 1 card. This can be undone.', kept)
-    await exact('"Archive all completed cards" in the drawer', () => d.T('archive-completed').click(), 'Archive 1 completed card', '1 completed card archived', kept)
+    await exact('"Archive all done cards" in the drawer', () => d.T('archive-completed').click(), 'Archive 1 done card', '1 done card archived', kept)
     // The clean-up age is a setting of the workspace, not a record of the board: Undo takes back the setting.
     const age = () => inPage(p, () => {
       const held = window.planfile.store.value(window.planfile.store.get('ws'), 'settings')

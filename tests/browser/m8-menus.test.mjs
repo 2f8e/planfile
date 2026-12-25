@@ -442,7 +442,7 @@ await run(async () => {
   t.eq(hits(/\.(pos|c)\s*=[^=]|\bpos:\s/), [], 'no position key is written by hand')
   t.eq(Array.from(sources[0][1].matchAll(/^export (?:function|const|let|class) (\w+)/gm)).map((m) => m[1]).sort(), ['menuRow', 'menuRule', 'mountMenus', 'refill'], 'rule 13: menus.js exports what it exported before there were parts: what a part needs is in `menu` or in popover.js')
   const imports = new Set(sources.flatMap(([, src]) => Array.from(src.matchAll(/from '\.\/([a-z-]+)\.js'/g)).map((m) => m[1])))
-  t.eq(Array.from(imports).sort(), ['actions', 'actions-list', 'dom', 'model', 'popover'], 'rule 13: only shared modules and files of its own are imported')
+  t.eq(Array.from(imports).sort(), ['actions', 'actions-list', 'dom', 'model', 'popover', 'text'], 'rule 13: only shared modules and files of its own are imported')
   const names = new Set()
   for (const [, src] of sources) for (const m of src.matchAll(/\btest: '([^']+)'/g)) names.add(m[1])
   const kebab = /^[a-z]+(-[a-z]+)*-?$/

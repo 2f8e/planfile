@@ -15,6 +15,7 @@
 // `setDates`): the rules for it are there and nowhere else, and `datesPatch` says what they come to for a card.
 import { datesPatch, isDate, startsAfter } from './actions-dates.js'
 import { cardsOf, listsOf, matches } from './model.js'
+import { clip as clipText } from './text.js'
 
 const DUE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/
 const NAME_MAX = 40 // characters of a name that a toast quotes
@@ -37,17 +38,7 @@ export function cardsWord(n) {
  * joiners hold together (cut after its first part, a family of four would be quoted as a man).
  */
 export function clip(text) {
-  if (text.length <= NAME_MAX) return text
-  let out = ''
-  try {
-    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
-      if (part.index + part.segment.length >= NAME_MAX) break
-      out += part.segment
-    }
-  } catch (err) {
-    out = '' // no segmenter here: by code point, below
-  }
-  return (out || text.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')) + '…'
+  return clipText(text, NAME_MAX)
 }
 
 // ---- what can be selected ----

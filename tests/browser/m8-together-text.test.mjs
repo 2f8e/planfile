@@ -45,6 +45,7 @@
 // OPEN names the places where a module of another owner does not hold yet (each is a finding of the round, handed
 // to its owner): those lines are left out of the walk by their exact name, and come back when the entry is deleted.
 // When a fault is mended, the run says "OPEN names a line that no walk found": that entry is then to be deleted.
+// (The list is empty since the round's last turn: every finding it held was mended by its owner.)
 //
 // For work on the test: M8_ONLY=<text> runs only the scenarios whose name holds the text (most need "boot" first:
 // M8_ONLY=boot,sheet); M8_TIMES=1 says how long each took; M8_SHOTS=<folder> writes screenshots there;
@@ -77,12 +78,7 @@ const TRIO = FAMILY.slice(0, 8)
  * Findings that are known and handed to their owners: `[where, what, whose]`. A line of a walk that starts with
  * `where + ': ' + what` is left out. Nothing else is: the rule it breaks stays in force everywhere else.
  */
-const OPEN = [
-  // lists.js (quoted), actions-looks.js (unitText): a text is cut by its units, never through half a character, but
-  // through an emoji that joiners hold together: of a family of four the man is left
-  ['toast/labels put', 'the toast cuts the name through a character', 'lists.js'],
-  ['unit/zwj', 'the unit is cut through a character', 'actions-looks.js'],
-]
+const OPEN = []
 
 // =====================================================================================================================
 // What runs in every page before its first script: the watch on the document, the readers and the walks.
@@ -1129,7 +1125,17 @@ function installPage() {
 // The fixture: one board with every extra, every text on a member, a label, a template and a comment of its own.
 // =====================================================================================================================
 /** A unit as the estimates keep and show one: on one line, 20 units at most, never half a character. */
-const asUnit = (word) => word.replace(/\s+/g, ' ').trim().slice(0, 20).replace(/[\uD800-\uDBFF]$/, '').trim()
+/** A unit as the app keeps it: on one line, 20 units at most, cut between two characters as a reader sees them. */
+const asUnit = (word) => {
+  const line = word.replace(/\s+/g, ' ').trim()
+  if (line.length <= 20) return line
+  let out = ''
+  for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
+    if (part.index + part.segment.length > 20) break
+    out += part.segment
+  }
+  return out.trim()
+}
 /** Whether a date as a file writes it, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, names a day of the calendar and a time of the day. */
 function realDay(value) {
   const found = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(value))
@@ -1775,7 +1781,7 @@ try {
         t.eq(await written(p), before, 'X11: showing the unit "' + key + '" in the dialog, the list menu and the popover writes nothing')
       }
     }
-    t.eq([asUnit(cutInside(20, 2)).length, found], [19, []], 'X11: a unit changed elsewhere to a name with U+202E, to emoji with joiners at the twentieth character (never half a character), to two lines (one line), to spaces, a number, an object, a list (all "points") and to "12345": every tooltip of an estimate, every title of a sum and the word next to the estimate field say that unit, as text, and no head is wider than its list')
+    t.eq([asUnit(cutInside(20, 2)).length, found], [16, []], 'X11: a unit changed elsewhere to a name with U+202E, to emoji with joiners at the twentieth character (never through one: the unit ends before it), to two lines (one line), to spaces, a number, an object, a list (all "points") and to "12345": every tooltip of an estimate, every title of a sum and the word next to the estimate field say that unit, as text, and no head is wider than its list')
     await elsewhere(p, (tx, v) => tx.update('ws', { settings: v }), fx.settings)
     t.eq(await scan(p), [], 'X11: nothing but text came of the units')
   })

@@ -18,6 +18,7 @@ import { SORTS, copyList, moveAllCards, setDoneRule, setListCollapsed, setListLi
 import { button, fill, h, icon } from './dom.js'
 import { boardsOf, cardsOf, completedOf, listsOf } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
+import { clip as clipText } from './text.js'
 
 const SORT_ROWS = { due: 'Due date, soonest first', title: 'Title, A to Z', newest: 'Newest first', oldest: 'Oldest first' }
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled)'
@@ -31,7 +32,7 @@ const CARD_ROWS = { open: 10, labels: 20, due: 30, move: 40, top: 50, bottom: 60
  */
 const LIST_ROWS = { add: 10, rename: 20, copy: 30, moveAll: 40, sort: 50, limit: 60, doneRule: 70, place: 80, collapse: 90, archive: 100 }
 
-const clip = (text) => (text.length > 40 ? text.slice(0, 39).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) // never half a character
+const clip = (text) => clipText(text, 40) // 40 characters at most, cut between two of them (text.js)
 
 /**
  * Put `kids` into `box` in place of what it holds, and keep the keyboard where it was. A child that is handed in
@@ -103,7 +104,8 @@ export function mountMenus(ctx) {
 
   /**
    * The rows of a menu in their order: `own`, its built-in pieces as [number, rows, rule], and the parts other
-   * modules added for it (ctx.parts[kind]), each asked for its rows now. A piece with `rule` gets a line above it
+   * modules added for it (ctx.parts[kind]), each asked for its rows now; a part without an `order` comes last, as in
+   * the dialog, the filter menu and the sheet of the keys. A piece with `rule` gets a line above it
    * when rows come before it. A part is left out when it gives nothing, when the workspace is read-only and it does
    * not say `readOnly: true`, and when it throws: that is said once, and the menu works without it.
    */
@@ -113,7 +115,7 @@ export function mountMenus(ctx) {
     for (const part of ctx.parts[kind]) {
       try {
         if (frozen && part.readOnly !== true) continue
-        pieces.push({ order: Number(part.order) || 0, key: String(part.key), rows: part.rows(id, menu.part), rule: part.rule === true })
+        pieces.push({ order: Number.isFinite(part.order) ? part.order : Infinity, key: String(part.key), rows: part.rows(id, menu.part), rule: part.rule === true })
       } catch (err) {
         const name = String(part && part.key)
         if (!failed.has(kind + name)) layers.toast('Part of this menu could not be shown (' + name + ')' + (err && err.message ? ': ' + err.message : ''), { kind: 'error', key: 'menu-part:' + kind + name })

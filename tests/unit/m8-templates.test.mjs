@@ -223,7 +223,7 @@ const shape = (store, groups) => groups.map((group) => [store.value(group.board,
   void [b, e, g]
 }
 
-// ---- what a template is not: it is left alone by "Archive completed cards" (src/app/board/actions-archive.js) ----
+// ---- what a template is not: it is left alone by "Archive done cards" (src/app/board/actions-archive.js) ----
 {
   const { store, fresh, board, todo, done } = open()
   const [a, b, c] = addCards(store, todo, ['Template, done', 'Done card', 'Open card'])
@@ -235,7 +235,7 @@ const shape = (store, groups) => groups.map((group) => [store.value(group.board,
   fresh()
   t.eq([completedOf(store, todo).map((card) => card.id), completedOf(store, done)], [[b], []], 'completedOf of model.js says which cards a bulk archive of done cards takes: the done cards of a list, a template left out')
   t.eq([value(store, a, 'done'), value(store, d, 'done'), completedCards(store, board)], [true, true, [b]], 'a template that is ticked, and one in a list that completes its cards, are not among the completed cards of the board')
-  t.eq([archiveCompleted(store, board), fresh(), value(store, a, 'archived'), value(store, d, 'archived'), value(store, b, 'archived')], [[b], ['local:Archive 1 completed card'], false, false, true], '"Archive completed cards" archives the done card and leaves both templates on the board')
+  t.eq([archiveCompleted(store, board), fresh(), value(store, a, 'archived'), value(store, d, 'archived'), value(store, b, 'archived')], [[b], ['local:Archive 1 done card'], false, false, true], '"Archive done cards" archives the done card and leaves both templates on the board')
   t.eq([archiveCompleted(store, board), fresh()], [[], []], 'with only templates left that are done there is nothing to archive, and no transaction')
   setTemplate(store, a, false)
   t.eq(completedCards(store, board), [a], 'once it stops being a template, a done card counts as completed again')

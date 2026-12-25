@@ -122,10 +122,10 @@ export function mountArchive(ctx) {
   function sweep() {
     const v = view
     if (!v || ctx.frozen()) return
-    ctx.act('Archive completed cards', () => {
+    ctx.act('Archive done cards', () => {
       const n = archiveCompleted(store, v.boardId, { now: ctx.now }).length
-      if (n) done(n === 1 ? '1 completed card archived' : n + ' completed cards archived')
-      else nothing('No completed cards on this board to archive')
+      if (n) done(n === 1 ? '1 done card archived' : n + ' done cards archived')
+      else nothing('No done cards on this board to archive')
     })
   }
 
@@ -241,7 +241,7 @@ export function mountArchive(ctx) {
     const isCard = rec.type === 'card'
     if (!row.el) row.el = h('article', { class: 'pf-arc-row', test: isCard ? 'archive-card' : 'archive-list', id: rec.id, tabindex: 0 })
     // What a screen reader says when the keyboard lands on the row (an article has no name of its own).
-    row.el.setAttribute('aria-label', isCard ? (store.value(rec, 'title') || 'Untitled card') + (store.value(rec, 'done') === true ? ', completed' : '') : (store.value(rec, 'name') || 'Untitled list') + ', list')
+    row.el.setAttribute('aria-label', isCard ? (store.value(rec, 'title') || 'Untitled card') + (store.value(rec, 'done') === true ? ', done' : '') : (store.value(rec, 'name') || 'Untitled list') + ', list')
     let head
     let meta
     if (isCard) {
@@ -255,7 +255,7 @@ export function mountArchive(ctx) {
         h(
           'div',
           { class: 'pf-arc-main' },
-          store.value(rec, 'done') === true && h('span', { class: 'pf-arc-done', test: 'archive-card-done', title: 'Completed' }, icon('check')),
+          store.value(rec, 'done') === true && h('span', { class: 'pf-arc-done', test: 'archive-card-done', title: 'Done' }, icon('check')),
           h('span', { class: 'pf-arc-title', test: 'archive-card-title' }, store.value(rec, 'title') || ''),
           num !== null && h('span', { class: 'pf-num', test: 'archive-card-num' }, '#' + num),
         ),
@@ -356,7 +356,7 @@ export function mountArchive(ctx) {
     v.foot = h(
       'footer',
       { class: 'pf-arc-foot', test: 'archive-tools' },
-      button('Archive all completed cards', { class: 'pf-btn pf-quiet pf-wide', test: 'archive-completed', icon: 'checks', onclick: sweep }),
+      button('Archive all done cards', { class: 'pf-btn pf-quiet pf-wide', test: 'archive-completed', icon: 'checks', onclick: sweep }),
       h('label', { class: 'pf-arc-clean' }, h('span', null, 'Delete archived cards automatically'), v.ageSelect),
       v.cleanNote,
       v.cleanAsk,

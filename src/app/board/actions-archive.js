@@ -56,12 +56,12 @@ export function completedCards(store, boardId) {
   return out
 }
 
-/** "Archive 4 completed cards": every completed card on the canvas of the board, in one transaction. → the ids, [] when there is none. */
+/** "Archive 4 done cards": every completed card on the canvas of the board, in one transaction. → the ids, [] when there is none. */
 export function archiveCompleted(store, boardId, { now = Date.now } = {}) {
   const ids = completedCards(store, boardId)
   if (!ids.length) return ids
   const at = instant(now)
-  store.tx(ids.length === 1 ? 'Archive 1 completed card' : 'Archive ' + ids.length + ' completed cards', (t) => {
+  store.tx(ids.length === 1 ? 'Archive 1 done card' : 'Archive ' + ids.length + ' done cards', (t) => {
     for (const id of ids) t.update(id, { archived: true, archivedAt: at })
   })
   return ids

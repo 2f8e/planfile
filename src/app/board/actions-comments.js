@@ -10,6 +10,7 @@
 // id). That includes a record that has gone: the card or the comment may have been deleted elsewhere a moment ago,
 // and none of these throws for that. A text the store refuses (one that is too long) still throws what store.tx
 // throws, and changes nothing.
+import { closed as closedText } from './text.js'
 import { isStamp, stampTime } from '../../core/clock.js'
 
 const MINUTE = 60000
@@ -105,18 +106,5 @@ export function ago(ms, now) {
  * an override, U+2069 an isolate and what was opened inside it); a name that leaves nothing open comes back as it is.
  */
 export function closed(name) {
-  const text = String(name == null ? '' : name)
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      if (open[open.length - 1] === '\u202c') open.pop()
-    } else if (c === 0x2069) {
-      const at = open.lastIndexOf('\u2069')
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return text + open.reverse().join('')
+  return closedText(String(name == null ? '' : name))
 }

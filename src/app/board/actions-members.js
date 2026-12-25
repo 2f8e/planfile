@@ -17,6 +17,7 @@
 // pointing at nobody and one undo puts it back on all of them. A card can still name a member that is gone (a merge,
 // a file edited by hand: the store never checks again a member a set already had), so every reader here leaves out
 // what no longer exists, and a tick writes the raw set back as it found it.
+import { clip as clipOf, closed as closedOf, listed as listedOf, quoted as quotedOf, shut as shutOf } from './text.js'
 import { COLORS } from '../../core/registry.js'
 
 const clean = (text) => (typeof text === 'string' ? text.trim() : '')
@@ -59,72 +60,13 @@ export function initials(name) {
 }
 
 // ---- a name inside other words: a tooltip, a toast, a note ----
-// A name comes out of the data: it can be long, and it can hold a mark that turns the direction of writing (U+202E,
-// "right-to-left override", and its kin). Left open, such a mark turns what stands after the name too: the comma,
-// the next name, the closing quote, the rest of the sentence.
-
-/**
- * The marks that close what `text` opened and left open of the marks that turn the direction of writing. → '' for
- * a text that leaves nothing open.
- */
-export function shut(text) {
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return ''
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or an override, never an isolate
-    } else if (c === 0x2069) {
-      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return open.reverse().join('')
-}
-
-/** A name where other words follow it (a tooltip that lists names, a sentence): what it opened is closed behind it. */
-export function closed(name) {
-  return name + shut(name)
-}
-
-/**
- * `name` in at most `max` characters, the mark that it was cut among them. The cut lies between two characters as a
- * reader sees them: never through half a character, and never through an emoji that joiners hold together (cut
- * after its first part, a family of four would be named as a man).
- */
-export function clip(name, max) {
-  if (name.length <= max) return name
-  let out = ''
-  try {
-    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name)) {
-      if (part.index + part.segment.length > max - 1) break
-      out += part.segment
-    }
-  } catch (err) {
-    out = '' // no segmenter here: by code point, below
-  }
-  return (out || name.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')) + '…'
-}
-
-/**
- * A name, or a typed text, as a sentence quotes it: on one line, cut where it gets longer than `max`, in curly
- * quotes that stand where they are written, whatever the name holds.
- */
-export function quoted(name, max = 40) {
-  const said = clip(String(name).replace(/\s+/g, ' ').trim(), max)
-  return '“' + closed(said) + '”'
-}
-
-/**
- * Names as a sentence lists them, each in quotes: one, "one and two", "one, two and three"; of more than three, two
- * and how many others. A name is said with `max` characters at most.
- */
-export function listed(names, max = 20) {
-  const all = names.map((name) => quoted(name, max))
-  if (all.length > 3) return all[0] + ', ' + all[1] + ' and ' + (all.length - 2) + ' others'
-  return all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all[all.length - 1]
-}
+// What cuts, closes and quotes a name is text.js, which every module shares. The names below are the ones this
+// module, the interface of the members and their tests have always called it by.
+export const shut = shutOf
+export const closed = closedOf
+export const clip = clipOf
+export const quoted = quotedOf
+export const listed = listedOf
 
 /** A name as members are put in order: trimmed, without case and without accents. */
 export function nameKey(name) {

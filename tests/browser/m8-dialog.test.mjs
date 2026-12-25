@@ -1041,7 +1041,7 @@ try {
     const ticked = await pageNow()
     const done = await record(made)
     const doneAt = Date.parse(done.doneAt)
-    t.eq([await shownTime('dialog-completed'), await shownTime('dialog-created'), done.done, await log(page)], [await wanted('Completed', doneAt), await wanted('Created', madeAt), true, ['local:Mark card done']], 'U5: its tick clicked: "Completed" appears and says exactly doneAt of the record, in words, in datetime and in the tooltip; "Created" is as it was')
+    t.eq([await shownTime('dialog-completed'), await shownTime('dialog-created'), done.done, await log(page)], [await wanted('Done', doneAt), await wanted('Created', madeAt), true, ['local:Mark card done']], 'U5: its tick clicked: "Completed" appears and says exactly doneAt of the record, in words, in datetime and in the tooltip; "Created" is as it was')
     t.ok(after <= doneAt && doneAt <= ticked, 'U5: and doneAt of the record is the moment of the click', JSON.stringify([after, done.doneAt, ticked]))
 
     // the tick once more
@@ -1052,7 +1052,7 @@ try {
     // what is shown is the record, not the moment of the paint: Undo brings the first doneAt back, and that is what the foot says
     await inPage(page, () => window.planfile.store.undo())
     await until(page, () => window.__b.dlg().times.includes('dialog-completed'))
-    t.eq([await shownTime('dialog-completed'), (await record(made)).doneAt, await log(page)], [await wanted('Completed', doneAt), done.doneAt, ['undo:Mark card not done']], 'U5: Undo of that brings the card back as done at the moment it was first ticked, and "Completed" says that moment again, not the time of the undo')
+    t.eq([await shownTime('dialog-completed'), (await record(made)).doneAt, await log(page)], [await wanted('Done', doneAt), done.doneAt, ['undo:Mark card not done']], 'U5: Undo of that brings the card back as done at the moment it was first ticked, and "Completed" says that moment again, not the time of the undo')
 
     await reset()
     await outside(page, (tx, id) => tx.remove(id), made)

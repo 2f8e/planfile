@@ -39,29 +39,9 @@ import { addCards, addList, moveCards, renameList, setCardDone } from './actions
 import { button, fill, h, icon, isTextField, place, setCaret } from './dom.js'
 import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, titlesFrom } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
+import { closed, cut } from './text.js'
 import { TYPES, fieldDef } from '../../core/registry.js'
 
-/**
- * A name out of the data as it goes into a title: the marks that turn the direction of writing (U+202E and its kin)
- * which it opens and does not close are closed right after it. (As closedName of the words of the file does, and a
- * toast for the names it quotes: a module imports only the shared modules, and none of those offers it.)
- */
-function closedName(name) {
-  const text = String(name)
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or an override, never an isolate
-    } else if (c === 0x2069) {
-      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return text + open.reverse().join('')
-}
 
 // The four ways a due date is written, made when first needed. (To ask the date itself, toLocaleString with options,
 // sets a formatter up at every call, some 40 µs each: in the list of 5,000 cards of m8-scale that was a good quarter
@@ -149,7 +129,7 @@ export function arrangeParts(parts, zones, pieces = {}) {
 /** A name or a typed text as a toast quotes it: on one line, cut where it gets long (after `max`), in curly quotes. */
 function quoted(text, unnamed, max = SAID_MAX) {
   const line = String(text || '').replace(/\s+/g, ' ').trim()
-  return '“' + (line.length > max ? line.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') + '…' : line || unnamed || '') + '”'
+  return '“' + (line.length > max ? cut(line, max) + '…' : line || unnamed || '') + '”'
 }
 
 /** Names as a sentence lists them: one, "one and two", "one, two and three"; of more than three, two and how many others. */
@@ -288,7 +268,7 @@ export function mountLists(ctx) {
     new ResizeObserver((entries) => {
       for (const entry of entries) {
         const name = entry.target
-        if (name.scrollWidth > name.clientWidth) name.title = closedName(name.textContent)
+        if (name.scrollWidth > name.clientWidth) name.title = closed(name.textContent)
         else if (name.hasAttribute('title')) name.removeAttribute('title')
       }
     })

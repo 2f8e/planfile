@@ -14,6 +14,7 @@
 // An estimate is a number in whatever unit the team counts in. The unit is one word of the workspace, kept in
 // `ws.settings` as `estimateUnit`. `settings` merges as one value, so the whole object is written back, with every
 // other key it holds kept.
+import { closed, cut } from './text.js'
 import { COLORS } from '../../core/registry.js'
 
 /** The most an estimate typed here can be, and how many decimals it may have. */
@@ -141,8 +142,11 @@ export function sumEstimates(store, cards) {
 
 // ---- the unit ----
 
-/** A unit as it is kept and shown: on one line, without space around it, UNIT_MAX characters at most (never half a one). */
-const unitText = (word) => (typeof word === 'string' ? word.replace(/\s+/g, ' ').trim().slice(0, UNIT_MAX).replace(/[\uD800-\uDBFF]$/, '').trim() : '')
+/**
+ * A unit as it is kept and shown: on one line, without space around it, UNIT_MAX characters at most, cut between
+ * two characters as a reader sees them (text.js).
+ */
+const unitText = (word) => (typeof word === 'string' ? cut(word.replace(/\s+/g, ' ').trim(), UNIT_MAX).trim() : '')
 
 /** The settings object of the workspace, or an empty one when it holds none (or something that is no object). */
 function settingsOf(store) {
@@ -183,17 +187,5 @@ export function withUnit(text, value, unit) {
  * the text opened and did not close is closed at its end; a text without such marks comes back untouched.
  */
 export function closedUnit(text) {
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or override, never an isolate
-    } else if (c === 0x2069) {
-      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return text + open.reverse().join('')
+  return closed(text)
 }

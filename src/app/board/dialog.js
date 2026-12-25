@@ -1061,7 +1061,7 @@ export function mountDialog(ctx) {
       const made = typeof card.c === 'string' ? stampTime(card.c) : 0
       const times = [
         made > 0 && ['Created', made, 'dialog-created'],
-        card.doneAt && ['Completed', Date.parse(card.doneAt), 'dialog-completed'],
+        card.doneAt && ['Done', Date.parse(card.doneAt), 'dialog-completed'],
         archived && card.archivedAt && ['Archived', Date.parse(card.archivedAt), 'dialog-archived-at'],
       ].filter((one) => one && Number.isFinite(one[1]))
       fill(foot, times.map(([word, ms, test]) => h('span', { test }, word + ' ', h('time', { datetime: new Date(ms).toISOString(), title: whenExact(ms) }, when(ms)))))

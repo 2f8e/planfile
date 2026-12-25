@@ -843,7 +843,7 @@ try {
     await dates(ids.nu)
     await log(page)
     await L('due-done').click()
-    await see(page, 'ids', [ids.later], [ids.mu], 'with "Hide completed cards" on, "Mark as done" ticked in the picker of a card: the card is done and its tile leaves the list')
+    await see(page, 'ids', [ids.later], [ids.mu], 'with "Hide done cards" on, "Mark as done" ticked in the picker of a card: the card is done and its tile leaves the list')
     await frames(page)
     const hid = await D(page, 'pop')
     t.eq([hid && hid.test, hid && hid.card, hid && hid.inView, hid ? (await D(page, 'fields')).done : null, await log(page)], ['due-picker', ids.nu, true, true, ['local:Mark card done']], 'and the picker stays where it is, with its tick: a filter that hides the card does not take its picker away')

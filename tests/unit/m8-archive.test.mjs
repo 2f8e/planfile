@@ -224,7 +224,7 @@ const arch = (store, boardId) => {
   t.eq([deleteList(store, done), names(store, id)], [{ cards: 0 }, ['Doing']], 'an empty list on the canvas can be deleted as well')
 }
 
-// ---- archive all completed cards ----
+// ---- archive all done cards ----
 {
   const { store, fresh, id, todo, doing, done, cards } = board()
   const [a, b, c, d, e] = cards
@@ -241,12 +241,12 @@ const arch = (store, boardId) => {
   fresh()
   t.eq(completedCards(store, id).sort(), [a, d].sort(), 'completedCards: done cards on the canvas of this board; not the archived one, not the one in an archived list, not those of another board')
   const at = Date.UTC(2026, 11, 24, 12)
-  t.eq([archiveCompleted(store, id, { now: () => at }).sort(), fresh()], [[a, d].sort(), ['local:Archive 2 completed cards']], 'archiveCompleted is ONE transaction, labelled with the count')
+  t.eq([archiveCompleted(store, id, { now: () => at }).sort(), fresh()], [[a, d].sort(), ['local:Archive 2 done cards']], 'archiveCompleted is ONE transaction, labelled with the count')
   t.eq([store.get(a).archivedAt, store.get(d).archivedAt, store.get(e).archived, store.get(theirs).archived, store.get(b).archived], ['2026-12-24T12:00:00.000Z', '2026-12-24T12:00:00.000Z', undefined, undefined, undefined], 'they are archived with the time; nothing else is touched')
   t.eq([archiveCompleted(store, id), fresh()], [[], []], 'a second time there is nothing left: no transaction')
   store.undo()
-  t.eq([titles(store, todo).includes('A'), titles(store, done), fresh()], [true, ['D'], ['undo:Archive 2 completed cards']], 'one undo brings them all back')
-  t.eq([archiveCompleted(store, other), fresh()], [[theirs], ['local:Archive 1 completed card']], 'a single completed card reads "1 completed card"')
+  t.eq([titles(store, todo).includes('A'), titles(store, done), fresh()], [true, ['D'], ['undo:Archive 2 done cards']], 'one undo brings them all back')
+  t.eq([archiveCompleted(store, other), fresh()], [[theirs], ['local:Archive 1 done card']], 'a single completed card reads "1 done card"')
   t.eq([archiveCompleted(store, 'b_nope'), archiveCompleted(store, null), fresh()], [[], [], []], 'a board that is gone has nothing to archive, and nothing throws')
 }
 

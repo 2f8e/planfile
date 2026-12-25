@@ -18,6 +18,7 @@ import { countTemplates, createFromTemplate, isTemplate, openList, searchTemplat
 import { button, h, icon } from './dom.js'
 import { matches } from './model.js'
 import { menuItem } from './popover.js'
+import { closed, cut } from './text.js'
 
 // A sheet with a header row and a column at its side: the outline that stands for "template" wherever one is named.
 const GLYPH = 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 9.5h16M9.5 9.5V20'
@@ -26,27 +27,6 @@ const SAID_MAX = 60 // how much of a title a toast quotes
 const READ_ONLY = 'This workspace is read-only here, so there is nothing to change'
 const ARROWS = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']
 
-/**
- * The marks that close what `text` opened and left open of the marks that turn the direction of writing (U+202E,
- * "right-to-left override", and its kin). Left open, such a mark turns what stands after the text too: the closing
- * quote would stand in front of what it closes. '' for a text that leaves nothing open. (popover.js does the same
- * for the text of a toast; a note and a name for a screen reader are no toasts.)
- */
-function shut(text) {
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return ''
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or override, never an isolate
-    } else if (c === 0x2069) {
-      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return open.reverse().join('')
-}
 
 /**
  * `line` in at most `max` characters, with the mark that it was cut. The cut lies between two characters as a reader
@@ -54,24 +34,14 @@ function shut(text) {
  * first part, a family of four would be quoted as a man).
  */
 function clip(line, max) {
-  if (line.length <= max) return line
-  let out = ''
-  try {
-    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
-      if (part.index + part.segment.length > max) break
-      out += part.segment
-    }
-  } catch (err) {
-    out = '' // no segmenter here: by code point, below
-  }
-  return (out || line.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')) + '…'
+  return line.length <= max ? line : cut(line, max) + '…'
 }
 
 /** A title or a typed text as a sentence of this module quotes it: on one line, cut where it gets long, in curly quotes that stand where they are written. */
 function quoted(text) {
   const line = String(text || '').replace(/\s+/g, ' ').trim()
   const said = line ? clip(line, SAID_MAX) : 'Untitled card'
-  return '“' + said + shut(said) + '”'
+  return '“' + closed(said) + '”'
 }
 
 const count = (n) => (n === 1 ? '1 template' : n + ' templates')

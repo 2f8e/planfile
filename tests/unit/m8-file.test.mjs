@@ -316,6 +316,13 @@ function open(data = smallWorkspace(3)) {
   t.eq([lostRecord.text.endsWith('your completion time \u201c' + asDialog(was) + '\u201d was replaced by \u201c' + asDialog(now) + '\u201d from the file.'), spelled.test(lostRecord.text.replace('(c_nowhere)', ''))], [true, false], 'the record of an entry is gone for good: its moments are still said in words')
   t.eq(journalWords(store, entry(ids.card, 'doneAt', now, 'soon')).text, 'Card #12 \u201cFix login\u201d: your completion time \u201csoon\u201d was replaced by \u201c' + asDialog(now) + '\u201d from the file.', 'a value in a time field that is no time is shown as it is')
   t.eq([timeWords('instant', 'nonsense'), timeWords('string', was), timeWords('instant', null), timeWords('date', 'nonsense'), timeWords('date', '2026-12-20').datetime], [null, null, null, null, '2026-12-20'], 'timeWords: null for what is no time, or no time field')
+  {
+    const late = timeWords('date', '2026-12-27')
+    const early = timeWords('date', '0026-12-27')
+    const timed = timeWords('date', '0026-12-27T14:30')
+    t.eq([late.text, late.exact], [new Date(2026, 11, 27).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), new Date(2026, 11, 27).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })], 'timeWords: a date of our days is worded as before')
+    t.eq([/\b0026\b/.test(early.text), /\b0026\b/.test(early.exact), /\b0026\b/.test(timed.text) && /\d:30/.test(timed.text), early.text.replace('0026', '2026') === late.text, early.datetime], [true, true, true, true, '0026-12-27'], 'timeWords: a year below 1000 is written with four digits ("Dec 27, 0026"), never as "Dec 27, 26", which reads as 2026')
+  }
   t.eq([title.parts.join(''), title.parts.every((part) => typeof part === 'string'), title.mineAt], [title.text, true, null], 'a sentence without a time is made of text alone')
   t.eq([recordWords(store, store.get(ids.card)), recordWords(store, list), recordWords(store, store.get('ws')), recordWords(store, null)], ['Card #12 \u201cFix login\u201d', 'List \u201c' + store.value(list, 'name') + '\u201d', 'The workspace', ''], 'recordWords: a card by number and title, a list by name, the workspace as itself')
 }

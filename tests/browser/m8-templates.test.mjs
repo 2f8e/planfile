@@ -630,12 +630,12 @@ try {
     await d.press('Escape')
     await drawn(p, 'without the filter the canvas shows every card')
 
-    // "Archive completed cards" leaves a template alone
+    // "Archive done cards" leaves a template alone
     await outside(p, (tx, id) => tx.update(id, { done: true, doneAt: new Date().toISOString() }), ids.d1)
     t.eq(await B(p, 'rec', ids.t1, ['done', 'template', 'archived']), [true, true, false], 'the template "Bug report" is done, as the card "Doing one" is now')
     await d.T('app-menu').click()
     await d.T('menu-archive').click()
-    await step(p, '"Archive all completed cards" archives the one card that is done and no template', () => d.T('archive-completed').click(), ['local:Archive 1 completed card'])
+    await step(p, '"Archive all done cards" archives the one card that is done and no template', () => d.T('archive-completed').click(), ['local:Archive 1 done card'])
     t.eq([await B(p, 'rec', ids.d1, ['archived']), await B(p, 'rec', ids.t1, ['done', 'template', 'archived'])], [[true], [true, true, false]], 'the done card is archived; the template, done as it is, stays where it is')
     await step(p, 'a second press finds nothing to archive: the template is not counted', () => d.T('archive-completed').click(), [])
     await d.T('archive-close').click()
@@ -812,7 +812,7 @@ try {
     const css = fs.readFileSync(path.join(ROOT, 'src/css/templates.css'), 'utf8')
     const code = src.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n')
     t.eq(code.match(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\b(alert|confirm|prompt)\(|\.style\b|localStorage|indexedDB/g) || [], [], 'rules 5, 6 and 9: no HTML string, no browser dialog, no inline style and no storage in templates.js')
-    t.eq(Array.from(code.matchAll(/^import .* from '(.+)'$/gm), (m) => m[1]), ['./actions-templates.js', './dom.js', './model.js', './popover.js'], 'rule 13: it imports its own actions and the shared modules, and no other module of the board')
+    t.eq(Array.from(code.matchAll(/^import .* from '(.+)'$/gm), (m) => m[1]), ['./actions-templates.js', './dom.js', './model.js', './popover.js', './text.js'], 'rule 13: it imports its own actions and the shared modules, and no other module of the board')
     const names = Array.from(new Set(Array.from(code.matchAll(/test: '([^']+)'/g), (m) => m[1]))).sort()
     t.eq([names.length >= 14, names.filter((name) => !/^(template|card-menu-template)(-[a-z]+)*$/.test(name))], [true, []], 'rule 10: its data-test names are kebab-case and start with "template" (in the card menu: "card-menu-template"); none starts with "dialog-"')
     t.eq(code.match(/store\.tx\(|\bt\.(create|update|remove|move)\(/g) || [], [], 'rule 3: it writes through actions-templates.js alone')

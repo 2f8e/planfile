@@ -172,7 +172,7 @@ export function cardsOf(store, listId, filter, now) {
 }
 
 /**
- * The cards of a list that a bulk archive of done cards takes ("Archive all completed cards" of the archive, "Archive
+ * The cards of a list that a bulk archive of done cards takes ("Archive all done cards" of the archive, "Archive
  * done cards in this list" of the list menu), in order: on the canvas, done, and no template. A template is a
  * pattern to make cards from, not work that was finished; archived by itself (its menu, the card dialog, the key) it
  * goes as any card does.

@@ -16,6 +16,7 @@
 //   diagnostics   whether the diagnostics screen can be opened
 //   now           the time in milliseconds
 import { dueInfo } from './model.js'
+import { clip as clipText, closed } from './text.js'
 import { fieldDef } from '../../core/registry.js'
 import { compareVersions } from '../../core/upgrade.js'
 
@@ -26,30 +27,13 @@ import { compareVersions } from '../../core/upgrade.js'
  * and did not close is closed right after it. A name without such marks comes back untouched.
  */
 export function closedName(name) {
-  const text = String(name)
-  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
-  const open = [] // the closing mark each open one needs, innermost last
-  for (const ch of text) {
-    const c = ch.charCodeAt(0)
-    if (c === 0x202c) {
-      // "pop directional formatting" ends an embedding or override, and never reaches out of an isolate
-      if (open[open.length - 1] === '\u202c') open.pop()
-    } else if (c === 0x2069) {
-      // "pop directional isolate" ends the last isolate, and with it whatever was opened inside
-      const at = open.lastIndexOf('\u2069')
-      if (at >= 0) open.length = at
-    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
-    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
-  }
-  return text + open.reverse().join('')
+  return closed(String(name))
 }
 
 const quote = (s) => '\u201c' + closedName(s) + '\u201d'
-/** `s` in at most `max` characters, the mark that it was cut included; never cut through the middle of a surrogate pair. */
+/** `s` in at most `max` characters, the mark that it was cut included, cut between two characters as a reader sees them (text.js). */
 function clip(s, max) {
-  if (s.length <= max) return s
-  const last = s.charCodeAt(max - 2)
-  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 2 : max - 1) + '\u2026'
+  return clipText(s, max)
 }
 /** A table of words that is looked up with a name out of the data: it has no prototype, so `constructor` and `toString` are not in it. */
 const words = (table) => Object.freeze(Object.assign(Object.create(null), table))
@@ -124,7 +108,13 @@ export function timeWords(kind, value) {
   if (!info || Number.isNaN(info.date.getTime())) return null
   const day = { month: 'short', day: 'numeric', year: 'numeric' }
   const time = info.timed ? { hour: 'numeric', minute: '2-digit' } : {}
-  return { text: info.date.toLocaleString(undefined, { ...day, ...time }), exact: info.date.toLocaleString(undefined, { weekday: 'long', ...day, month: 'long', ...time }), datetime: value }
+  // A year below 1000 is written with four digits ("Dec 27, 0026"), as the dates of a card are: "Dec 27, 26" reads as 2026.
+  const early = info.date.getFullYear() < 1000
+  const say = (opts) => {
+    const format = new Intl.DateTimeFormat(undefined, opts)
+    return early ? format.formatToParts(info.date).map((part) => (part.type === 'year' ? part.value.padStart(4, '0') : part.value)).join('') : format.format(info.date)
+  }
+  return { text: say({ ...day, ...time }), exact: say({ weekday: 'long', ...day, month: 'long', ...time }), datetime: value }
 }
 
 /** A number of characters as a size a person knows: "840 characters", "12 KB", "3.4 MB". */

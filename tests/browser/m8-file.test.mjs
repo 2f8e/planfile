@@ -1113,7 +1113,7 @@ try {
   })
 
   // =================================================================================================================
-  // The conflict journal says a moment as the card dialog says one ("Completed Dec 23, 2026, 8:05 AM"), never as
+  // The conflict journal says a moment as the card dialog says one ("Done Dec 23, 2026, 8:05 AM"), never as
   // the file spells it; the exact moment is in the tooltip.
   // =================================================================================================================
   await scenario('conflict journal: times', async () => {

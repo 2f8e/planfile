@@ -51,12 +51,12 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 11. **Keyboard and focus.** Everything reachable by keyboard; visible focus ring; Escape closes the topmost layer
     and returns focus to what opened it; dialogs trap focus; `aria-label` on icon-only buttons.
 12. **Own your files.** One owner per module (below). Need something from another owner's module: say so in your
-    report, do not edit it. Scratch work goes in a private folder
-    `/tmp/claude-1000/s/776075737255/scratchpad/ui-<your-topic>/`, never in the scratchpad root.
+    report, do not edit it. Scratch work goes in a private folder of its own outside the repository, never in the
+    repository and never in a folder that another owner works in.
 13. **Modules meet through the context, not through imports.** A module offers what others may call as a hook on
     `ctx.hooks` (table below) and calls another module's hook only when it is there: `ctx.hooks.openCard &&
     ctx.hooks.openCard(id, el)`; a control whose hook is missing is not shown. A module imports only the shared
-    modules (`dom`, `popover`, `state`, `model`, `actions`, `markdown`, `src/core`) and its own files.
+    modules (`dom`, `popover`, `state`, `model`, `actions`, `markdown`, `text`, `src/core`) and its own files.
 
 ## Modules and owners
 
@@ -74,6 +74,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/menus.js` | list menu, card menu, board menu, filter menu |
 | `src/app/board/dialog.js` | card dialog: title, description, labels, due date, checklist, timestamps |
 | `src/app/board/markdown.js` | Markdown to DOM nodes (rule 5), Node-testable with a tiny DOM stand-in or tested in the browser |
+| `src/app/board/text.js` | a text of the data inside the app's own words, pure and Node-testable: `cut` and `clip` (between two characters as a reader sees them, never through an emoji that joiners hold together), `shut` and `closed` (a mark that turns the direction of writing is closed behind the text), `quoted`, `listed`. Every module cuts, closes and quotes with these; none keeps a copy of its own (`tests/unit/m8-text.test.mjs`) |
 | `src/app/board/archive.js` | archive drawer: archived cards and lists, restore, delete, clean-up setting |
 | `src/app/board/keys.js` | keyboard navigation and shortcuts |
 | `src/app/board/boards.js` | board switcher, create, rename, reorder, archive and delete boards |
@@ -291,7 +292,7 @@ One part at most may replace a piece; a second one is ignored and a test says so
 | `tile` | `lists.js` | `{ key, order, zone, sig(card), paint(card, view) }`. `zone`: `cover` (a band across the top of the tile, above the labels), `flag` (in the row of label chips), `badge` (in the row under the title, with the built-in badges), `face` (at the right end of that row). Within a zone the parts and the built-in pieces stand by `order`: see "Tile and list parts as built" below. `sig(card)` gives a short string of everything the part's look depends on besides the card record itself (for example the ids and stamps of the members it shows); the canvas draws the tile again only when the card record or a `sig` changes. `paint` gives a node or `null`. `view` is `{ now, day, frozen }`. |
 | `list` | `lists.js` | `{ key, order, zone, sig(list, shown, all), paint(list, shown, all, view) }`. `zone`: `head` (next to the card count) or `foot` (next to "Add a card"). `shown` are the cards of the list in view, `all` the cards on it whatever the filter. A collapsed list shows its `head` parts on the strip. |
 | `dialog` | `dialog.js` | Zone `top` (a band across the top of the dialog, above the title: a cover, a notice), zone `meta` (a labelled box in the row of Labels and Due date) and zone `main` (a section with a heading, below the description): `{ key, order, zone, title, icon, build(api) }`, where `build` gives `{ el, update() }` or `null`; it is called once when a card is opened, `update()` after every paint while it stays open, and `api` is `{ cardId, card(), frozen(), close() }`. Zone `action` (a button in the Actions column): `{ key, order, zone: 'action', label, icon, popup, can(card), run(cardId, buttonEl) }`. |
-| `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu), rule, readOnly }`. `rows` gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`. It is called when the menu opens and again whenever the open menu is brought in line with the store, so a row reads as the store has the record now; give every row a `data-test` of its own, because that is how the keyboard stays on a row that is made again. `order` among the built-in rows: in the card menu Open card is 10, Labels… 20, Due date… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, Mark as done 80, Archive 90 (under a line); in the list menu Add a card is 10, Rename list 20, Copy list 30, Move all cards to… 40 (under a line), Sort by… 50, Card limit 60, the done rule 70, Move list left and right 80, Collapse list 90, the three archive rows 100 (under a line). A part with the number of a built-in row comes after it, and nothing comes between the rows of one number; the second views of the list menu ("Move all cards to…", "Sort by…") show no parts. `rule: true` draws a line above the part's rows, unless they are the first of the menu. `menu` is `{ anchor, close(refocus) }`: `menu.close(true)` closes the menu and gives the focus back to its button; it closes nothing when the menu is closed already. A row that opens a popover of its own in place of the menu ("Members…") does `const at = menu.anchor; menu.close(false); ctx.layers.open(at, build, opts)`: `menu.anchor` is the element that outlives a redraw (the tile of the card, the "⋯" of the list). The popover hangs under it, where the label picker opens from the card menu (under the left edge of the tile, not under the quick-edit button the menu hung on), it stays through a redraw of the card, and Escape there gives the focus back to the card or the list button. In a read-only workspace a part is asked only if it says `readOnly: true` (a menu left without a row does not open; a toast says why). A part that throws is left out and named once in an error toast; the rest of the menu works. |
+| `cardMenu`, `listMenu` | `menus.js` | `{ key, order, rows(id, menu), rule, readOnly }`. `rows` gives a row, an array of rows, or `null`, made with `menuItem` of `popover.js`. It is called when the menu opens and again whenever the open menu is brought in line with the store, so a row reads as the store has the record now; give every row a `data-test` of its own, because that is how the keyboard stays on a row that is made again. `order` among the built-in rows: in the card menu Open card is 10, Labels… 20, Due date… 30, Move… 40, Move to top 50, Move to bottom 60, Duplicate 70, Mark as done 80, Archive 90 (under a line); in the list menu Add a card is 10, Rename list 20, Copy list 30, Move all cards to… 40 (under a line), Sort by… 50, Card limit 60, the done rule 70, Move list left and right 80, Collapse list 90, the three archive rows 100 (under a line). A part with the number of a built-in row comes after it, and nothing comes between the rows of one number; a part without an `order` comes last, as in the dialog and the filter menu; the second views of the list menu ("Move all cards to…", "Sort by…") show no parts. `rule: true` draws a line above the part's rows, unless they are the first of the menu. `menu` is `{ anchor, close(refocus) }`: `menu.close(true)` closes the menu and gives the focus back to its button; it closes nothing when the menu is closed already. A row that opens a popover of its own in place of the menu ("Members…") does `const at = menu.anchor; menu.close(false); ctx.layers.open(at, build, opts)`: `menu.anchor` is the element that outlives a redraw (the tile of the card, the "⋯" of the list). The popover hangs under it, where the label picker opens from the card menu (under the left edge of the tile, not under the quick-edit button the menu hung on), it stays through a redraw of the card, and Escape there gives the focus back to the card or the list button. In a read-only workspace a part is asked only if it says `readOnly: true` (a menu left without a row does not open; a toast says why). A part that throws is left out and named once in an error toast; the rest of the menu works. |
 | `keys` | `keys.js` | A row of the shortcut table, in the shape the built-in rows have: `{ id, group, text, keys, on, can(), run(cardId, tileEl) }`. `group` is `card` or `board`; `on: 'card'` means it needs a focused card. It appears in the shortcuts sheet. No two rows share a key: a test holds that for the table with every module mounted. |
 | `filter` | `filter.js`, `model.js` | A facet: `{ key, order, title, options(), test(card, values) }`. `options()` gives `[{ value, label, color, icon, el }]` as the store has them now; what the user picked is kept in the filter as `filter.more[key] = [values]`; `test` says whether a card passes for those values. `ctx.parts.filter` is the array `FACETS` that `model.js` exports, and `matches()` asks every facet with picked values, so the canvas, the keys and the counts follow without knowing about it. A value that is no longer among the options is dropped. |
 | `text` | `model.js` | `{ key, strings(card) }`: more text of a card for the filter field to search (the bodies of its comments, the names of its members). `ctx.parts.text` is the array `TEXTS` that `model.js` exports. |
@@ -454,7 +455,10 @@ selection as those of a collapsed list do.
   keyboard gets to it with the key `a` (and back to its card
   with the same key), or, on a selected card, by the second row of the part in the card menu, "N cards selected…"
   (`card-menu-selected`): with the single-key shortcuts switched off that row is the way there, since every card
-  is a stop for Tab.
+  is a stop for Tab. A known limit: with the single-key shortcuts switched off the keyboard selects card by card (the
+  row "Select" of the card menu) and all cards of the view (`Ctrl+a`), and has no range: "from the card selected
+  last to this one" is the key `Shift+x`, one character, which the switch turns off with the others (the sheet
+  marks it "off").
 - For several cards the bar of `select.js` has pickers of its own, built from the store's records: "Labels…",
   "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`; its
   rows stand in the order of `ctx.hooks.membersOf()`, each with the face of `memberFace` and the name of
@@ -503,7 +507,7 @@ tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m
   name, the colour as a dot; `aria-expanded`), and `lane-count`: the cards of the lane on the board ("2 of 5"
   under a filter). The name is one line, cut with an ellipsis where it is long; while it is cut, the whole of
   it is the `title` of the name (`pf-lane-name`), a direction mark that it leaves open closed there (by
-  the canvas's own copy of `closedName`: rule 13 keeps the file module's out of its reach); a name that
+  `closed` of `text.js`); a name that
   fits has no title, and the button says "Fold this lane" all over. Every open
   list has a cell for every lane that is not folded
   (`[data-test="lane-cell"][data-lane]`, `role="group"`, named after the lane) with its own `list-cards` box and
@@ -665,7 +669,7 @@ user leaves by their own choice still takes its drafts with it quietly.
 #### The filter's parts as built (`filter.js`, `model.js`)
 
 - A facet is a section of the Filter menu: its `title` as a heading, then one tick box for each option. The
-  built-in pieces count as `labels` 10, `due` 20 and `done` (the row "Hide completed cards") 90, and "Clear filter"
+  built-in pieces count as `labels` 10, `due` 20 and `done` (the row "Hide done cards") 90, and "Clear filter"
   is always last: an `order` from 21 to 89 puts a facet after Due date and above that row, which is where a facet
   belongs. A facet without an `order` comes last; of two with one `key` the first that was added counts; a facet
   whose `options()` is empty has no section.

@@ -19,7 +19,7 @@ const DUE_ROWS = [
 ]
 const TEXT_MAX = 200
 // Where the pieces of the menu stand among the facets, which say their own `order`: a facet from 21 to 89 comes after
-// Due date and before the loose row "Hide completed cards". "Clear filter" is always last.
+// Due date and before the loose row "Hide done cards". "Clear filter" is always last.
 const ORDER = { labels: 10, due: 20, done: 90 }
 // A facet with more options than FOLD_OVER shows the first FOLD_TO of them, and the picked ones, until it is unfolded.
 const FOLD_OVER = 8
@@ -295,7 +295,7 @@ export function mountFilter(ctx) {
         ],
       },
       { key: 'due', order: ORDER.due, rows: [menuLabel('Due date'), DUE_ROWS.map(([key, text]) => menuRow(text, () => change({ due: filter.due === key ? null : key }), { test: 'filter-due-' + key, checked: filter.due === key }))] },
-      { key: 'done', order: ORDER.done, rows: [menuRule(), menuRow('Hide completed cards', () => change({ hideDone: !filter.hideDone }), { test: 'filter-hide-done', icon: 'eyeoff', checked: !!filter.hideDone, check: true })] },
+      { key: 'done', order: ORDER.done, rows: [menuRule(), menuRow('Hide done cards', () => change({ hideDone: !filter.hideDone }), { test: 'filter-hide-done', icon: 'eyeoff', checked: !!filter.hideDone, check: true })] },
     ]
     // The facets of other modules, read now: a module may have been mounted, or have added one, since the last time.
     for (const facet of facetsOf()) {
