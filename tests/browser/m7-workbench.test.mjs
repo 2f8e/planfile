@@ -723,6 +723,9 @@ try {
     await d.input().fill('Fresh start')
     await d.input().press('Enter')
     await see(p, 'text', ['status-file'], 'fresh.html', 'btn-new makes a new workspace file and switches to it')
+    // (The status names the new file while the file engine is still at work; the input closes when that work has
+    // ended, a moment later: what follows is read then.)
+    await see(p, 'count', ['name-input'], 0, 'and the inline input closes when the workspace is made')
     t.eq([await wb(p, 'names', 'board'), await wb(p, 'count', 'name-input'), await p.evaluate(() => window.planfile.store.get('ws').name)], [[], 0, 'Fresh start'], 'the new workspace is empty and has the typed name')
     t.eq(await wb(p, 'disabled', ['btn-undo', 'btn-redo']), ['btn-undo', 'btn-redo'], 'another workspace: nothing to undo')
 
