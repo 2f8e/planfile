@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
+import { notesOf } from '../../tools/release-notes.mjs'
 import { nextCheck, versionOf } from '../../src/platform/updates.js'
 import { menuRows, notices } from '../../src/app/board/filewords.js'
 
@@ -18,6 +19,9 @@ t.eq([nextCheck(now, 0, 0), nextCheck(now, now, now), nextCheck(now, now - 5 * H
 
 const version = JSON.parse(read('package.json')).version
 t.ok(read('src/core/version.js').includes("\nexport const APP_VERSION = '" + version + "'\n"), 'package.json and src/core/version.js name the same version')
+const log = '# C\n\nintro\n\n## 1.10.0\n\nten\n\n### Part\n\n- a\n\n## 1.1.0\n\none\n\n## 1.0.0\n'
+t.eq(['1.10.0', '1.1.0', '1.0.0', '1.1', '2.0.0'].map((v) => notesOf(log, v)), ['ten\n\n### Part\n\n- a', 'one', '', '', ''], 'notesOf: the section of just that version, with its own headings')
+t.ok(notesOf(read('CHANGELOG.md'), version).length > 100, 'CHANGELOG.md says what is in version ' + version + ', which is the text of its release')
 const updates = read('src/platform/updates.js')
 t.eq(Array.from(new Set(updates.match(/https:\/\/[a-z.]+/g))).sort(), ['https://api.github.com', 'https://github.com', 'https://raw.githubusercontent.com'], 'updates.js names three hosts, all of them GitHub\u2019s')
 t.ok(updates.includes("/planfile.html'") && read('.github/workflows/release.yml').includes('git add -f planfile.html'), 'the file the app fetches is the one the workflow puts under the tag')

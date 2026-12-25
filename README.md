@@ -86,6 +86,7 @@ src/css/               styles, joined in the order given by order.txt
 tools/build.mjs        the build
 tools/test.mjs         the test runner
 tools/planfile.mjs     the command-line tool
+tools/release-notes.mjs  the text of a release, out of CHANGELOG.md
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
 tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
@@ -134,7 +135,7 @@ Apart from the check for a new version (next section), a page opened from your d
 
 Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. "Update the app…" in the file menu fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
 
-To publish a version, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release. Pushes that leave the number alone only run the tests.
+To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
 
 ## What the tests do not prove
 

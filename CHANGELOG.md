@@ -1,0 +1,39 @@
+# Changelog
+
+What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
+
+## 0.2.0
+
+The first public release. Planfile is a project board that lives in one HTML file: the file holds the app and your work, and saves itself.
+
+### Get started
+
+1. Download `planfile.html` below and open it in Chrome or Edge on a computer.
+2. Click **Connect file** and pick the file you just opened. From then on every change is saved into it.
+
+Other browsers can open and edit a workspace too. Unless it is saved to one of the places under "Where it can save", they give you your changes as a download.
+
+### The board
+
+- Boards, lists and cards that you move by mouse, touch or keyboard. Press `?` for the shortcuts.
+- Cards with a Markdown description, labels, members, start and due dates, a checklist, comments, an estimate and a cover.
+- Card templates, cards that repeat, swimlanes by label or member, a filter, and changes to several cards at once.
+- Undo and redo for every step, an archive, and a light and a dark theme.
+- Import of boards made with the offidia kanban plugin.
+
+### Where it can save
+
+- **A file on your computer.** Any file-sync tool can carry it to your other devices. When the file changes while you have it open, the changes are merged.
+- **A WebDAV server.** Put the file on the server and open its address, or connect to an address from the file menu.
+- **Dropbox or Google Drive.** Connect from the file menu, which shows how to register the app each service asks you for.
+
+### New versions
+
+Planfile asks GitHub twice a day whether there is a newer version and can put it into your file with your work kept. The request says nothing about your work, and "Update the app…" in the file menu has the switch that turns it off.
+
+### Good to know
+
+- Dropbox and Google Drive have been tested against stand-ins only, not yet against the real services. Try them with a copy first.
+- The keys and the sign-in for Dropbox and Google Drive are kept in your browser, where other HTML files opened from your disk could read them. They are never written into the Planfile file.
+- WebDAV has been tried with Apache. Other servers may behave differently.
+- Firefox, Safari, real phones and screen readers have not been tested by hand.
