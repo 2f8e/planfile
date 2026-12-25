@@ -848,11 +848,22 @@ export function mountDialog(ctx) {
       else markDrop(last, 'after')
     }
 
+    /**
+     * While a finger drags an item, its moves are the page's own (as on the canvas, drag.js). Left to the browser,
+     * a finger that lifts while it is still moving costs the tap that follows at once: Chromium gives that tap its
+     * pointer events and no click, and the next control seems dead. The grip's `touch-action: none` stops the scroll,
+     * not that. The listener is there for the length of a drag only: a finger elsewhere on the list scrolls freely.
+     */
+    const holdTouch = (event) => {
+      if (event.cancelable) event.preventDefault()
+    }
+
     function endDrag(drop) {
       const was = drag
       if (!was) return
       markDrop(null)
       drag = null
+      itemsEl.removeEventListener('touchmove', holdTouch)
       unedit(itemsEl)
       try {
         itemsEl.releasePointerCapture(was.pointer)
@@ -873,6 +884,7 @@ export function mountDialog(ctx) {
       const el = grip.closest('.pf-dlg-item')
       event.preventDefault() // no text selection while the item travels
       drag = { id: el.getAttribute('data-id'), el, pointer: event.pointerId, y0: event.clientY, y: event.clientY, top0: scroller().scrollTop, active: false, before: null, mark: null }
+      itemsEl.addEventListener('touchmove', holdTouch, { passive: false }) // taken off again in endDrag
       try {
         itemsEl.setPointerCapture(event.pointerId)
       } catch (err) {

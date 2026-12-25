@@ -2367,6 +2367,69 @@ try {
   })
 
   // =================================================================================================================
+  // A finger drags an item by its grip and lifts while it is still moving, and the next tap comes at once. Touches
+  // go through the browser's own input pipeline (Input.dispatchTouchEvent), so the page sees what a touch screen
+  // gives it: where the page does not take the moves of the dragging finger, Chromium answers that tap with pointer
+  // events and no click.
+  // =================================================================================================================
+  await scenario('a finger drags a checklist item, and a tap follows at once', async () => {
+    b.server.put('/m8-dialog-finger.html', fx.text)
+    const p = await open(await b.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, colorScheme: 'dark' }), '/m8-dialog-finger.html')
+    const d = drive(p)
+    await p.waitForSelector(q('card-tile'))
+    await standIns(p, true)
+    await d.openHook(ids.rich)
+    const [a, bb, c, dd, e] = ids.items
+    const scrollTop = () => inPage(p, () => document.querySelector('[data-test="card-dialog"]').parentNode.scrollTop)
+    // The list in the middle of the window: the finger stays clear of the edges, where a drag scrolls the dialog.
+    await inPage(p, () => document.querySelector('[data-test="dialog-check-list"]').scrollIntoView({ block: 'center' }))
+    const before = await checksOf(p, ids.rich)
+    // All that the finger will touch is found before it goes down: nothing is read between the drag and the tap.
+    const grip = await d.center(d.item(a).locator(q('dialog-check-grip')))
+    const land = await d.center(d.item(c))
+    const tick = await d.center(d.item(e).locator(q('dialog-check-tick')))
+    await log(p)
+    await inPage(p, () => {
+      window.__touched = []
+      const name = (node) => {
+        const el = node && node.closest ? node.closest('[data-test]') : null
+        return el ? el.getAttribute('data-test') : String(node && node.nodeName)
+      }
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) window.addEventListener(type, (event) => window.__touched.push(type + ' ' + name(event.target)), true)
+    })
+    const cdp = await p.context().newCDPSession(p)
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] })
+    await touch('touchStart', grip.x, grip.y)
+    for (let i = 1; i <= 6; i++) {
+      if (i > 1) await p.waitForTimeout(30) // the pace of the finger itself (as in tests/browser/m8-boards.test.mjs): six moves 30 ms apart, and no rest before it lifts
+      await touch('touchMove', grip.x, grip.y + ((land.y + 12 - grip.y) * i) / 6)
+    }
+    await touch('touchEnd')
+    await p.touchscreen.tap(tick.x, tick.y) // at once
+    const moved = await until(p, () => window.__log.includes('local:Move checklist item'))
+    const ticked = await until(p, () => window.__log.some((line) => line.endsWith('ick checklist item')))
+    const after = await checksOf(p, ids.rich)
+    const touched = await inPage(p, () => window.__touched.splice(0))
+    t.eq(
+      [moved, after.map((x) => x[0]), ticked, after.find((x) => x[0] === e)[2], touched.filter((line) => line.startsWith('click')), await log(p)],
+      [true, [bb, c, a, dd, e], true, !before[4][2], ['click dialog-check-tick'], ['local:Move checklist item', 'local:' + (before[4][2] ? 'Untick' : 'Tick') + ' checklist item']],
+      'a finger drags an item by its grip and lifts while still moving, and a tap on the tick of another item follows at once: the item is moved, and the tap is a tap: the other item is ticked, one transaction each (the page saw: ' + touched.join(', ') + ')',
+    )
+    // A finger that goes down on the text of an item, not on a grip, still scrolls the dialog, and writes nothing.
+    const top = await scrollTop()
+    const text = await d.center(d.item(dd).locator(q('dialog-check-text')))
+    await touch('touchStart', text.x, text.y)
+    for (let i = 1; i <= 6; i++) {
+      await p.waitForTimeout(30) // the pace of the finger
+      await touch('touchMove', text.x, text.y - 20 * i)
+    }
+    await touch('touchEnd')
+    const scrolled = await until(p, (was) => document.querySelector('[data-test="card-dialog"]').parentNode.scrollTop >= was + 60, top)
+    t.eq([scrolled, await log(p), await B(p, 'count', 'dialog-check-input')], [true, [], 0], 'a finger that goes down on the text of an item and moves up scrolls the dialog, as it did: nothing is written and no field opens (from ' + top + ' to ' + (await scrollTop()) + ')')
+    await d.reset()
+  })
+
+  // =================================================================================================================
   // Every page: no console error, no listener warning, no browser dialog.
   // =================================================================================================================
   for (const [url, p] of pages) {
