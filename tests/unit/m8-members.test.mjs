@@ -11,7 +11,7 @@ import { COLORS, fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, duplicateCard, moveCards } from '../../src/app/board/actions.js'
-import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, memberBefore, membersOf, nameKey, nameTaken, putCardMember, setCardMember, sortMembers } from '../../src/app/board/actions-members.js'
+import { assigneesOf, cardsWithMember, clip, closed, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, listed, memberBefore, membersOf, nameKey, nameTaken, putCardMember, quoted, setCardMember, shut, sortMembers } from '../../src/app/board/actions-members.js'
 import { listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-members')
@@ -72,6 +72,62 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
   ]
   t.eq(cases.map(([name]) => initials(name)), cases.map(([, want]) => want), 'initials: the first letters of the first and the last word in upper case; one word gives one; punctuation in front is passed over; a letter keeps its accent and an emoji its parts; a name of one emoji shows the emoji; no name gives "?"')
   t.eq([Array.from(initials('𝒜lice 𝒵ed')).length, initials('𝒜lice 𝒵ed')], [2, '𝒜𝒵'], 'a letter outside the basic plane is taken whole, never as half a pair')
+}
+
+// ---- a name inside other words: cut by what a reader sees, and closed where it turns the writing around ----
+{
+  const RLO = '\u202e' // right-to-left override: what stands after it is written backwards
+  const RLE = '\u202b'
+  const LRO = '\u202d'
+  const PDF = '\u202c' // ends an override or an embedding
+  const LRI = '\u2066'
+  const RLI = '\u2067'
+  const FSI = '\u2068'
+  const PDI = '\u2069' // ends an isolate
+  const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}' // four people that joiners hold together: one character to a reader, eleven units
+  const marks = [
+    ['Ann Bell', ''],
+    ['', ''],
+    ['Ann ' + RLO + 'gnp.exe', PDF],
+    [RLE + 'a', PDF],
+    [LRO + 'a', PDF],
+    [LRI + 'a', PDI],
+    [RLI + 'a', PDI],
+    [FSI + 'a', PDI],
+    ['a' + RLO + 'b' + PDF, ''],
+    ['a' + RLI + 'b' + PDI + 'c', ''],
+    ['a' + RLO + 'b' + RLO + 'c', PDF + PDF],
+    ['a' + RLO + 'b' + LRI + 'c', PDI + PDF],
+    ['a' + LRI + 'b' + RLO + 'c', PDF + PDI],
+    ['a' + LRI + 'b' + RLO + 'c' + PDI, ''],
+    ['a' + RLO + 'b' + PDI, PDF],
+    ['a' + LRI + 'b' + PDF, PDI],
+    [PDF + PDI + 'a', ''],
+  ]
+  t.eq(marks.map(([text]) => shut(text)), marks.map(([, want]) => want), 'shut: the marks that close what a text left open, innermost first: one for an override or an embedding, one for an isolate; what the text closed itself is closed; the end of an isolate also ends what was opened inside it, and no closing mark ends what it does not belong to; nothing for a text without marks')
+  t.eq([closed('Ann Bell'), closed('Ann ' + RLO + 'gnp.exe'), closed('a' + LRI + 'b' + RLO + 'c')], ['Ann Bell', 'Ann ' + RLO + 'gnp.exe' + PDF, 'a' + LRI + 'b' + RLO + 'c' + PDF + PDI], 'closed: a name with what it left open closed behind it; a plain name is itself')
+
+  const twenty = '12345678901234567890'
+  t.eq([clip(twenty, 20), clip(twenty + '1', 20), clip('', 20), clip('Ann', 3), clip('Anne', 3)], [twenty, '1234567890123456789…', '', 'Ann', 'An…'], 'clip: a name of up to as many characters as it may have is itself; a longer one is cut so that it is that long with the mark that says so')
+  const cuts = [
+    // [name, max, want]: the cut would fall inside a character
+    ['1234567890123456 ' + FAMILY + ' Smith', 20, '1234567890123456 …'],
+    ['123456789012345678' + FAMILY, 20, '123456789012345678…'],
+    ['12345678' + FAMILY + ' Smith and Jones', 20, '12345678' + FAMILY + '…'],
+    ['123456789012345678🦊 Fox', 20, '123456789012345678…'],
+    ['123456789012345678e\u0301 and more', 20, '123456789012345678…'],
+    ['12345678901234567e\u0301 and more', 20, '12345678901234567e\u0301…'],
+    ['12345678901234567\u{1F1E9}\u{1F1EA}\u{1F1E9}\u{1F1EA}', 20, '12345678901234567…'],
+    ['1234567890123456👩‍💻👩‍💻', 20, '1234567890123456…'],
+  ]
+  t.eq(cuts.map(([name, max]) => clip(name, max)), cuts.map(([, , want]) => want), 'clip: the cut lies between two characters as a reader sees them: never through an emoji that joiners hold together (a family of four is not named as a man), through half a pair, between a letter and its accent, or through a flag; what does not fit whole is left out')
+  t.eq([cuts.every(([name, max]) => clip(name, max).length <= max && clip(name, max).isWellFormed()), clip(FAMILY + FAMILY + ' x', 5), clip(FAMILY + FAMILY + ' x', 5).isWellFormed()], [true, '\u{1F468}\u200D…', true], 'clip: never longer than it may be, never half a pair; a first character that alone is longer than the room is the one case where the cut goes by code points')
+
+  t.eq([quoted('Ann Bell'), quoted('Ann ' + RLO + 'gnp.exe'), quoted('two\n lines\t here '), quoted('W'.repeat(41)), quoted('W'.repeat(40)), quoted('123456 ' + RLO + 'abc', 8), quoted(''), quoted('"<b>"')], ['“Ann Bell”', '“Ann ' + RLO + 'gnp.exe' + PDF + '”', '“two lines here”', '“' + 'W'.repeat(39) + '…”', '“' + 'W'.repeat(40) + '”', '“123456 …”', '“”', '“"<b>"”'], 'quoted: a name in curly quotes, on one line, forty characters of it at most; what it left open is closed before the closing quote, so the quote stands where it is written; a mark that the cut took away needs no closing')
+  t.eq([quoted('1234567 ' + RLO + 'abcdef', 12), quoted('1234567890123456 ' + FAMILY + ' Smith', 20)], ['“1234567 ' + RLO + 'ab…' + PDF + '”', '“1234567890123456 …”'], 'quoted: a mark that is left open in what is kept is closed behind the mark of the cut; an emoji that joiners hold together is said whole or not at all')
+  const five = ['Ann Bell', 'Bo ' + RLO + 'tfel', 'Cy', 'Di', 'Ed']
+  t.eq([listed([]), listed(five.slice(0, 1)), listed(five.slice(0, 2)), listed(five.slice(0, 3)), listed(five.slice(0, 4)), listed(five)], ['', '“Ann Bell”', '“Ann Bell” and “Bo ' + RLO + 'tfel' + PDF + '”', '“Ann Bell”, “Bo ' + RLO + 'tfel' + PDF + '” and “Cy”', '“Ann Bell”, “Bo ' + RLO + 'tfel' + PDF + '” and 2 others', '“Ann Bell”, “Bo ' + RLO + 'tfel' + PDF + '” and 3 others'], 'listed: names as a sentence lists them, each in quotes and closed: one, two with "and", three with a comma and "and"; of more than three, two and how many others')
+  t.eq([listed(['W'.repeat(21), 'W'.repeat(20)]), listed(['W'.repeat(31)], 30)], ['“' + 'W'.repeat(19) + '…” and “' + 'W'.repeat(20) + '”', '“' + 'W'.repeat(29) + '…”'], 'listed: a name is said with twenty characters at most, or with as many as it is told')
 }
 
 // ---- adding, the name rule, the starting colour ----

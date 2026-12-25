@@ -50,8 +50,14 @@
 .pf-mem-create > span, .pf-mem-manage > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* what the picker shows: its list, or "Who are you?" (asked when "Assign to me" is pressed and nobody is "me" here) */
 .pf-mem-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-/* "Assign to me" while nobody is: a plain person where the face will be */
+/* the neutral face, a plain person on no colour of a member: "Assign to me" while this browser is nobody, and, for
+   other modules (the hook memberFace), whoever is no member any more */
 .pf-face.pf-mem-nobody { background: var(--pf-hover); color: var(--pf-muted); }
+/* a face that another module asked for in another size than a tile's (the hook memberFace: 20 or 32 px) */
+.pf-face[data-size="20"] { width: 20px; height: 20px; font-size: 10px; line-height: 20px; }
+.pf-face[data-size="20"] .pf-i { width: 13px; height: 13px; }
+.pf-face[data-size="32"] { width: 32px; height: 32px; font-size: 13px; line-height: 32px; }
+.pf-face[data-size="32"] .pf-i { width: 20px; height: 20px; }
 
 /* ---- the rows of the filter's section "Members": a face in front of a name; "No members" has a plain person
    there, in a box as wide as a face, so that the texts line up ---- */

@@ -315,7 +315,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 
 | Module | Part keys | Shortcut rows (id: key) | Hooks, state |
 | --- | --- | --- | --- |
-| members | tile `members` (zone `face`), dialog `members` (box and action), cardMenu `members`, filter `members`, text `members`, lanes `member` | `members`: `m` | `openMembers()`, `memberPicker(cardId, anchorEl)`; `ctx.state` key `me`: the id of the member this browser is, or null |
+| members | tile `members` (zone `face`), dialog `members` (box and action), cardMenu `members`, filter `members`, text `members`, lanes `member` | `members`: `m` | `openMembers()`, `memberPicker(cardId, anchorEl)`, `memberFace(memberOrId, { size })`, `memberName(memberOrId)`, `membersOf()`; `ctx.state` key `me`: the id of the member this browser is, or null |
 | comments | dialog `comments` (zone `main`), tile `comments` (zone `badge`), text `comments` | | reads `me` |
 | covers | tile `cover` (zone `cover`), dialog `cover` (band and action), cardMenu `cover` | | `coverPicker(cardId, anchorEl)` |
 | estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`), listMenu `estimate` (order 65: "Estimate unit…") | | `ws.settings.estimateUnit` |
@@ -479,6 +479,18 @@ picked under "Who are you?", which the member picker of a card asks when "Assign
 is nobody yet. The comments module reads it when a comment is posted (`author`) and shows a comment's author by the
 member record; with no `me`, a comment has no author and shows none. Neither module imports the other.
 
+**A member on the surface of another module** (the author of a comment, the rows of the bar of the selected cards)
+looks and is called as the members module shows it, through three hooks of `members.js`; each reads the store when
+it is called, and takes a member record or an id. `ctx.hooks.memberFace(memberOrId, { size = 24 })` gives a new
+element: the face as a tile shows it (the initials on the colour of the member, the name in its `title`), 20, 24 or
+32 px wide, hidden from assistive technology, so the caller puts the name beside it as text; for whoever is no
+member now (a deleted one, an id that never was one) it is the neutral face, a plain person.
+`ctx.hooks.memberName(memberOrId)` gives the name as it is shown: the name, "(no name)" for a member without one,
+the name a deleted member had for as long as its record is kept, `null` when nothing is known.
+`ctx.hooks.membersOf()` gives the live member records in the order members are listed in everywhere (by name,
+case and accents ignored, two of one name by id). A name that goes into a sentence or a tooltip of a module's own
+is that module's to cut and to close (a name can leave a mark open that turns the writing around).
+
 **"edited" on a comment** means that its text was written again after the comment was made, an Undo of an edit
 included: the old text is back and the comment still says "edited", with the time of the Undo (`commentTimes` in
 `actions-comments.js` reads the stamps, and the record holds nothing that tells the two apart). Left so by
@@ -638,7 +650,7 @@ that id.
 
 | Owner | Box | Files | Adds |
 | --- | --- | --- | --- |
-| members | X2 | `members.js`, `actions-members.js`, `members.css`, `tests/*/m8-members.test.mjs` | hooks `openMembers()`, `memberPicker(cardId, anchorEl)`; state `me`; tile part (faces), dialog part and action, card-menu row, key `m`, facet `members`, text, lanes part `member` |
+| members | X2 | `members.js`, `actions-members.js`, `members.css`, `tests/*/m8-members.test.mjs` | hooks `openMembers()`, `memberPicker(cardId, anchorEl)`, `memberFace()`, `memberName()`, `membersOf()`; state `me`; tile part (faces), dialog part and action, card-menu row, key `m`, facet `members`, text, lanes part `member` |
 | comments | X3 | `comments.js`, `actions-comments.js`, `comments.css`, `tests/*/m8-comments.test.mjs` | dialog part "Comments" (zone `main`), tile badge, text |
 | looks | X4, X5 | `covers.js`, `estimates.js`, `actions-looks.js`, `looks.css`, `tests/*/m8-looks.test.mjs` | hook `coverPicker(cardId, anchorEl)`; tile part `cover`, dialog part `top` and action, card-menu row; estimate box in the dialog, tile badge, list sum in the head; `ws.settings.estimateUnit` |
 | templates | X6 | `templates.js`, `actions-templates.js`, `templates.css`, `tests/*/m8-templates.test.mjs` | hook `templatePicker(listId, anchorEl)`; tile flag, dialog notice and action, card-menu rows, list foot button, facet `templates` |

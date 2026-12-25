@@ -52,6 +52,23 @@ function installReaders() {
   const seen = (el) => !!el && el.getClientRects().length > 0
   const tile = (id) => document.querySelector(q('card-tile') + '[data-id="' + id + '"]')
   const faceOf = (el) => [el.getAttribute('data-color'), el.textContent, el.title]
+  /** Every character of the text of `el` with the place it has on the screen, in the order it is written in. */
+  const chars = (el) => {
+    const out = []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let i = 0; i < node.data.length; i++) {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const r = range.getBoundingClientRect()
+        out.push({ ch: node.data[i], left: r.left, right: r.right, top: r.top, height: r.height, width: r.width })
+      }
+    }
+    return out
+  }
+  /** The element named `name` that is on show; with `starts`, the one whose text begins so. */
+  const shown = (name, starts) => all(name).filter((el) => seen(el) && (!starts || el.textContent.startsWith(starts))).pop()
   window.__log = []
   let surface
   Object.defineProperty(window, 'planfile', {
@@ -63,7 +80,7 @@ function installReaders() {
     },
   })
   window.__m = {
-    hooks: () => ['openMembers', 'memberPicker'].filter((name) => typeof window.__ctx.hooks[name] === 'function'),
+    hooks: () => ['openMembers', 'memberPicker', 'memberFace', 'memberName', 'membersOf'].filter((name) => typeof window.__ctx.hooks[name] === 'function'),
     clean: () => ['openMembers', 'memberPicker', 'mountMembers'].every((name) => !(name in window)),
     /** What the module handed to the surfaces of the others: zone or keys, and whether its `order` is a number in the range it may have. */
     parts() {
@@ -199,6 +216,46 @@ function installReaders() {
     count: (name) => all(name).length,
     visible: (name) => seen(one(name)),
     /** The toasts, but for the note the first slice shows after Ctrl+Z and Ctrl+Y ("Undone: …", "Redone: …"). */
+    /** The text of the element named `name` that is on show (with `starts`: the one whose text begins so), or null. */
+    said: (name, starts) => (shown(name, starts) ? shown(name, starts).textContent : null),
+    /**
+     * On the screen: whether the text of that element ends where it ends: its last character is the last one of its
+     * line, nothing stands to the right of it. (A name that leaves a mark open which turns the writing around takes
+     * the closing quote, or the rest of the sentence, to its other side.)
+     */
+    endsRight(name, starts) {
+      const el = shown(name, starts)
+      if (!el) return null
+      const on = chars(el).filter((c) => c.width > 0 && !/\s/.test(c.ch))
+      const end = on[on.length - 1]
+      return !!end && !on.some((c) => c !== end && Math.abs(c.top - end.top) < end.height / 2 && c.left >= end.right - 0.5)
+    },
+    /**
+     * On the screen: `words` are words of the app's own that stand in the text of that element in this order. Each is
+     * written from left to right, and each stands after the one before it: to its right, or on a later line.
+     * → '' when that is so, else what is wrong.
+     */
+    reads(name, starts, words) {
+      const el = shown(name, starts)
+      if (!el) return 'not on show'
+      const on = chars(el)
+      const text = on.map((c) => c.ch).join('')
+      let from = 0
+      let before = null
+      for (const word of words) {
+        const at = text.indexOf(word, from)
+        if (at < 0) return 'no "' + word + '" after "' + (before ? before.word : '') + '"'
+        const first = on[at]
+        const last = on[at + word.length - 1]
+        if (!(first.width > 0 && last.width > 0)) return '"' + word + '" is not drawn'
+        const oneLine = Math.abs(first.top - last.top) < first.height / 2
+        if (word.length > 1 && oneLine && !(first.left < last.left)) return '"' + word + '" is written backwards'
+        if (before && !(first.top > before.top + before.height / 2 || first.left >= before.right - 0.5)) return '"' + word + '" stands before "' + before.word + '"'
+        before = { top: last.top, height: last.height, right: last.right, word }
+        from = at + word.length
+      }
+      return ''
+    },
     toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), one('toast-text', el).textContent, one('toast-action', el) ? one('toast-action', el).textContent : null]).filter((toast) => !/^(Undone|Redone): /.test(toast[1])),
     theme: () => document.getElementById('planfile-app').getAttribute('data-theme'),
     /** The contrast of the letters on every face on screen that has a colour: [[colour, ratio, background]]. */
@@ -419,7 +476,7 @@ try {
       await window.__t.link(name)
       await window.__t.saved()
     }, FILE)
-    t.eq([await M(page, 'hooks'), await M(page, 'clean')], [['openMembers', 'memberPicker'], true], 'the module sets its two hooks, openMembers and memberPicker, and puts nothing on window')
+    t.eq([await M(page, 'hooks'), await M(page, 'clean')], [['openMembers', 'memberPicker', 'memberFace', 'memberName', 'membersOf'], true], 'the module sets its five hooks (the two surfaces openMembers and memberPicker; memberFace, memberName and membersOf for other modules) and puts nothing on window')
     t.eq(await M(page, 'parts'), { tile: [['face', true]], dialog: [['meta', true], ['action', true]], cardMenu: [true], keys: [['m', 'card', 'card', true]], filter: [['Members', true]], text: 1, lanes: [['Members', true]] }, 'it hands in its parts under the keys docs/BOARD.md fixes: a tile part in the zone "face", a box and an action for the card dialog, a card-menu row, the key m, the facet "members", searched text, the lanes part "member"; each with an order, the key row between 16 and 99')
     t.eq([await log(page), await M(page, 'me'), await inPage(page, () => window.planfile.store.canUndo), await M(page, 'pop'), await M(page, 'sheet')], [[], null, false, null, null], 'mounting it changed nothing and opened nothing; nobody is "me"')
     t.eq([await M(page, 'count', 'card-faces'), await M(page, 'count', 'card-members')], [0, 0], 'a workspace without members: no tile has a face, nor an empty place for one')
@@ -1332,7 +1389,7 @@ try {
       return out.concat(count())
     }, [f.c, f.long])
     t.eq([late, await rawOn(p, f.c), await laneOf(f.c)], [[true, 0, 1], [f.long, f.fox], f.long], 'a card of five members put into the lane of the fourth: the three before it come off and the one behind it stays, so of(card) is that lane. No toast when the step is made, one a frame later')
-    t.eq([await M(p, 'toasts'), await M(p, 'pwned')], [[['info', 'Also removed Ann Bell and Bob Stone from this card.', 'Undo']], [true, 0]], 'the toast names who came off besides the member the card was shown under (the one whose name begins with "<"), in the order of the names, and offers Undo')
+    t.eq([await M(p, 'toasts'), await M(p, 'pwned')], [[['info', 'Also removed “Ann Bell” and “Bob Stone” from this card.', 'Undo']], [true, 0]], 'the toast names who came off besides the member the card was shown under (the one whose name begins with "<"), each in quotes, in the order of the names, and offers Undo')
     await d.T('toast-action').click()
     await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 5, f.c)
     t.eq([await rawOn(p, f.c), await laneOf(f.c), await log(p), await said()], [[f.ann, f.bob, f.hostile, f.long, f.fox], f.hostile, ['local:Move card', 'undo:Move card'], []], 'X9: a click on Undo in the toast "Also removed … from this card." takes the whole step back: the card has its five members again and is in the lane of the first of them by name. One undo, and the toast is gone')
@@ -1341,10 +1398,10 @@ try {
     // "Before" is said of the names, not of the ids a card keeps its set by.
     await scene([[f.b, [f.ann, f.hostile]]])
     await log(p)
-    t.eq([await laneOf(f.b), await put([[f.b, f.bob]]), await toastIs('Also removed Ann Bell from this card.'), await rawOn(p, f.b), await laneOf(f.b)], [f.hostile, [true], true, [f.bob], f.bob], 'a card of Ann and the one whose name begins with "<" is shown under the latter. Put into Bob\'s lane it loses both, for both names stand before "Bob Stone", and the toast names Ann. (By id only Ann stands before Bob: the card would have kept the other one.)')
+    t.eq([await laneOf(f.b), await put([[f.b, f.bob]]), await toastIs('Also removed “Ann Bell” from this card.'), await rawOn(p, f.b), await laneOf(f.b)], [f.hostile, [true], true, [f.bob], f.bob], 'a card of Ann and the one whose name begins with "<" is shown under the latter. Put into Bob\'s lane it loses both, for both names stand before "Bob Stone", and the toast names Ann. (By id only Ann stands before Bob: the card would have kept the other one.)')
     await d.T('toast-action').click()
     await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 2, f.b)
-    t.eq([await rawOn(p, f.b), await laneOf(f.b), await log(p), await said()], [[f.ann, f.hostile], f.hostile, ['local:Move card', 'undo:Move card'], []], 'X9: a click on Undo in the toast "Also removed Ann Bell from this card." gives the card both members back, and it is in the lane of the first of them by name again')
+    t.eq([await rawOn(p, f.b), await laneOf(f.b), await log(p), await said()], [[f.ann, f.hostile], f.hostile, ['local:Move card', 'undo:Move card'], []], 'X9: a click on Undo in the toast "Also removed “Ann Bell” from this card." gives the card both members back, and it is in the lane of the first of them by name again')
     await scene([[f.b, [f.bob]]])
 
     // Nothing is said when Undo would no longer mean the step, or when the step was never made.
@@ -1382,9 +1439,9 @@ try {
     const seven = await elsewhere(p, (tx) => tx.create('member', { name: '7 of 9', color: 'purple' }))
     t.eq((await part((lanes) => lanes.lanes())).map((lane) => lane.id), [seven, f.hostile, f.ann, f.bob, f.long, f.fox, 'none'], 'a member added now whose name begins with a digit is the first lane')
     await scene([[f.c, [seven, f.hostile, f.long, f.fox]]])
-    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed ' + HOSTILE_CUT + ', ' + LONG_CUT + ' and 🦊 from this card.'), await rawOn(p, f.c), await laneOf(f.c), await M(p, 'pwned')], [[true], true, [], 'none', [true, 0]], 'put into "No members": the card has nobody and of(card) is that lane. Three came off besides the one it was shown under: three names, the last after "and". A name is said with twenty characters at most, and a hostile one is text')
+    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed “' + HOSTILE_CUT + '”, “' + LONG_CUT + '” and “🦊” from this card.'), await rawOn(p, f.c), await laneOf(f.c), await M(p, 'pwned')], [[true], true, [], 'none', [true, 0]], 'put into "No members": the card has nobody and of(card) is that lane. Three came off besides the one it was shown under: three names, the last after "and". A name is said with twenty characters at most, and a hostile one is text')
     await scene([[f.c, [seven, f.hostile, f.ann, f.bob, f.long]]])
-    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed ' + HOSTILE_CUT + ', Ann Bell and 2 others from this card.'), await M(p, 'toasts')], [[true], true, [['info', 'Also removed ' + HOSTILE_CUT + ', Ann Bell and 2 others from this card.', 'Undo']]], 'more than three: two names and how many others. It is the one toast on show: the one before it went with the next change')
+    t.eq([await put([[f.c, 'none']]), await toastIs('Also removed “' + HOSTILE_CUT + '”, “Ann Bell” and 2 others from this card.'), await M(p, 'toasts')], [[true], true, [['info', 'Also removed “' + HOSTILE_CUT + '”, “Ann Bell” and 2 others from this card.', 'Undo']]], 'more than three: two names and how many others. It is the one toast on show: the one before it went with the next change')
     t.eq([await put([[f.b, 'none']]), await said(), await rawOn(p, f.b)], [[true], [], []], 'a card of one member put into "No members" loses that one, and nothing is said')
 
     // Several cards in one step: one toast that counts the cards.
@@ -1436,7 +1493,7 @@ try {
     const p = await open(await desk(), '/m8-members-newer.html')
     const d = on(p)
     const f = full.ids
-    t.eq([await inPage(p, () => window.planfile.store.readonly), await M(p, 'hooks'), await M(p, 'faces', f.a)], [true, ['openMembers', 'memberPicker'], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone']], more: null, title: 'Ann Bell, Bob Stone', label: 'Members: Ann Bell, Bob Stone', role: 'img' }], 'a workspace of a newer schema is read-only: the hooks are there and the tiles show the faces')
+    t.eq([await inPage(p, () => window.planfile.store.readonly), await M(p, 'hooks'), await M(p, 'faces', f.a)], [true, ['openMembers', 'memberPicker', 'memberFace', 'memberName', 'membersOf'], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone']], more: null, title: 'Ann Bell, Bob Stone', label: 'Members: Ann Bell, Bob Stone', role: 'img' }], 'a workspace of a newer schema is read-only: the hooks are there and the tiles show the faces')
     await d.tileOf(f.a).focus()
     await d.press('m')
     await inPage(p, (id) => window.__ctx.hooks.memberPicker(id, document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')), f.a)
@@ -1705,7 +1762,7 @@ try {
     const seven = await elsewhere(p, (tx) => tx.create('member', { name: '7 of 9', color: 'purple' }))
     await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.c, [seven, f.hostile, f.long, f.fox]])
     await inPage(p, (card) => window.planfile.store.tx('Move card', (tx) => window.__ctx.parts.lanes.find((one) => one.key === 'member').put(tx, card, 'none')), f.c)
-    const TOAST = 'Also removed <img src=x onerror=…, ' + 'W'.repeat(19) + '… and 🦊 from this card.'
+    const TOAST = 'Also removed “<img src=x onerror=…”, “' + 'W'.repeat(19) + '…” and “🦊” from this card.'
     await until(p, (want) => Array.from(document.querySelectorAll('[data-test="toast-text"]')).some((el) => el.textContent === want), TOAST)
     const look = await inPage(p, () => {
       const text = Array.from(document.querySelectorAll('[data-test="toast-text"]')).find((el) => el.textContent.startsWith('Also removed'))
@@ -1720,6 +1777,175 @@ try {
     await p.locator(q('toast') + ' ' + q('toast-action')).last().tap()
     await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 4, f.c)
     t.eq([(await rawOn(p, f.c)).slice().sort(), await inPage(p, () => window.__log.slice(-2))], [[seven, f.hostile, f.long, f.fox].sort(), ['local:Move card', 'undo:Move card']], 'X9: at 360 x 740 a tap on Undo in that toast takes the step back: the card has its four members again, in one undo')
+  })
+
+  // =================================================================================================================
+  // A name inside other words. A name comes out of the data: it can hold a mark that turns the writing around
+  // (U+202E, "right-to-left override"), and it can be cut where an emoji stands that joiners hold together (a family
+  // of four). Wherever this module puts a name into a sentence or a tooltip, what the name opened is closed behind
+  // it, and the cut lies between two characters as a reader sees them. Where a line says "on the screen", the places
+  // of the characters were measured.
+  // =================================================================================================================
+  await scenario('names in sentences and tooltips', async () => {
+    b.server.put('/m8-members-words.html', full.text)
+    const p = await open(await desk(), '/m8-members-words.html')
+    const d = on(p)
+    const f = full.ids
+    const RLO = '\u202e'
+    const PDF = '\u202c' // what closes it
+    const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}' // eleven units that are one character to a reader
+    const EVE = 'Eve ' + RLO + 'gnp.exe' // reads "Eve exe.png", and turns whatever follows it
+    const FAM = 'Familienname Abc ' + FAMILY + ' Bcd ' + FAMILY + ' end' // a family where a name is cut at 20, and one where it is cut at 40
+    // Two records made in one millisecond stand in the order of the random part of their ids, and the faces of a card
+    // stand in the order of the ids: so the two are made first, and the one with the smaller id is given the first name.
+    const [eve, fam] = (await elsewhere(p, (tx) => [tx.create('member', { name: 'One' }), tx.create('member', { name: 'Two' })])).sort()
+    await elsewhere(p, (tx, store, all) => all.forEach(([id, name, color]) => tx.update(id, { name, color })), [[eve, EVE, 'purple'], [fam, FAM, 'pink']])
+    t.eq([(await membersIn(p)).slice(-2), FAM.length, FAM.indexOf(FAMILY), FAM.lastIndexOf(FAMILY)], [[[EVE, 'purple'], [FAM, 'pink']], 48, 17, 33], 'two members whose names came from elsewhere: one that leaves U+202E open, and one of 48 units with a family of four from the 18th and another from the 34th')
+
+    // ---- the sheet: the tooltip of "This is me", and the note that a name is taken ----
+    await d.openSheet()
+    await d.row(eve).locator(q('members-me')).click()
+    const me = await inPage(p, (id) => {
+      const btn = document.querySelector('[data-test="members-row"][data-id="' + id + '"] [data-test="members-me"]')
+      return [btn.getAttribute('aria-pressed'), btn.title, btn.getAttribute('aria-label')]
+    }, eve)
+    t.eq(me, ['true', 'This browser is ' + EVE + PDF + '. Press to be nobody', 'This is me: ' + EVE], 'X2: "This is me" pressed on the member whose name leaves U+202E open: its tooltip closes the mark behind the name, so "Press to be nobody" is not turned around; its name for a screen reader ends with the name, as it is')
+    await d.T('members-add').locator(q('members-name')).fill(EVE)
+    await d.T('members-add-go').click()
+    await until(p, () => !!window.__m.form('add').error)
+    t.eq([(await M(p, 'form', 'add')).error, await M(p, 'endsRight', 'members-error'), await M(p, 'reads', 'members-error', '', ['There', 'is already a member called'])], ['There is already a member called “' + EVE + PDF + '”', true, ''], 'X2: that name typed for a new member: the note quotes it and closes the mark before the closing quote; on the screen the quote is the last character of the line and the sentence reads from left to right')
+    await d.T('members-add').locator(q('members-name')).fill('')
+    await d.T('members-close').click()
+    await until(p, () => !document.querySelector('[data-test="members-sheet"]'))
+
+    // ---- the tile: the tooltip of the faces, and of the count of those not shown ----
+    await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [f.ann, f.bob, eve, fam, f.fox]])
+    await see(p, 'faces', [f.d], { faces: [['green', 'AB', 'Ann Bell'], ['blue', 'BS', 'Bob Stone'], ['orange', '🦊', '🦊']], more: ['+2', EVE + PDF + ', ' + FAM], title: 'Ann Bell, Bob Stone, 🦊, ' + EVE + PDF + ', ' + FAM, label: 'Members: Ann Bell, Bob Stone, 🦊, ' + EVE + ', ' + FAM, role: 'img' }, 'a card of five, the name with U+202E among them: in the tooltip of its faces, and in that of "+2", the mark is closed behind the name, before the comma and the next name; the name for a screen reader lists the names as they are')
+    await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [eve]])
+    await see(p, 'faces', [f.d], { faces: [['purple', 'EG', EVE]], more: null, title: EVE + PDF, label: 'Member: ' + EVE, role: 'img' }, 'a card of that member alone: the tooltip of the face itself is the name and nothing else, and so is the end of the name for a screen reader; the tooltip of the group closes the mark behind every name, the last one too')
+
+    // ---- the picker: what was typed, quoted in the offer and in the note ----
+    await d.openPicker(f.d)
+    const TYPED = RLO + 'txt.exe'
+    await p.keyboard.insertText(TYPED)
+    await until(p, () => !!window.__m.said('member-create'))
+    t.eq([await M(p, 'said', 'member-create'), await M(p, 'said', 'member-none'), await M(p, 'endsRight', 'member-create'), await M(p, 'endsRight', 'member-none'), await M(p, 'reads', 'member-none', '', ['No', 'member is called'])], ['Add “' + TYPED + PDF + '”', 'No member is called “' + TYPED + PDF + '”', true, true, ''], 'X2: a text with U+202E typed into the search field of the picker: the offer "Add …" and the note quote it with the mark closed before the closing quote; on the screen each ends in its quote, and the note reads from left to right')
+    await d.T('member-search').fill('x'.repeat(30) + FAMILY + ' yz')
+    await until(p, () => (window.__m.said('member-create') || '').startsWith('Add “x'))
+    t.eq([await M(p, 'said', 'member-create'), await M(p, 'said', 'member-none')], ['Add “' + 'x'.repeat(30) + '…”', 'No member is called “' + 'x'.repeat(30) + '…”'], 'X2: a text of 44 units with a family of four across the fortieth: it is quoted up to the family, which is left out whole, never as its first person')
+    await d.press('Escape')
+    await until(p, () => !document.querySelector('[data-test="member-picker"]'))
+
+    // ---- the toast of a lane: names in quotes, each closed, each cut between two characters ----
+    const lanes = (fn, arg) => inPage(p, ([source, a]) => new Function('return (' + source + ')')()(window.__ctx.parts.lanes.find((one) => one.key === 'member'), window.planfile.store, a), [fn.toString(), arg])
+    await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [f.hostile, eve, fam, f.fox]])
+    await log(p)
+    t.eq(await lanes((part, store, id) => part.of(store.get(id)), f.d), f.hostile, '(the card is shown under the member whose name begins with "<", the first of its four by name)')
+    await lanes((part, store, id) => store.tx('Move card', (tx) => part.put(tx, id, 'none')), f.d)
+    const THREE = 'Also removed “' + EVE + PDF + '”, “Familienname Abc …” and “🦊” from this card.'
+    await until(p, () => !!window.__m.said('toast-text', 'Also removed'))
+    t.eq([await M(p, 'said', 'toast-text', 'Also removed'), await M(p, 'reads', 'toast-text', 'Also removed', ['Also', 'removed', '”, “', 'Familienname', 'Abc', 'and', 'from', 'this', 'card.']), await M(p, 'endsRight', 'toast-text', 'Also removed'), await M(p, 'pwned')], [THREE, '', true, [true, 0]], 'put into "No members", the card loses three besides the one it was shown under, and the toast names them in quotes. The name with U+202E is closed inside its quotes: on the screen the comma, the next name and "from this card." stand after it and read from left to right, and the full stop is the last character. The name with the family across its twentieth unit is said up to the family: no person of it alone')
+    await p.locator(q('toast') + ' ' + q('toast-action')).last().click()
+    await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 4, f.d)
+    t.eq([(await rawOn(p, f.d)).slice().sort(), await log(p)], [[f.hostile, eve, fam, f.fox].sort(), ['local:Move card', 'undo:Move card']], 'X9: a click on Undo in that toast gives the card its four members back, in one undo')
+    await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [f.hostile, f.ann, f.bob, eve, fam]])
+    await lanes((part, store, id) => store.tx('Move card', (tx) => part.put(tx, id, 'none')), f.d)
+    await until(p, () => (window.__m.said('toast-text', 'Also removed') || '').includes('others'))
+    t.eq(await M(p, 'said', 'toast-text', 'Also removed'), 'Also removed “Ann Bell”, “Bob Stone” and 2 others from this card.', 'four besides the one it was shown under: two names in quotes and how many others')
+    await p.locator(q('toast') + ' ' + q('toast-action')).last().click()
+    await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'assignees').length === 5, f.d)
+
+    // ---- the toast of a member deleted ----
+    await d.openSheet()
+    await d.row(fam).locator(q('members-delete')).click()
+    const GONE = 'Deleted the member “Familienname Abc ' + FAMILY + ' Bcd …”, who was on 1 card'
+    await until(p, () => !!window.__m.said('toast-text', 'Deleted the member'))
+    t.eq([await M(p, 'said', 'toast-text', 'Deleted the member'), GONE.split(FAMILY).length - 1, await M(p, 'reads', 'toast-text', 'Deleted the member', ['Deleted', 'the member', 'Familienname', 'who was on', 'card'])], [GONE, 1, ''], 'X2: the member with the two families deleted with its bin: the toast quotes forty units of the name at most, so it says the first family whole and stops before the second, which would be cut; the words after the name read from left to right')
+    await d.row(eve).locator(q('members-delete')).click()
+    await until(p, (name) => (window.__m.said('toast-text', 'Deleted the member “Eve') || '').includes(name), 'gnp.exe')
+    t.eq([await M(p, 'said', 'toast-text', 'Deleted the member “Eve'), await M(p, 'reads', 'toast-text', 'Deleted the member “Eve', ['Deleted', 'the member', 'who was on', 'card']), await M(p, 'endsRight', 'toast-text', 'Deleted the member “Eve'), await M(p, 'me')], ['Deleted the member “' + EVE + PDF + '”, who was on 1 card', '', true, null], 'X2: the member whose name leaves U+202E open deleted with its bin: the mark is closed inside the quotes, ", who was on 1 card" reads from left to right after it and ends the line; and this browser, which was that member, is nobody')
+    t.eq(await M(p, 'pwned'), [true, 0], 'nothing was made of any of those names but text')
+  })
+
+  // =================================================================================================================
+  // For the other modules: three hooks, so that a member looks the same and is called the same on their surfaces
+  // (the author of a comment, the rows of the bar of the selected cards). They are called here as a module calls
+  // them, through the context; no gesture leads to them, so no line of this scenario carries the name of a box.
+  // =================================================================================================================
+  await scenario('for other modules: the face, the name, the members in order', async () => {
+    b.server.put('/m8-members-hooks.html', full.text)
+    const p = await open(await desk(), '/m8-members-hooks.html')
+    const d = on(p)
+    const f = full.ids
+    /** Call into the hooks: `fn(hooks, store, arg, look)`, where `look(el)` says what a face is made of. */
+    const hook = (fn, arg) =>
+      inPage(p, ([source, a]) => {
+        const look = (el) => ({ tag: el.localName, cls: el.className, color: el.getAttribute('data-color'), text: el.textContent, title: el.getAttribute('title'), hidden: el.getAttribute('aria-hidden'), test: el.getAttribute('data-test'), size: el.getAttribute('data-size'), person: el.querySelectorAll('svg').length, kids: el.children.length, inPage: el.isConnected })
+        return new Function('return (' + source + ')')()(window.__ctx.hooks, window.planfile.store, a, look)
+      }, [fn.toString(), arg])
+    const face = (text, color, title) => ({ tag: 'span', cls: 'pf-face', color, text, title, hidden: 'true', test: null, size: null, person: 0, kids: 0, inPage: false })
+    const NEUTRAL = { tag: 'span', cls: 'pf-face pf-mem-nobody', color: null, text: '', title: null, hidden: 'true', test: null, size: null, person: 1, kids: 1, inPage: false }
+    const nameless = await elsewhere(p, (tx) => tx.create('member', { name: '', color: 'yellow' }))
+    t.eq(await M(p, 'hooks'), ['openMembers', 'memberPicker', 'memberFace', 'memberName', 'membersOf'], 'the three hooks are there beside the two surfaces')
+
+    // ---- memberFace ----
+    t.eq(await hook((hooks, store, ids, look) => ids.map((id) => look(hooks.memberFace(id))), [f.ann, f.fox, f.hostile, nameless]), [face('AB', 'green', 'Ann Bell'), face('🦊', 'orange', '🦊'), face('IO', 'red', HOSTILE), face('?', 'yellow', '(no name)')], 'memberFace(id) of a live member: a span that is in no page yet, the face as a tile shows it: the initials on the colour of the member, the name in its title: a name of two words, a name that is an emoji, a hostile one (text and an attribute, nothing more), a member without a name; hidden from assistive technology; no data-test: the caller names it')
+    await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [f.ann, f.fox, f.hostile]])
+    await until(p, (id) => !!window.__m.faces(id), f.d)
+    await d.tileOf(f.d).click()
+    await until(p, () => !!window.__m.box() && window.__m.box().faces.length === 3)
+    const three = [['green', 'AB', 'Ann Bell'], ['red', 'IO', HOSTILE], ['orange', '🦊', '🦊']]
+    t.eq([await hook((hooks, store, ids) => ids.map((id) => hooks.memberFace(id)).map((el) => [el.getAttribute('data-color'), el.textContent, el.title]), [f.ann, f.hostile, f.fox]), (await M(p, 'faces', f.d)).faces, (await M(p, 'box')).faces], [three, three, three], 'that face has the colour, the letters and the title of the member\'s face on a tile and of the one in the box "Members" of the card dialog (a card of three, opened by a click)')
+    await d.press('Escape')
+    await until(p, () => !document.querySelector('[data-test="card-dialog"]'))
+    t.eq(await hook((hooks, store, ids, look) => ids.map((id) => look(hooks.memberFace(id))), [f.ghost, 'u_nobodyever', f.a, 'ws', '', null, undefined, 7, {}, { id: 'u_nobodyever' }]), Array(10).fill(NEUTRAL), 'memberFace of what is no member now: a member that was deleted and whose record is kept, an id that never was one, the id of a card and of the workspace, nothing at all, a number, an object: each time the neutral face, a plain person on no colour of a member, without letters and without a title')
+    t.eq(await hook((hooks, store, id) => {
+      const [a, b] = [hooks.memberFace(id), hooks.memberFace(id)]
+      const before = store.get(id)
+      store.tx('From elsewhere', (tx) => tx.update(id, { name: 'Zoe Young', color: 'teal' }))
+      const after = hooks.memberFace(before) // the record as it was: it says whom, the store says what
+      const out = [a !== b, a.textContent, a.getAttribute('title'), after.textContent, after.getAttribute('data-color'), after.getAttribute('title'), hooks.memberName(before), store.value(before, 'name')]
+      store.tx('From elsewhere', (tx) => tx.update(id, { name: 'Bob Stone', color: 'blue' }))
+      return out
+    }, f.bob), [true, 'BS', 'Bob Stone', 'ZY', 'teal', 'Zoe Young', 'Zoe Young', 'Bob Stone'], 'a new element each time; an element that was made stays as it was made; and handed a member RECORD that is out of date (the member was renamed and recoloured since), the face and the name are what the store has now: the hooks read the store when they are called')
+    const sized = await hook((hooks, store, ids) => {
+      const app = document.querySelector('.pf-app')
+      const row = document.createElement('div')
+      app.append(row)
+      const made = []
+      for (const id of ids) for (const opts of [{ size: 20 }, { size: 24 }, { size: 32 }, undefined, {}, null, { size: 48 }, { size: '20' }]) made.push(hooks.memberFace(id, opts))
+      row.append(...made)
+      const out = made.map((el) => {
+        const icon = el.querySelector('svg')
+        return [el.offsetWidth, el.offsetHeight, getComputedStyle(el).fontSize, getComputedStyle(el).borderTopLeftRadius, icon ? Math.round(icon.getBoundingClientRect().width) : null, el.getAttribute('data-size'), el.getAttribute('style')]
+      })
+      row.remove()
+      return out
+    }, [f.ann, f.ghost])
+    const sizeOf = (px, font, icon, attr) => [px, px, font, '50%', icon, attr, null]
+    t.eq(sized, [sizeOf(20, '10px', null, '20'), sizeOf(24, '11px', null, null), sizeOf(32, '13px', null, '32'), sizeOf(24, '11px', null, null), sizeOf(24, '11px', null, null), sizeOf(24, '11px', null, null), sizeOf(24, '11px', null, null), sizeOf(24, '11px', null, null), sizeOf(20, '10px', 13, '20'), sizeOf(24, '11px', 16, null), sizeOf(32, '13px', 20, '32'), sizeOf(24, '11px', 16, null), sizeOf(24, '11px', 16, null), sizeOf(24, '11px', 16, null), sizeOf(24, '11px', 16, null), sizeOf(24, '11px', 16, null)], 'memberFace(…, { size }): 20, 24 and 32 px, measured in the page: a circle of that width and height with letters of 10, 11 and 13 px, or the person at 13, 16 and 20 px; without a size, with no options or with any other size it is 24, the size on a tile. The size is an attribute that members.css reads: no style is written on the element')
+
+    // ---- memberName ----
+    t.eq(await hook((hooks, store, ids) => ids.map((id) => hooks.memberName(id)), [f.ann, f.fox, f.hostile, nameless, f.ghost, 'u_nobodyever', f.a, 'ws', '', null, undefined, 7, {}]), ['Ann Bell', '🦊', HOSTILE, '(no name)', 'Ghost', null, null, null, null, null, null, null, null], 'memberName: the name as it is shown; "(no name)" for a member without one; the name a deleted member had, for its record is kept; null for an id that never was a member, for the id of another record, and for what is no id')
+    t.eq(await hook((hooks, store, id) => [hooks.memberName(store.get(id)), hooks.memberName(store.get(id, { deleted: true })), hooks.memberFace(store.get(id, { deleted: true })).className], f.ghost), [null, 'Ghost', 'pf-face pf-mem-nobody'], '(handed the record of the deleted member: its name, and the neutral face)')
+
+    // ---- membersOf ----
+    const listedNow = () => hook((hooks, store) => hooks.membersOf().map((m) => m.id))
+    t.eq([await listedNow(), await hook((hooks, store) => hooks.membersOf().every((m) => m === store.get(m.id) && m.type === 'member' && m.deleted !== true))], [[nameless, f.hostile, f.ann, f.bob, f.long, f.fox], true], 'membersOf(): the members of the workspace as they are listed everywhere, by name (the one without a name first, "<" before the letters, the emoji last): the live records of the store; the deleted one is not among them')
+    t.eq(await hook((hooks) => {
+      const first = hooks.membersOf()
+      first.length = 0
+      return hooks.membersOf().length
+    }), 6, 'a new array each time: what a caller does to it changes nothing')
+    await d.openSheet()
+    await d.row(f.bob).locator(q('members-edit')).click()
+    await p.keyboard.type('Yan')
+    await d.T('members-save').click()
+    await until(p, (id) => window.planfile.store.value(window.planfile.store.get(id), 'name') === 'Yan', f.bob)
+    await d.row(f.ann).locator(q('members-delete')).click()
+    await until(p, (id) => !window.planfile.store.get(id), f.ann)
+    t.eq([await listedNow(), await hook((hooks, store, id) => [hooks.memberName(id), hooks.memberFace(id).className], f.ann)], [[nameless, f.hostile, f.long, f.bob, f.fox], ['Ann Bell', 'pf-face pf-mem-nobody']], 'read when it is called: after Bob was renamed "Yan" and Ann was deleted, both in the sheet, the list has Yan behind the long name and has no Ann; Ann keeps her name for whoever still names her, and has the neutral face')
+    t.eq(await M(p, 'pwned'), [true, 0], 'nothing was made of the hostile name but text')
   })
 
   // =================================================================================================================
@@ -1790,6 +2016,16 @@ try {
         await inPage(p, ([card, to]) => window.planfile.store.tx('Move card', (tx) => window.__ctx.parts.lanes.find((one) => one.key === 'member').put(tx, card, to)), [f.c, f.fox])
         await until(p, () => Array.from(document.querySelectorAll('[data-test="toast-text"]')).some((el) => el.textContent.startsWith('Also removed')))
         await shot(p, 'x9-lane-toast-' + name)
+        // What other modules get from the hook memberFace, at 20, 24 and 32 px: two members, an emoji, and who is no member. On a card and on the canvas.
+        await inPage(p, (ids) => {
+          const strip = document.createElement('div')
+          strip.setAttribute('data-test', 'hook-faces')
+          strip.style.cssText = 'position:fixed;left:16px;top:120px;z-index:99;display:grid;grid-template-columns:repeat(4,auto);gap:10px;align-items:center;justify-items:center;padding:14px;border-radius:8px;background:linear-gradient(90deg,var(--pf-card) 50%,var(--pf-surface) 50%)'
+          for (const size of [20, 24, 32]) for (const id of ids) strip.append(window.__ctx.hooks.memberFace(id, { size }))
+          document.querySelector('.pf-app').append(strip)
+        }, [f.ann, f.long, f.fox, f.ghost])
+        await p.locator(q('hook-faces')).screenshot({ path: path.join(SHOTS, 'hook-faces-' + name + '.png'), scale: 'css' })
+        await inPage(p, () => document.querySelector('[data-test="hook-faces"]').remove())
       })
     }
   }

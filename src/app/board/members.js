@@ -4,6 +4,11 @@
 // Two surfaces of its own, offered as hooks:
 //   openMembers()                   the sheet "Members": add, rename, recolour and delete members, and "This is me"
 //   memberPicker(cardId, anchorEl)  a popover that ticks members on a card, finds them by name and adds new ones
+// three hooks for a module that shows a member on a surface of its own (the author of a comment, the bar of the
+// selected cards), so that a member looks the same and is called the same everywhere:
+//   memberFace(memberOrId, { size })  a new element: the face as a tile shows it; a plain person for who is no member
+//   memberName(memberOrId)            the name as it is shown; null when nothing is known
+//   membersOf()                       the member records in the order they are listed in
 // and parts on the surfaces of other modules (ctx.parts): the faces on a tile, a box and an action in the card
 // dialog, a row in the card menu, the key `m`, a facet and searched text for the filter, a way to group lanes.
 //
@@ -20,7 +25,7 @@
 // same object is left alone. A row is an element that lives as long as its member, so the focus and what is typed
 // survive every repaint. On a read-only workspace nothing that writes is offered; the faces are shown, and so is
 // "This is me", which writes nothing.
-import { assigneesOf, cardsWithMember, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, membersOf, nameTaken, putCardMember, setCardMember } from './actions-members.js'
+import { assigneesOf, cardsWithMember, closed, createMember, deleteMember, editMember, firstMember, freeMemberColor, initials, listed, membersOf, nameTaken, putCardMember, quoted, setCardMember } from './actions-members.js'
 import { button, h, icon, place, setCaret } from './dom.js'
 import { menuItem } from './popover.js'
 import { stampOf } from '../../core/record.js'
@@ -35,16 +40,6 @@ const TABBABLE = 'button:not(:disabled), input:not(:disabled)'
 
 /** "Green" for `green`: the colours are named by the registry. */
 const colorName = (color) => color.charAt(0).toUpperCase() + color.slice(1)
-/** A name cut where it gets longer than `max`, never through half a character. */
-const cut = (name, max) => (name.length > max ? name.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : name)
-/** A name as a toast or a message quotes it. */
-const quoted = (name) => '“' + cut(name, 40) + '”'
-/** Names as a sentence lists them: "Ann", "Ann and Bob", "Ann, Bob and Cy"; of more than three, two and how many others. */
-function listed(names) {
-  const all = names.map((name) => cut(name, 20))
-  if (all.length > 3) return all[0] + ', ' + all[1] + ' and ' + (all.length - 2) + ' others'
-  return all.length < 2 ? all.join('') : all.slice(0, -1).join(', ') + ' and ' + all[all.length - 1]
-}
 const seen = (el) => !!el && !el.hidden && el.getClientRects().length > 0
 
 /** Called once with the board context, after the screen is built and before its first paint. */
@@ -327,7 +322,7 @@ export function mountMembers(ctx) {
     row.name.title = name // the row shows two lines of a name at most
     row.me.setAttribute('aria-pressed', String(mine))
     row.me.setAttribute('aria-label', 'This is me: ' + name)
-    row.me.title = mine ? 'This browser is ' + name + '. Press to be nobody' : ''
+    row.me.title = mine ? 'This browser is ' + closed(name) + '. Press to be nobody' : ''
     for (const [btn, verb] of [[row.edit, 'Edit'], [row.del, 'Delete']]) {
       if (!btn) continue
       btn.setAttribute('aria-label', verb + ' ' + name)
@@ -732,6 +727,39 @@ export function mountMembers(ctx) {
 
   ctx.hooks.openMembers = openMembers
   ctx.hooks.memberPicker = openPicker
+
+  // For the surfaces of other modules (the author of a comment, the bar of the selected cards). Each reads the store
+  // when it is called, by the id: a record that is handed in says only whom is meant, not what is shown.
+  /** The member record for a record or an id as the store has it now: live, or deleted and still kept. Else null. */
+  const kept = (memberOrId) => {
+    const id = typeof memberOrId === 'string' ? memberOrId : memberOrId && memberOrId.id
+    const rec = typeof id === 'string' ? store.get(id, { deleted: true }) : undefined
+    return rec && rec.type === 'member' ? rec : null
+  }
+  /**
+   * `memberFace(memberOrId, { size })`: a new element each time, the face as a tile shows it (the initials on the
+   * colour of the member, the name in its tooltip); for whoever is no member now (deleted, or never one) the neutral
+   * face, a plain person on no colour of a member. `size` is 20, 24 (the size on a tile, and what anything else
+   * gives) or 32, in px. Hidden from assistive technology: the name is said by the text the caller puts beside it.
+   */
+  ctx.hooks.memberFace = (memberOrId, opts) => {
+    const rec = kept(memberOrId)
+    const el = rec && rec.deleted !== true ? face(rec) : h('span', { class: 'pf-face pf-mem-nobody' }, icon('user'))
+    el.setAttribute('aria-hidden', 'true')
+    const size = opts ? opts.size : 24
+    if (size === 20 || size === 32) el.setAttribute('data-size', String(size))
+    return el
+  }
+  /**
+   * `memberName(memberOrId)`: the name as it is shown: the name, "(no name)" for a member without one, the name a
+   * deleted member had for as long as its record is kept; null when nothing is known of it.
+   */
+  ctx.hooks.memberName = (memberOrId) => {
+    const rec = kept(memberOrId)
+    return rec ? called(rec) : null
+  }
+  /** `membersOf()`: the members of the workspace, live records, in the order they are listed in everywhere (by name). */
+  ctx.hooks.membersOf = () => membersOf(store)
   // Read-only, the sheet shows who is here and takes "This is me": offered while there is somebody to show.
   const menuRow = (close) =>
     (!ctx.frozen() || store.list('member').length > 0) &&
@@ -765,8 +793,8 @@ export function mountMembers(ctx) {
       if (!all.length) return null
       const names = all.map(called)
       const faces = all.slice(0, FACES_MAX).map((member) => face(member, 'card-face'))
-      if (all.length > FACES_MAX) faces.push(h('span', { class: 'pf-face pf-mem-more', test: 'card-face-more', title: names.slice(FACES_MAX).join(', ') }, '+' + (all.length - FACES_MAX)))
-      return h('span', { class: 'pf-mem-faces', test: 'card-members', role: 'img', 'aria-label': (all.length === 1 ? 'Member: ' : 'Members: ') + names.join(', '), title: names.join(', ') }, faces)
+      if (all.length > FACES_MAX) faces.push(h('span', { class: 'pf-face pf-mem-more', test: 'card-face-more', title: names.slice(FACES_MAX).map(closed).join(', ') }, '+' + (all.length - FACES_MAX)))
+      return h('span', { class: 'pf-mem-faces', test: 'card-members', role: 'img', 'aria-label': (all.length === 1 ? 'Member: ' : 'Members: ') + names.join(', '), title: names.map(closed).join(', ') }, faces)
     },
   })
 
