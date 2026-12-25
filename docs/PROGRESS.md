@@ -4,6 +4,8 @@ One box per rule in `docs/SPEC.md`. A box is ticked when a test proves the rule;
 
 Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files, 6,144 assertions, 0 failures, three runs in a row): each named file has passing assertions whose names carry the rule id. Rules of sections 10 (P, S, W, K, N) are ticked only against browser tests, which run the built file in Chromium.
 
+The last boxes (M8, and X11 under "Board extras") were ticked from the two commands as they are written, with no options: `node tools/build.mjs --check` and `node tools/test.mjs`, twice in a row on the finished tree, each time 98 files, 17,571 assertions and 0 failures, the slowest file 67 s of the 120 s the runner gives one. What no test proves (a real file picker in Chrome or Edge, a real phone, a screen reader, other browsers) is listed in the README.
+
 ## Milestones
 
 - [x] M0 build, runner, probe
@@ -14,7 +16,7 @@ Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files
 - [x] M5 boot and public surface
 - [x] M6 persistence
 - [x] M7 replacing the app, workbench, scale, documents
-- [ ] M8 board interface (`docs/BOARD.md`)
+- [x] M8 board interface (`docs/BOARD.md`): every box under "Board interface" and "Board extras" below
 
 ## Build (section 5)
 
@@ -168,7 +170,7 @@ The ticks below were checked claim by claim by an independent read of the tests 
 - [x] U16 outside changes: the board repaints; an open dialog, inline input and drag survive; a deleted card closes its dialog — `tests/browser/m8-outside.test.mjs` (a second tab that types and drags: `U16:`)
 - [x] U17 themes: light, dark, system — `tests/browser/m8-core.test.mjs`
 - [x] U18 sizes: 2560, 1280 and 360 pixels wide — `tests/browser/m8-sizes.test.mjs`, `tests/browser/m8-core.test.mjs`
-- [x] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive — `tests/browser/m8-scale.test.mjs` ("responsive" as tested: a one-card change repaints one tile, asks each part once, touches at most 26 nodes and reads no layout, with a script median under 8 ms; in the 20,000-card workspace the change is on screen in under 100 ms on the median, and on a single list of 5,000 cards within 250 ms, click included. That second budget was 100 ms until the fourth round and failed on a loaded machine: the browser alone needs 35 to 46 ms to lay out 5,000 boxes)
+- [x] U19 scale: a 20,000-card workspace opens in under 3 seconds and stays responsive — `tests/browser/m8-scale.test.mjs` and `tests/browser/m8-scale-lanes.test.mjs` ("responsive" as tested: a one-card change repaints one tile, asks each part once, touches at most 26 nodes and reads no layout, with a script median under 8 ms; in the 20,000-card workspace the change is on screen in under 100 ms on the median, and on a single list of 5,000 cards within 250 ms, click included. That second budget was 100 ms until the fourth round and failed on a loaded machine: the browser alone needs 35 to 46 ms to lay out 5,000 boxes)
 - [x] U20 safety: hostile text in titles, labels and Markdown never becomes markup — `tests/browser/m8-safety.test.mjs`, `tests/browser/m8-dialog.test.mjs`
 - [x] U21 import of a board from the offidia kanban plugin — `tests/browser/m8-import.test.mjs`
 - [x] U22 workspace name and page title — `tests/browser/m8-boards.test.mjs`
@@ -185,6 +187,6 @@ Ticked by the same rule as the boxes above.
 - [x] X6 card templates: make from a card, create a card from one, manage — `tests/browser/m8-templates.test.mjs` (45 assertions named `X6:`), `tests/unit/m8-templates.test.mjs`
 - [x] X7 start dates: a span with the due date on the tile and in the dialog — `tests/browser/m8-dates.test.mjs` (24 assertions named `X7:`), `tests/unit/m8-dates.test.mjs`
 - [x] X8 recurring cards: a rule on a card makes the next one when it is done — `tests/browser/m8-dates.test.mjs` (57 assertions named `X8:`: by the tick, the menus, Space, a move into a list that completes its cards, "Move all cards to…"), `tests/unit/m8-dates.test.mjs`, `tests/unit/m8-many.test.mjs`
-- [x] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it — `tests/browser/m8-lanes.test.mjs` (71 assertions named `X9:`, by label with the canvas’s own part and by member with the real members part: Alice and Dana into Bob is Bob and Dana), `tests/browser/m8-scale.test.mjs` (5,024 cards in ten lanes), `tests/browser/m8-members.test.mjs`, `tests/unit/m8-canvas.test.mjs`
+- [x] X9 swimlanes: rows by label, member or none; dragging a card across rows changes it — `tests/browser/m8-lanes.test.mjs` (71 assertions named `X9:`, by label with the canvas’s own part and by member with the real members part: Alice and Dana into Bob is Bob and Dana), `tests/browser/m8-scale-lanes.test.mjs` (5,024 cards in ten lanes), `tests/browser/m8-members.test.mjs`, `tests/unit/m8-canvas.test.mjs`
 - [x] X10 multi-select: pick several cards by pointer and keyboard; move, label, assign, archive and drag them as one step — `tests/browser/m8-select.test.mjs` (194 assertions named `X10:`; the drag with a real pointer on the plain board and in lanes, real members from the sheet, real repeating cards), `tests/browser/m8-lanes.test.mjs` (13 more), `tests/unit/m8-select.test.mjs`, `tests/unit/m8-many.test.mjs`
-- [ ] X11 the extras together: outside changes, hostile text, keyboard alone, the three sizes and both themes
+- [x] X11 the extras together: outside changes, hostile text, keyboard alone, the three sizes and both themes — one board that carries every extra at once, in the built file: `tests/browser/m8-together-outside.test.mjs` (497 assertions named `X11:`: every change made in another tab or in the file while a picker, a menu, the dialog or a drag is open), `tests/browser/m8-together-text.test.mjs` (70: names and texts with markup, marks that turn the direction of writing, joined emoji, long words and odd values in every place that shows them; its list of known faults is empty), `tests/browser/m8-together-keys.test.mjs` (199: the keyboard alone, with the count of pointer events asserted to be zero, and what assistive technology is handed), `tests/browser/m8-together-sizes.test.mjs` (344: 360 by 740 with touch, 1280 by 800 and 2560 by 1285 in both themes and once with forced colours; nothing overlaps or leaves the window, every target under a finger has its size, every text on a cover its contrast)

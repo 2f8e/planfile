@@ -2,7 +2,11 @@
 
 Planfile is a project-management app that lives in one HTML file. The file holds the app and the data. Opening it in a browser shows the workspace; in Chrome or Edge the app writes changes back into the same file as you work, through the File System Access API. There is no server, no account and no install. To use a workspace on two devices, let an ordinary file-sync tool carry the file: when the file changes underneath a running app, the app merges instead of overwriting.
 
-**What is in this repository now.** The engine, and a plain workbench screen that exercises it. The product interface (boards with drag and drop, a card dialog, filters) is not here yet; it will be built on the API described in `docs/API.md`. The engine is:
+**What is in this repository now.** The engine, and the board built on it.
+
+The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. Boards made with the offidia kanban plugin can be imported. The engine's plain test bench is still there, as **Diagnostics** in the file menu. `docs/BOARD.md` is the contract the board's modules are written to.
+
+The engine is:
 
 - the file format, and a build that produces the single HTML file;
 - a record store with transactions, change events and undo;
@@ -10,7 +14,7 @@ Planfile is a project-management app that lives in one HTML file. The file holds
 - file persistence: linking to the file on disk, safe saves, noticing outside changes, drafts when saving is not possible, snapshots;
 - boot, schema migrations, and replacing the app code in an existing file;
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
-- the workbench and the test suite.
+- the workbench (the Diagnostics screen) and the test suite.
 
 Version 0.1.0, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
@@ -27,8 +31,10 @@ The build is deterministic: the same sources give the same bytes, and the build 
 
 1. Build.
 2. Open `dist/planfile.html` in Chrome or Edge. On Windows with the repository inside WSL, copy the file to a Windows drive first: a file under `\\wsl.localhost\…` cannot be linked.
-3. Click **Link file**, choose the file you just opened, and let the browser save changes to it when it asks. From then on every change is saved into it. (If you refuse, the status line says `needs-permission`, and **Reconnect** asks again.) Every build, and every test run, replaces `dist/planfile.html`: copy the file somewhere else before you put work into it.
-4. Add a board, a list and a few cards with the `+` buttons, reload the page, and the data is there.
+3. Click **Connect file** in the bar under the top of the page, choose the file you just opened, and let the browser save changes to it when it asks. From then on every change is saved into it, and the chip in the top bar says so. (If you refuse, the chip says **Saving paused**, and its menu has **Allow saving into** the file.) Every build, and every test run, replaces `dist/planfile.html`: copy the file somewhere else before you put work into it.
+4. Create a board, add a few cards, drag them about, reload the page, and the data is there. `?` lists the keyboard shortcuts.
+
+To put a newer build of the app into a file that already holds work, keep the file and replace the app in it: `node tools/planfile.mjs update-app <your file> --from dist/planfile.html` (make a copy of the file first).
 
 The same file can be opened in a text editor or changed with the command-line tool while the app has it open; the app picks the change up within about a second.
 
@@ -74,13 +80,14 @@ LICENSE                the MIT licence
 src/core/              pure logic, runs in Node and in the browser: stamps, ids, ordering keys, the registry
                        of record types, the file format, loading, the store, merge, migrations
 src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles
-src/app/               boot (main.js) and the workbench (workbench.js)
+src/app/               boot (main.js) and the workbench (workbench.js), the Diagnostics screen
+src/app/board/         the board: one module per part of the interface, and the actions each of them writes with
 src/css/               styles, joined in the order given by order.txt
 tools/build.mjs        the build
 tools/test.mjs         the test runner
 tools/planfile.mjs     the command-line tool
-tests/unit/            Node tests of src/core, the build and the command-line tool
-tests/browser/         Playwright tests of the built file
+tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
+tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
 docs/                  the documents below
 dist/                  build output, not committed
@@ -92,6 +99,7 @@ dist/                  build output, not committed
 | --- | --- |
 | `docs/FORMAT.md` | The file format: the data block, records, stamps, ordering keys, how copies merge. With a full example file. |
 | `docs/API.md` | The engine API, `window.planfile`: the store, the file engine, events, error codes. What an interface builds on. |
+| `docs/BOARD.md` | The board: the rules every module of it keeps, what each module offers the others, and what each feature does. |
 | `docs/AGENTS.md` | Changing a workspace from outside the app: the command-line tool, and editing by hand. |
 | `docs/MANUAL-TEST.md` | The checklist for real Chrome or Edge on Windows. |
 | `docs/DECISIONS.md` | Choices made where the specification was silent, and where the build departs from it. |
@@ -103,7 +111,16 @@ dist/                  build output, not committed
 
 Chrome and Edge on desktop save in place. Other browsers can open a workspace, edit into a draft, and download a copy.
 
-Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those two have. In any other browser the workbench says so, keeps unsaved changes as a draft in the browser's storage, and offers **Download copy**.
+Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those two have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+
+## What the tests do not prove
+
+The suite drives the built file in headless Chromium, and stands in for the browser's file picker with a file handle of its own. These were not checked by it, and are for a person to do:
+
+- real Chrome or Edge on Windows with the real file picker (`docs/MANUAL-TEST.md`);
+- a real phone or tablet: touch is tested with touches that the test makes, in a desktop browser of a phone's size;
+- a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
+- Firefox and Safari: the draft-and-download path is tested in Chromium with the file API taken away.
 
 ## Known risks
 
