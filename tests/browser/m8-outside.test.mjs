@@ -731,6 +731,7 @@ try {
     await kept(w, 'dialog-check-input', typed, '[page] checklist item being edited, the same item changed outside')
     await outside.page(w, [['remove', b1.k[2][2]]])
     t.eq([await B(A, 'count', 'dialog-check-input'), await B(A, 'sheets'), (await B(A, 'rows', 'dialog-check-item')).length], [0, ['card-dialog'], 2], '[page] checklist item being edited: the item is deleted outside; its input goes, the dialog stays')
+    t.eq(await inPage(A, () => Array.from(document.querySelectorAll('[data-test="dialog-check-draft"]')).map((el) => el.firstElementChild.textContent)), ['The item you were editing was deleted. What you typed is kept.'], 'what was typed into the item does not go with it: a line offers it as a new item')
     await calm(w, '[page] checklist item, the item deleted')
     await w.T('dialog-check-add').click()
     typed = await typeInto(w, 'dialog-check-new', 'x')
@@ -787,6 +788,126 @@ try {
     await calm(w, '[tab] dialog, the board on screen deleted')
     await settled(w)
     t.eq(await B(A, 'health'), { problems: 0, orphans: 0, quarantine: 0, errors: [] }, 'card dialog: after everything the store validates')
+  })
+
+  // =================================================================================================================
+  // (a2) The card dialog has to close under a checklist item that is being typed, a new one or one being edited: the
+  // board is archived elsewhere, or the card is deleted elsewhere. What was typed is kept for the card while the page
+  // lives, nothing of it is written, and a line offers it when the card is opened again.
+  // =================================================================================================================
+  scenario('card dialog: checklist text when the dialog closes under it', async () => {
+    const w = await world({ tab: true })
+    const A = w.A
+    const GONE = 'The card you had open was deleted'
+    const NEW = 'You have a checklist item that was not added.'
+    const EDITED = 'You were editing this item when the card closed.'
+    const ORPHAN = 'The item you were editing was deleted. What you typed is kept.'
+    const [c1, c2] = b1.c
+    const [k1, k2] = b1.k
+    const openCard = async (id) => {
+      await w.card(id).locator(q('card-title')).click()
+      await A.waitForSelector(q('card-dialog', id))
+    }
+    const texts = (card) => inPage(A, (card) => window.planfile.store.children(card, 'check').map((rec) => rec.text), card)
+    /** The lines that offer text again: [for a new item, under items], each as [item id or null, its words]. */
+    const lines = () =>
+      inPage(A, () =>
+        ['dialog-check-draft', 'dialog-check-kept'].map((name) =>
+          Array.from(document.querySelectorAll('[data-test="' + name + '"]'))
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => [el.closest('[data-test="dialog-check-item"]') ? el.closest('[data-test="dialog-check-item"]').getAttribute('data-id') : null, el.querySelector('span').textContent]),
+        ),
+      )
+    const at = () => inPage(A, () => [document.activeElement.getAttribute('data-test'), (document.activeElement.closest('[data-test="dialog-check-item"]') || document.activeElement.closest('[data-test="card-dialog"]')).getAttribute('data-id')])
+    /** The board comes back onto the screen through the switcher. */
+    const toBoard1 = async () => {
+      await w.T('board-picker').click()
+      await w.T('board-option', b1.id).click()
+      if (!(await until(A, () => window.__b.board() === 'Board 1'))) throw new Error('Board 1 did not come onto the screen')
+    }
+    /** Both at once: a new item half typed, and the item `itemId` being edited. */
+    const typeBoth = async (itemId, fresh, edited) => {
+      await w.T('dialog-check-add').click()
+      await typeInto(w, 'dialog-check-new', fresh, { arrows: false })
+      await w.T('dialog-check-item', itemId).locator(q('dialog-check-text')).click()
+      await typeInto(w, 'dialog-check-input', edited, { arrows: false })
+    }
+
+    // ---- the board is archived in the other tab, and brought back there ----
+    await openCard(c1)
+    await typeBoth(k1[1], 'Half an item', 'Second of mine')
+    await outside.tab(w, [['update', b1.id, { archived: true }]])
+    await see(A, 'sheets', [], [], '[tab] a new item half typed and an item being edited: the board is archived in the other tab; the dialog closes')
+    t.eq([await B(A, 'board'), (await B(A, 'toasts')).length, await texts(c1)], ['Board 2', 1, ['First', 'Second', 'Third']], 'the next board takes the screen and one toast says so; the items of the card are as they were')
+    await calm(w, '[tab] checklist text, the board archived')
+    await noToasts(w)
+    await outside.tab(w, [['update', b1.id, { archived: false }]])
+    await toBoard1()
+    await openCard(c1)
+    t.eq([await lines(), await B(A, 'count', 'dialog-check-new'), await B(A, 'count', 'dialog-check-input'), await w.T('dialog-check-item', k1[1]).locator(q('dialog-check-text')).textContent()], [[[[null, NEW]], [[k1[1], EDITED]]], 0, 0, 'Second'], 'the board is brought back and the card opened again: a line says that a new item was not added, and a line under the item that it was being edited; no field is open by itself, and the item shows what the store holds')
+    await w.T('dialog-check-resume').click()
+    t.eq(await B(A, 'field', 'dialog-check-new'), { value: 'Half an item', caret: [12, 12], focused: true, same: false }, '"Keep writing": the field for a new item holds what was typed, word for word, the caret at its end')
+    await A.keyboard.press('Enter')
+    if (!(await until(A, (card) => window.planfile.store.children(card, 'check').length === 4, c1))) throw new Error('the new item was not added')
+    await w.T('dialog-check-kept-resume').click()
+    t.eq(await B(A, 'field', 'dialog-check-input'), { value: 'Second of mine', caret: [14, 14], focused: true, same: false }, '"Keep editing": the field of the item holds what was typed into it')
+    await A.keyboard.press('Enter')
+    if (!(await until(A, (id) => window.planfile.store.get(id).text === 'Second of mine', k1[1]))) throw new Error('the item was not saved')
+    t.eq([await texts(c1), await lines()], [['First', 'Second of mine', 'Third', 'Half an item'], [[], []]], 'Enter in each writes it; no line is left')
+    await calm(w, 'checklist text taken up again', { wrote: ['local:Add checklist item', 'local:Edit checklist item'] })
+    await w.T('dialog-close').click()
+    await see(A, 'sheets', [], [], 'the dialog is closed')
+
+    // ---- the item that was being edited is itself deleted before the card is opened again ----
+    await openCard(c1)
+    await w.T('dialog-check-item', k1[2]).locator(q('dialog-check-text')).click()
+    await typeInto(w, 'dialog-check-input', 'Third of mine', { arrows: false })
+    await outside.page(w, [['update', b1.id, { archived: true }]])
+    await see(A, 'sheets', [], [], '[page] an item being edited: the board is archived; the dialog closes')
+    await calm(w, '[page] an item being edited, the board archived')
+    await noToasts(w)
+    await outside.page(w, [['remove', k1[2]], ['update', b1.id, { archived: false }]])
+    await toBoard1()
+    await openCard(c1)
+    t.eq(await lines(), [[[null, ORPHAN]], []], 'the item is deleted outside and the board brought back: what was typed into the item is offered as a new item, and the line says why')
+    await w.T('dialog-check-resume').click()
+    t.eq([(await B(A, 'field', 'dialog-check-new')).value, await B(A, 'count', 'dialog-check-orphan')], ['Third of mine', 1], 'the field for a new item holds it, under a line that says where it comes from')
+    await w.T('dialog-check-cancel').click()
+    await w.T('dialog-check-discard').click()
+    t.eq([await lines(), await at(), await texts(c1)], [[[], []], ['dialog-check-add', c1], ['First', 'Second of mine', 'Half an item']], '"Discard" drops it: no line, the focus on "Add an item", the card as it was')
+    await calm(w, 'an orphaned item text discarded')
+    await w.T('dialog-close').click()
+    await see(A, 'sheets', [], [], 'the dialog is closed again')
+
+    // ---- the card is deleted in the other tab, and brought back there ----
+    await openCard(c2)
+    await typeBoth(k2[0], 'New while it lasted', 'First of mine')
+    await outside.tab(w, [['remove', c2]])
+    await see(A, 'sheets', [], [], '[tab] a new item half typed and an item being edited: the card is deleted in the other tab; the dialog closes')
+    t.eq((await B(A, 'toasts')).map((x) => x[1]), [GONE], 'and a toast says why')
+    await calm(w, '[tab] checklist text, the card deleted')
+    await noToasts(w)
+    await inPage(w.B, async () => {
+      window.planfile.store.undo()
+      await window.planfile.file.saveNow()
+    })
+    await nudge(w, 'tab')
+    if (!(await until(A, (id) => !!window.planfile.store.get(id) && !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), c2, 20000))) throw new Error('the card never came back from the other tab')
+    t.eq(await texts(c2), ['First', 'Second', 'Third'], 'the other tab takes the deletion back: the card is there again, with its items as they were')
+    await openCard(c2)
+    t.eq([await lines(), await B(A, 'count', 'dialog-check-new'), await B(A, 'count', 'dialog-check-input')], [[[[null, NEW]], [[k2[0], EDITED]]], 0, 0], 'opened again, it offers both texts: the new item, and the one that was being typed into the first item')
+    await w.T('dialog-check-kept-resume').click()
+    t.eq((await B(A, 'field', 'dialog-check-input')).value, 'First of mine', 'the item\u2019s field holds what was typed')
+    await A.keyboard.press('Escape')
+    await w.T('dialog-check-resume').click()
+    t.eq((await B(A, 'field', 'dialog-check-new')).value, 'New while it lasted', 'and so does the field for a new item')
+    await A.keyboard.press('Escape')
+    t.eq([await lines(), await at(), await texts(c2)], [[[[null, NEW]], []], ['dialog-check-add', c2], ['First', 'Second', 'Third']], 'Escape in the item\u2019s field cancels that edit, as it always did; Escape in the new item keeps it for later, and the line is back')
+    await w.T('dialog-check-discard').click()
+    await calm(w, 'checklist text of a card that was deleted and brought back')
+    await w.T('dialog-close').click()
+    await settled(w)
+    t.eq(await B(A, 'health'), { problems: 0, orphans: 0, quarantine: 0, errors: [] }, 'checklist text: after everything the store validates')
   })
 
   // =================================================================================================================

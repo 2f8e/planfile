@@ -386,6 +386,7 @@ function installLab() {
       zone: 'action',
       label: 'Cover…',
       icon: 'image',
+      popup: 'menu', // what rows() opens is a menu
       can: (card) => value(card, 'done') !== true,
       run(cardId, btn) {
         say('run made-cover', cardId, btn.getAttribute('data-test'))
@@ -395,7 +396,7 @@ function installLab() {
     'template-on': { key: 'template-on', order: 60, zone: 'action', label: 'Make template', icon: 'copy', can: (card) => value(card, 'template') !== true, run: (cardId) => write('Make template', cardId, { template: true }) },
     'template-off': { key: 'template-off', order: 61, zone: 'action', label: 'Stop being a template', icon: 'copy', can: (card) => value(card, 'template') === true, run: (cardId) => write('Stop being a template', cardId, { template: false }) },
     'made-members': { key: 'made-members', order: 70, zone: 'action', label: 'Members…', icon: 'user', run() {} },
-    link: { key: 'link', order: 80, zone: 'action', label: 'Copy link', icon: 'link', readOnly: true, run: (cardId, btn) => say('run link', cardId, btn.getAttribute('data-test')) },
+    link: { key: 'link', order: 80, zone: 'action', label: 'Copy link', icon: 'link', readOnly: true, popup: true, run: (cardId, btn) => say('run link', cardId, btn.getAttribute('data-test')) },
     print: { key: 'print', order: 90, zone: 'action', label: HOSTILE, icon: 'file', readOnly: true, can: () => true, run() {} },
     // ---- parts that stand in for the dialog's own pieces ----
     range: range('range'),
@@ -643,6 +644,12 @@ const standIns = (page, on) =>
       }
     }
   }, [HOOKS, on])
+/** The words of the line that offers a new checklist item which was typed and not added, or null when there is none. */
+const keptLine = (page) =>
+  inPage(page, () => {
+    const line = Array.from(document.querySelectorAll('[data-test="dialog-check-draft"]')).find((el) => el.getClientRects().length > 0)
+    return line ? line.querySelector('span').textContent : null
+  })
 const calls = (page) =>
   inPage(page, () => {
     const made = window.__calls
@@ -798,13 +805,62 @@ try {
     await window.__t.saved()
   }, FILE)
   await page.waitForSelector(q('card-tile') + '[data-id="' + ids.rich + '"]')
-  await standIns(page, true)
-  await log(page)
   tidy = async () => {
     await page.keyboard.press('Escape') // a popover or an input that was left open
     await reset()
     await L(page, 'product')
   }
+
+  // Before the stand-ins take the place of the pickers: the dialog with the real popovers of the product.
+  await scenario('what a button of the dialog says that it opens', async () => {
+    // Judged here: what the dialog makes itself. That is the list in the head, its own boxes and every button of the
+    // Actions column, the ones it makes for the actions of parts included (a part says `popup`, the dialog sets the
+    // attribute). What a part builds for itself inside its own box (`dialog-part`) is its module's to get right: it
+    // is named in the words of the assertion and not judged.
+    const NOT_A_PARTS = ':not(' + q('dialog-part') + ' *)'
+    const saying = () =>
+      inPage(page, () =>
+        Array.from(document.querySelectorAll('[data-test="card-dialog"] [aria-haspopup]'))
+          .filter((el) => el.getClientRects().length > 0 && !el.disabled)
+          .map((el) => [el.getAttribute('data-test'), el.getAttribute('aria-haspopup'), !!el.closest('[data-test="dialog-part"]')]),
+      )
+    /** Press each of them that the dialog made: [name, what it says, the role of what opened, aria-expanded]. */
+    const pressed = async (list) => {
+      const told = []
+      for (const [name, says, theirs] of list) {
+        if (theirs) continue
+        const btn = page.locator(q('card-dialog') + ' ' + q(name) + NOT_A_PARTS)
+        await btn.click()
+        await page.waitForSelector('.pf-pop')
+        told.push([name, says, await inPage(page, () => document.querySelector('.pf-pop').getAttribute('role')), await btn.getAttribute('aria-expanded')])
+        await page.keyboard.press('Escape')
+        await until(page, () => !document.querySelector('.pf-pop'))
+      }
+      return told
+    }
+    const wrong = (told) => told.filter(([, says, opens, expanded]) => says !== opens || !['dialog', 'menu'].includes(says) || expanded !== 'true')
+    const names = (told) => told.map((x) => x[0])
+    const words = (list) => list.map(([name, says]) => name + ' ' + says).join(', ') || 'none'
+
+    await L(page, 'set', []) // no part of another module: the dialog's own boxes and actions
+    await openBy(ids.plain)
+    const alone = await pressed(await saying())
+    await reset()
+    await L(page, 'product') // as the product makes it: with the actions the dialog makes for the parts of the modules
+    await openBy(ids.plain)
+    const all = await saying()
+    const told = await pressed(all)
+    const quiet = await inPage(page, () => ['dialog-act-duplicate', 'dialog-act-archive', 'dialog-title', 'dialog-done', 'dialog-close'].map((name) => document.querySelector('[data-test="' + name + '"]').getAttribute('aria-haspopup')))
+    t.eq(
+      [wrong(alone), names(alone), wrong(told), ['dialog-list', 'dialog-labels', 'dialog-act-labels', 'dialog-act-members', 'dialog-act-due', 'dialog-act-cover', 'dialog-act-move'].filter((name) => !names(told).includes(name)), quiet, await B(page, 'count', 'card-dialog'), await log(page)],
+      [[], ['dialog-list', 'dialog-labels', 'dialog-due', 'dialog-act-labels', 'dialog-act-due', 'dialog-act-move'], [], [], [null, null, null, null, null], 1, []],
+      'every button the dialog makes that says it opens something (aria-haspopup) says what: the role of the popover that a click on it opens, "dialog" for a picker and never "true", which announces a menu. With no part of another module those are the list in the head, the boxes Labels and Due date and the actions Labels, Due date and Move; in the product also the actions it makes for Members, Dates and Cover; a button that opens nothing says nothing (' + words(told) + '; built by parts inside their own boxes and not judged here: ' + words(all.filter((x) => x[2])) + ')',
+    )
+    await reset()
+  })
+
+  await standIns(page, true)
+  await log(page)
 
   await scenario('opening, looking, closing', async () => {
     t.eq([await inPage(page, () => typeof window.__hooks.openCard), await B(page, 'count', 'card-dialog')], ['function', 0], 'the dialog sets the hook openCard, and nothing is open at first')
@@ -1153,11 +1209,13 @@ try {
     await page.keyboard.type('left unfinished')
     await page.keyboard.press('Escape')
     t.eq([await B(page, 'count', 'dialog-check-new'), await B(page, 'count', 'card-dialog'), await B(page, 'focus'), await log(page)], [0, 1, ['dialog-check-add', ids.rich], []], 'Escape closes the input only, and adds nothing')
+    t.eq(await keptLine(page), 'You have a checklist item that was not added.', 'and a line above "Add an item" says that there is one that was not added')
     await T('dialog-check-add').click()
     t.eq((await B(page, 'field', 'dialog-check-new')).value, 'left unfinished', 'what was typed and not added is there when the input is opened again')
     await page.keyboard.press('Control+a')
     await page.keyboard.press('Backspace')
     await T('dialog-check-cancel').click()
+    t.eq([await keptLine(page), await B(page, 'focus')], [null, ['dialog-check-add', ids.rich]], 'a field that is closed empty leaves nothing to keep: the line is gone')
 
     // reordering with the pointer
     const order = async () => (await checksOf(page, ids.rich)).map((x) => x[0])
@@ -1370,6 +1428,7 @@ try {
     t.eq([await B(page, 'count', 'card-dialog'), await log(page)], [0, []], 'and only the third closes the dialog; nothing was written')
     // no Escape handler is left behind, however the dialog was closed
     await openBy(ids.victim)
+    t.eq([await keptLine(page), await B(page, 'count', 'dialog-check-new'), await B(page, 'visible', 'dialog-desc-draft')], ['You have a checklist item that was not added.', 0, true], 'what was typed is not lost with the dialog: when the card is opened again a line offers the new item, as one offers the description; no field is open by itself')
     await T('dialog-desc-resume').click()
     await T('dialog-title').click()
     await page.keyboard.type('Deleted from elsewhere')
@@ -1383,6 +1442,71 @@ try {
     t.eq([n1 - n0, n2 - n1, await log(page)], [0, 1, []], 'an Escape that closes an edit goes no further; after the dialog was closed by a click beside it with an editor open, Escape is nobody\'s again')
     await openBy(ids.victim)
     await T('dialog-desc-discard').click()
+    await T('dialog-check-discard').click()
+    t.eq([await keptLine(page), await B(page, 'focus'), await log(page)], [null, ['dialog-check-add', ids.victim], []], '"Discard" drops the new item that was kept; the focus goes to "Add an item"')
+    await reset()
+  })
+
+  await scenario('a new checklist item that was not added is kept for its card', async () => {
+    const id = ids.plain
+    const texts = () => inPage(page, (id) => window.planfile.store.children(id, 'check').map((rec) => rec.text), id)
+    await openBy(id)
+    await T('dialog-check-add').click()
+    await page.keyboard.type('Buy milk')
+    await T('dialog-close').click()
+    await closed()
+    t.eq([await log(page), await B(page, 'toasts'), await texts()], [[], [], []], 'the dialog is closed with a new item half typed: nothing is written, nothing is said')
+    await openBy(ids.keys)
+    t.eq(await keptLine(page), null, 'another card is not offered it')
+    await reset()
+    await openBy(id)
+    t.eq([await keptLine(page), await B(page, 'count', 'dialog-check-new'), await B(page, 'focus')], ['You have a checklist item that was not added.', 0, ['card-dialog', id]], 'its own card is, when it is opened again: a line with "Keep writing" and "Discard"')
+
+    // a read-only workspace offers nothing that writes; what is kept is still there afterwards
+    await inPage(page, () => {
+      window.__was = window.__ctx.frozen
+      window.__ctx.frozen = () => true
+      window.__ctx.schedule()
+    })
+    await until(page, () => window.__b.count('dialog-check-add') === 0)
+    t.eq([await keptLine(page), await B(page, 'count', 'dialog-check-resume')], [null, 0], 'in a read-only workspace the line is not shown')
+    await inPage(page, () => {
+      window.__ctx.frozen = window.__was
+      window.__ctx.schedule()
+    })
+    await until(page, () => window.__b.count('dialog-check-add') === 1)
+
+    // by keyboard: Tab to "Keep writing", Enter, type on, Enter
+    await tabTo('dialog-check-resume')
+    await page.keyboard.press('Enter')
+    t.eq([await B(page, 'field', 'dialog-check-new'), await keptLine(page)], [{ value: 'Buy milk', focused: true, caret: [8, 8] }, null], '"Keep writing" opens the field with what was typed, the caret at its end; the line has done its work')
+    await page.keyboard.type(' today')
+    await page.keyboard.press('Enter')
+    await until(page, (id) => window.planfile.store.children(id, 'check').length === 1, id)
+    t.eq([await texts(), await log(page), (await B(page, 'field', 'dialog-check-new')).value], [['Buy milk today'], ['local:Add checklist item'], ''], 'Enter adds it, in one transaction')
+    await page.keyboard.press('Escape')
+    t.eq([await keptLine(page), await B(page, 'focus')], [null, ['dialog-check-add', id]], 'once it is on the card nothing is kept')
+
+    // "Duplicate" hands the dialog to the copy: what was being typed stays with the card it was typed for
+    await T('dialog-check-add').click()
+    await page.keyboard.type('For the original')
+    await T('dialog-act-duplicate').click()
+    await until(page, (id) => window.__b.dlg() && window.__b.dlg().id !== id, id)
+    const copy = (await B(page, 'dlg')).id
+    t.eq([await keptLine(page), await B(page, 'count', 'dialog-check-new'), await inPage(page, (id) => window.planfile.store.children(id, 'check').map((rec) => rec.text), copy)], [null, 0, ['Buy milk today']], 'the copy has the items of the card and not the one that was being typed')
+    await reset()
+    await inPage(page, () => void window.planfile.store.undo()) // the copy
+    await until(page, (id) => !window.planfile.store.get(id), copy)
+    await inPage(page, () => void window.planfile.store.undo()) // the item
+    await until(page, (id) => window.planfile.store.children(id, 'check').length === 0, id)
+    await reset() // the toasts of the two, and the log
+    await openBy(id)
+    t.eq(await keptLine(page), 'You have a checklist item that was not added.', 'the card it was typed for still has it')
+    await T('dialog-check-resume').click()
+    t.eq((await B(page, 'field', 'dialog-check-new')).value, 'For the original', 'word for word')
+    await page.keyboard.press('Escape')
+    await T('dialog-check-discard').click()
+    t.eq([await keptLine(page), await texts(), await log(page)], [null, [], []], 'and "Discard" leaves the card as it was')
     await reset()
   })
 
@@ -1665,6 +1789,7 @@ try {
     await L(page, 'set', ['made-cover-act', 'link'])
     await openBy(p1)
     t.eq((await L(page, 'zones')).action, ['labels', 'due', 'made-cover', 'move', 'duplicate', 'archive', 'link'], 'two actions of parts among the dialog\'s own, one of them for a read-only workspace too')
+    t.eq(await inPage(page, () => ['made-cover', 'link', 'labels', 'duplicate'].map((name) => document.querySelector('[data-test="dialog-act-' + name + '"]').getAttribute('aria-haspopup'))), ['menu', null, 'dialog', null], 'an action part says with `popup` what its button opens ("dialog" or "menu", the role of the popover), and the dialog puts that on the button it makes; any other word is not passed on')
     await inPage(page, () => {
       window.__was = window.__ctx.frozen
       window.__ctx.frozen = () => true
@@ -2202,6 +2327,42 @@ try {
     await p.keyboard.press('Enter')
     await until(p, () => window.__b.dlg().items.length === 6)
     t.eq([(await checksOf(p, ids.rich)).length, await inPage(p, () => window.__log.slice())], [6, ['local:Add checklist item']], 'and it works there: an item is added')
+    await d.reset()
+
+    // What a finger lands on in the head and under it is 40 px high or more.
+    await d.openHook(ids.plain)
+    await d.T('dialog-check-add').click()
+    await p.keyboard.type('Half an item')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector(q('dialog-check-draft'))
+    const tall = () =>
+      inPage(p, () => {
+        const dlg = document.querySelector('[data-test="card-dialog"]')
+        const at = (name) => dlg.querySelector('[data-test="' + name + '"]')
+        const seen = (el) => el.getClientRects().length > 0
+        const high = (el) => Math.round(el.getBoundingClientRect().height * 10) / 10
+        const list = at('dialog-list')
+        const values = Array.from(dlg.querySelectorAll('button.pf-dlg-value')).filter(seen)
+        return {
+          title: high(at('dialog-title') || at('dialog-title-input')),
+          row: Math.round(at('dialog-where').getBoundingClientRect().top - dlg.getBoundingClientRect().top),
+          list: [high(list), list.clientHeight],
+          values: [values.length >= 2, values.filter((el) => high(el) < 40).map((el) => el.getAttribute('data-test') + ' ' + high(el))],
+          links: Array.from(dlg.querySelectorAll('.pf-dlg-note .pf-dlg-link')).filter(seen).map((el) => high(el) >= 40),
+        }
+      })
+    const still = await tall()
+    await d.T('dialog-title').click()
+    await p.waitForSelector(q('dialog-title-input'))
+    const typing = await tall()
+    await p.keyboard.press('Escape')
+    await p.waitForSelector(q('dialog-title'))
+    t.eq(
+      [still.title, typing.title >= 40, typing.row - still.row <= 2, still.list, still.values, still.links],
+      [40, true, true, [40, 24], [true, []], [true, true]],
+      'a finger: the title of one line is 40 px high and so is the field it is edited in, which does not push the line under it down by more than a mouse sees; the name of the list is a target of 40 px around its pill of 24; every box of the row under the head is 40 px or more, and so are the two links of a line that offers text again',
+    )
+    await d.T('dialog-check-discard').click()
     await d.reset()
   })
 

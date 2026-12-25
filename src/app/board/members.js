@@ -800,7 +800,7 @@ export function mountMembers(ctx) {
       }
     },
   })
-  ctx.parts.dialog.push({ key: 'members', order: 15, zone: 'action', label: 'Members', icon: 'user', run: (cardId, buttonEl) => openPicker(cardId, buttonEl) })
+  ctx.parts.dialog.push({ key: 'members', order: 15, zone: 'action', label: 'Members', icon: 'user', popup: 'dialog', run: (cardId, buttonEl) => openPicker(cardId, buttonEl) })
 
   // The card menu: "Members…", under "Labels…" (20) and above "Dates…" (30). The picker takes the place of the
   // menu, on the tile of the card. Through the hook, like the rows of the board's own pickers: no hook, no row.

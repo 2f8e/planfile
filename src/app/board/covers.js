@@ -228,7 +228,7 @@ export function mountCovers(ctx) {
 
   // ---- where the picker is asked for: the Actions column of the dialog, and the card menu ----
 
-  ctx.parts.dialog.push({ key: 'cover', order: 25, zone: 'action', label: 'Cover', icon: 'image', can: (card) => !!card, run: (cardId, buttonEl) => open(cardId, buttonEl) })
+  ctx.parts.dialog.push({ key: 'cover', order: 25, zone: 'action', label: 'Cover', icon: 'image', popup: 'dialog', can: (card) => !!card, run: (cardId, buttonEl) => open(cardId, buttonEl) })
 
   ctx.parts.cardMenu.push({
     key: 'cover',

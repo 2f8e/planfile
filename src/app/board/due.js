@@ -438,7 +438,7 @@ export function mountDue(ctx) {
         }
       },
     },
-    { key: 'dates', zone: 'action', replaces: 'due', order: 20, label: 'Dates', icon: 'calendar', can: () => !!ctx.hooks.duePicker, run: pickFor },
+    { key: 'dates', zone: 'action', replaces: 'due', order: 20, label: 'Dates', icon: 'calendar', popup: 'dialog', can: () => !!ctx.hooks.duePicker, run: pickFor },
   )
 
   // ---- the next card of a repeating one: said when it was made, whoever finished the card ----

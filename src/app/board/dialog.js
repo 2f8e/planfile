@@ -5,7 +5,10 @@
 // The store changes underneath an open dialog (rule 2). So the dialog is built once and then brought in line with
 // the store on every paint: each part is redrawn only when what it shows has changed, and an open input (the
 // title, the description, a checklist item, "add an item") is an element that no repaint rebuilds, so its text,
-// caret and focus survive. When the card is deleted the dialog closes.
+// caret and focus survive. When the card is deleted the dialog closes. Text that was typed and is neither saved nor
+// thrown away by the one who typed it is kept for its card while the page lives, and a line offers it again when
+// the card is opened: a description, a new checklist item, and a checklist item that was being edited when the
+// dialog had to close under it.
 //
 // Other modules: this one sets ctx.hooks.openCard(cardId, fromEl). It calls labelPicker, duePicker and movePicker
 // (cardId, anchorEl) and archiveCards([cardId]) when they are there, and shows no control for a hook that is
@@ -30,6 +33,7 @@ const DRAG_SLOP = 4 // px a pressed checklist item travels before it is being dr
 const EDGE = 56 // px from the top or bottom of the window where a dragged item scrolls the dialog
 const ZONES = ['top', 'meta', 'main', 'action']
 const LAST = 100 // the place of a part that names none: after the dialog's own pieces
+const POPUPS = ['dialog', 'menu'] // what a button can say it opens (aria-haspopup): the role of that popover
 
 /** A moment for people: "Dec 24, 2026, 9:30 AM", in the words of the device. */
 const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -119,6 +123,10 @@ function arrange(box, kids) {
 export function mountDialog(ctx) {
   const { store, layers, state } = ctx
   const drafts = new Map() // card id → { text, base }: a description that was typed and neither saved nor discarded
+  // card id → { add, orphan, items }: checklist text that was typed and neither written nor discarded. `add` is a
+  // new item that was not added (`orphan`: it was typed into an item that is gone); `items` holds, by item id, what
+  // was being typed into an item when the dialog had to close under it.
+  const typed = new Map()
   let open = null // the dialog on screen
   let settle = null // the card whose dialog just closed: the next paint sees to it that the focus is somewhere
   let lastOrigin = '' // where the last change came from
@@ -165,8 +173,7 @@ export function mountDialog(ctx) {
     let offEscape = null
     let title = null // the field while the title is being edited
     let desc = null // { input, form, theirs, base } while the description is being edited
-    let adding = null // { input, form } while "add an item" is open
-    let addDraft = ''
+    let adding = null // { input, form, note } while "add an item" is open
     let drag = null // a checklist item in flight
     const rows = new Map() // checklist item id → its row
     const scroller = () => body.parentNode || body
@@ -220,7 +227,7 @@ export function mountDialog(ctx) {
     const titleBox = h('h2', { class: 'pf-dlg-title-box' }, titleBtn)
     const numEl = h('span', { class: 'pf-num pf-dlg-num', test: 'dialog-num' })
     const whereText = h('span', { test: 'dialog-where' })
-    const listBtn = h('button', { type: 'button', class: 'pf-dlg-list', test: 'dialog-list', 'aria-haspopup': 'true', onclick: () => pick('movePicker', listBtn) })
+    const listBtn = h('button', { type: 'button', class: 'pf-dlg-list', test: 'dialog-list', 'aria-haspopup': 'dialog', onclick: () => pick('movePicker', listBtn) })
     const boardEl = h('span', { test: 'dialog-board' })
     const closeBtn = button('', { class: 'pf-icon-btn', test: 'dialog-close', icon: 'x', label: 'Close', onclick: () => shut() })
     const head = h('header', { class: 'pf-dlg-head' }, tickBtn, h('div', { class: 'pf-dlg-heading' }, titleBox, h('div', { class: 'pf-dlg-where' }, numEl, whereText, listBtn, boardEl)), closeBtn)
@@ -314,8 +321,8 @@ export function mountDialog(ctx) {
      * that it is the box of a part of another module (ctx.parts.dialog), not one of the dialog's own.
      */
     const field = (name, key, el, part) => h('div', { class: 'pf-dlg-field', test: part && 'dialog-part', 'data-zone': part && 'meta', 'data-key': key }, h('h3', { class: 'pf-dlg-label' }, name), el)
-    const labelsBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-labels', 'aria-haspopup': 'true', onclick: () => pick('labelPicker', labelsBtn) })
-    const dueBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-due', 'aria-haspopup': 'true', onclick: () => pick('duePicker', dueBtn) })
+    const labelsBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-labels', 'aria-haspopup': 'dialog', onclick: () => pick('labelPicker', labelsBtn) })
+    const dueBtn = h('button', { type: 'button', class: 'pf-dlg-value', test: 'dialog-due', 'aria-haspopup': 'dialog', onclick: () => pick('duePicker', dueBtn) })
     const labelsField = field('Labels', 'labels', labelsBtn)
     const dueField = field('Due date', 'due', dueBtn)
     const meta = h('div', { class: 'pf-dlg-meta', test: 'dialog-meta' })
@@ -521,13 +528,49 @@ export function mountDialog(ctx) {
     const itemsEl = h('ul', { class: 'pf-dlg-items', test: 'dialog-check-list' })
     const allHidden = h('p', { class: 'pf-dlg-note pf-dlg-body', test: 'dialog-check-allhidden' }, 'Everything on this checklist is ticked.')
     const addBtn = button('Add an item', { class: 'pf-btn pf-dlg-add-open', test: 'dialog-check-add', icon: 'plus', onclick: openAdd })
+    const addKeptText = h('span', null)
+    const addKept = h(
+      'p',
+      { class: 'pf-dlg-note', test: 'dialog-check-draft' },
+      addKeptText,
+      button('Keep writing', { class: 'pf-dlg-link', test: 'dialog-check-resume', onclick: openAdd }),
+      button('Discard', { class: 'pf-dlg-link', test: 'dialog-check-discard', onclick: discardAdd }),
+    )
     const addBox = h('div', { class: 'pf-dlg-add' })
     const checkSec = section('checks', 'Checklist', 'dialog-check-section', 'checklist', [countEl, h('div', { class: 'pf-dlg-tools' }, hideBtn, clearBtn)], progress, itemsEl, allHidden, addBox)
 
     const shownIds = () => Array.from(itemsEl.children).map((el) => el.getAttribute('data-id'))
 
+    // ---- checklist text that was typed and not written: kept for the card (`typed`), and offered again ----
+
+    /** What is kept for the card on show: `{ add, orphan, items }`. */
+    const keptHere = () => typed.get(id) || { add: '', orphan: false, items: new Map() }
+    const keptFor = (itemId) => {
+      const text = keptHere().items.get(itemId)
+      return text === undefined ? null : text
+    }
+    /** Change what is kept for the card on show. An entry that holds nothing goes; the checklist is drawn again. */
+    function keep(change) {
+      const kept = keptHere()
+      change(kept)
+      if (!kept.add.trim()) Object.assign(kept, { add: '', orphan: false })
+      if (kept.add || kept.items.size) typed.set(id, kept)
+      else typed.delete(id)
+      seen.checks = null
+    }
+    /**
+     * The item that `text` was being typed into is gone. What was typed is not: it becomes the new item that is
+     * being written, after what that holds already, and a line says so.
+     */
+    function orphan(text) {
+      const had = adding ? adding.input.value : keptHere().add
+      const now = had.trim() ? had.replace(/\s+$/, '') + ' ' + text : text
+      if (adding) adding.input.value = now
+      keep((kept) => Object.assign(kept, { add: now, orphan: true }))
+    }
+
     function makeRow(itemId) {
-      const row = { id: itemId, rec: null, frozen: null, input: null }
+      const row = { id: itemId, rec: null, frozen: null, input: null, base: '', kept: null, keptLine: null }
       row.grip = h('span', { class: 'pf-dlg-grip', test: 'dialog-check-grip', title: 'Drag to reorder (Alt+Up and Alt+Down do the same)', 'aria-hidden': 'true' }, icon('grip'))
       row.box = h('input', {
         type: 'checkbox',
@@ -561,6 +604,35 @@ export function mountDialog(ctx) {
       row.text.disabled = frozen
       row.grip.hidden = frozen
       row.del.hidden = frozen
+      // What was being typed into this item when the dialog had to close: offered again, unless the item says it now.
+      row.kept = keptFor(row.id)
+      if (row.kept !== null && row.kept === text) {
+        keep((kept) => kept.items.delete(row.id))
+        row.kept = null
+      }
+      setRow(row)
+    }
+
+    /** What stands in a row beside its box: the field while the item is edited, else its text and the line of what is kept. */
+    function setRow(row) {
+      if (row.input) return arrange(row.main, [row.input])
+      const offer = row.kept !== null && !row.frozen
+      if (offer && !row.keptLine) {
+        row.keptLine = h(
+          'p',
+          { class: 'pf-dlg-note pf-dlg-item-kept', test: 'dialog-check-kept' },
+          h('span', null, 'You were editing this item when the card closed.'),
+          button('Keep editing', { class: 'pf-dlg-link', test: 'dialog-check-kept-resume', onclick: () => startItem(row) }),
+          button('Discard', { class: 'pf-dlg-link', test: 'dialog-check-kept-discard', onclick: () => discardKept(row) }),
+        )
+      }
+      arrange(row.main, offer ? [row.text, row.keptLine] : [row.text])
+    }
+
+    function discardKept(row) {
+      keep((kept) => kept.items.delete(row.id))
+      refresh()
+      if (onScreen(row.text)) row.text.focus() // the button that was pressed is gone
     }
 
     function startItem(row) {
@@ -577,28 +649,39 @@ export function mountDialog(ctx) {
           event.preventDefault()
           endItem(row, true)
         },
+        // Leaving the field saves. Not when it is left because the dialog goes from under it (the browser tells a
+        // field that is being taken out of the page that it lost the focus): then what was typed is kept.
         onblur: () => {
-          if (!painting && row.input === input && input.isConnected) endItem(row, true)
+          if (!painting && row.input === input && input.isConnected) endItem(row, whereabouts().lost ? 'keep' : true)
         },
       })
-      input.value = store.value(rec, 'text') || ''
+      const was = keptFor(row.id)
+      row.base = store.value(rec, 'text') || ''
+      input.value = was === null ? row.base : was
+      if (was !== null) keep((kept) => kept.items.delete(row.id)) // what was typed lives in the field from here on
+      row.kept = null
       row.input = input
-      fill(row.main, input)
+      setRow(row)
       input.focus()
-      input.select()
+      if (was === null) input.select()
+      else setCaret(input, input.value.length, input.value.length) // to go on writing where it stopped
       edit(input, () => endItem(row, false))
     }
 
-    /** Close the field of an item. An empty text is refused: the item keeps the one it has. */
+    /**
+     * Close the field of an item. An empty text is refused: the item keeps the one it has. With `save` 'keep' nothing
+     * is written: the dialog has to close under the field, and what was typed into it is kept for the card.
+     */
     function endItem(row, save) {
       const input = row.input
       if (!input) return
       row.input = null
       unedit(input)
       const hadFocus = document.activeElement === input
-      fill(row.main, row.text)
+      if (save === 'keep' && input.value.trim() && input.value !== row.base) keep((kept) => kept.items.set(row.id, input.value))
+      setRow(row)
       if (hadFocus && alive && row.el.isConnected) row.text.focus()
-      if (save) did('Edit checklist item', () => renameCheckItem(store, row.id, input.value))
+      if (save === true) did('Edit checklist item', () => renameCheckItem(store, row.id, input.value))
       if (alive) refresh()
     }
 
@@ -644,10 +727,12 @@ export function mountDialog(ctx) {
           submitAdd(lines)
         },
       })
-      input.value = addDraft
+      input.value = keptHere().add
+      const note = h('p', { class: 'pf-dlg-note', test: 'dialog-check-orphan' }, 'The item you were editing was deleted. What you typed is here, to add as a new item.')
       const form = h(
         'div',
         { class: 'pf-dlg-add-form', test: 'dialog-check-form' },
+        note,
         input,
         h(
           'div',
@@ -663,22 +748,44 @@ export function mountDialog(ctx) {
           button('', { class: 'pf-icon-btn', test: 'dialog-check-cancel', icon: 'x', label: 'Cancel', onclick: () => closeAdd(true) }),
         ),
       )
-      adding = { input, form }
-      fill(addBox, form)
+      adding = { input, form, note }
+      drawAdd(false)
       input.focus()
+      setCaret(input, input.value.length, input.value.length)
       edit(form, () => closeAdd(true))
     }
 
-    /** Close "add an item". What was typed and not added is there again when it is opened the next time. */
+    /**
+     * Close "add an item". Nothing is asked and nothing is lost: what was typed and not added stays with this card,
+     * also when the dialog closes, and a line offers it again ("Keep writing", "Discard").
+     */
     function closeAdd(refocus) {
       const was = adding
       if (!was) return
       adding = null
       unedit(was.form)
-      addDraft = was.input.value.trim() ? was.input.value : ''
+      keep((kept) => (kept.add = was.input.value))
       const inside = was.form.contains(document.activeElement)
-      fill(addBox, !ctx.frozen() && addBtn)
+      drawAdd(ctx.frozen())
       if (refocus && inside && alive && onScreen(addBtn)) addBtn.focus()
+    }
+
+    function discardAdd() {
+      keep((kept) => (kept.add = ''))
+      refresh()
+      if (onScreen(addBtn)) addBtn.focus() // the button that was pressed is gone
+    }
+
+    /** What stands under the items: the field for a new one, or the button that opens it, under the line of what is kept. */
+    function drawAdd(frozen) {
+      const kept = keptHere()
+      if (frozen) return fill(addBox)
+      if (adding) {
+        adding.note.hidden = !kept.orphan
+        return arrange(addBox, [adding.form])
+      }
+      addKeptText.textContent = kept.orphan ? 'The item you were editing was deleted. What you typed is kept.' : 'You have a checklist item that was not added.'
+      arrange(addBox, kept.add ? [addKept, addBtn] : [addBtn])
     }
 
     /** Add the texts as items, in one transaction; the field stays open for the next one. */
@@ -695,6 +802,7 @@ export function mountDialog(ctx) {
         input.value = before // nothing was added: give the text back
         return
       }
+      keep((kept) => (kept.add = '')) // what was kept is on the card now
       if (made.length > 1) undoToast(made.length + ' items added', 'check-added')
       refresh()
       adding.form.scrollIntoView({ block: 'nearest' })
@@ -796,11 +904,22 @@ export function mountDialog(ctx) {
     function drawChecks(frozen) {
       const items = store.children(id, 'check')
       const hide = state.get('hideChecked') === true
+      // What was being typed into an item that is no longer on this card becomes a new item being written.
+      for (const [itemId, text] of Array.from(keptHere().items)) {
+        if (items.some((rec) => rec.id === itemId)) continue
+        keep((kept) => kept.items.delete(itemId))
+        orphan(text)
+      }
+      for (const row of rows.values()) {
+        if (!row.input || items.some((rec) => rec.id === row.id)) continue
+        if (row.input.value.trim() && row.input.value !== row.base) orphan(row.input.value)
+      }
       if (!moved('checks', [frozen, hide, ...items])) return
       const done = items.filter((rec) => store.value(rec, 'done') === true).length
       const percent = items.length ? Math.round((done / items.length) * 100) : 0
-      // An item that is being edited stays on show though it was ticked elsewhere and ticked items are hidden.
-      const shown = items.filter((rec) => !hide || store.value(rec, 'done') !== true || (rows.has(rec.id) && rows.get(rec.id).input))
+      // An item that is being edited stays on show though it was ticked elsewhere and ticked items are hidden; so
+      // does one with text that is kept for it.
+      const shown = items.filter((rec) => !hide || store.value(rec, 'done') !== true || (rows.has(rec.id) && rows.get(rec.id).input) || keptFor(rec.id) !== null)
       countEl.textContent = done + '/' + items.length
       countEl.title = done + ' of ' + items.length + ' done'
       countEl.hidden = !items.length
@@ -835,13 +954,12 @@ export function mountDialog(ctx) {
       for (const rec of shown) {
         let row = rows.get(rec.id)
         if (!row) rows.set(rec.id, (row = makeRow(rec.id)))
-        if (row.rec !== rec || row.frozen !== frozen) drawRow(row, rec, frozen)
+        if (row.rec !== rec || row.frozen !== frozen || row.kept !== keptFor(rec.id)) drawRow(row, rec, frozen)
         const here = itemsEl.children[at]
         if (here !== row.el) place(itemsEl, row.el, here || null)
         at++
       }
-      if (frozen) fill(addBox)
-      else if (!adding && addBox.firstChild !== addBtn) fill(addBox, addBtn)
+      drawAdd(frozen)
 
       if (active && active.isConnected && document.activeElement !== active) {
         active.focus({ preventScroll: true }) // its row was moved
@@ -860,12 +978,15 @@ export function mountDialog(ctx) {
     /**
      * A button of the Actions column. `run(button)` is handed the button itself: the anchor of what it opens. Its
      * name is 'dialog-act-' and `name`: the key, or for a part that stands in for an action the key of that action,
-     * so that what presses the dialog's own button presses the part that took its place.
+     * so that what presses the dialog's own button presses the part that took its place. `popup` is what the button
+     * opens, for those who cannot see it: 'dialog' (a picker) or 'menu'; nothing for an action that just acts.
      */
-    const action = (key, text, glyph, run, name = key) => {
-      const btn = button(text, { class: 'pf-btn pf-wide', test: 'dialog-act-' + name, icon: glyph, 'data-key': key, onclick: () => run(btn) })
+    const action = (key, text, glyph, run, name = key, popup = null) => {
+      const btn = button(text, { class: 'pf-btn pf-wide', test: 'dialog-act-' + name, icon: glyph, 'data-key': key, 'aria-haspopup': POPUPS.includes(popup) ? popup : null, onclick: () => run(btn) })
       return btn
     }
+    /** An action of the dialog that opens the picker of another module: a popover that is a dialog. */
+    const picker = (key, text, glyph, hook) => action(key, text, glyph, (btn) => pick(hook, btn), key, 'dialog')
     const hooked = (hook) => (card, list, frozen) => !frozen && !!ctx.hooks[hook]
     const sideLabel = h('h3', { class: 'pf-dlg-label' }, 'Actions')
     const side = h('aside', { class: 'pf-dlg-side', test: 'dialog-actions', 'aria-label': 'Card actions' }, sideLabel)
@@ -884,7 +1005,6 @@ export function mountDialog(ctx) {
       id = copy
       for (const row of rows.values()) row.el.remove()
       rows.clear()
-      addDraft = ''
       state.set({ openCardId: id })
       titleBtn.focus() // first: the button that was pressed may not be there for the copy
       stage()
@@ -945,9 +1065,9 @@ export function mountDialog(ctx) {
       { zone: 'meta', key: 'due', order: 20, box: dueField, draw: drawDue },
       { zone: 'main', key: 'description', order: 10, box: descSec, draw: drawDesc },
       { zone: 'main', key: 'checklist', order: 20, box: checkSec, draw: (card, frozen) => drawChecks(frozen) },
-      { zone: 'action', key: 'labels', order: 10, box: action('labels', 'Labels', 'tag', (btn) => pick('labelPicker', btn)), can: hooked('labelPicker') },
-      { zone: 'action', key: 'due', order: 20, box: action('due', 'Due date', 'calendar', (btn) => pick('duePicker', btn)), can: hooked('duePicker') },
-      { zone: 'action', key: 'move', order: 30, box: action('move', 'Move', 'move', (btn) => pick('movePicker', btn)), can: hooked('movePicker') },
+      { zone: 'action', key: 'labels', order: 10, box: picker('labels', 'Labels', 'tag', 'labelPicker'), can: hooked('labelPicker') },
+      { zone: 'action', key: 'due', order: 20, box: picker('due', 'Due date', 'calendar', 'duePicker'), can: hooked('duePicker') },
+      { zone: 'action', key: 'move', order: 30, box: picker('move', 'Move', 'move', 'movePicker'), can: hooked('movePicker') },
       { zone: 'action', key: 'duplicate', order: 40, box: action('duplicate', 'Duplicate', 'copy', duplicate), can: (card, list, frozen) => !frozen && !!list && store.value(list, 'archived') !== true },
       { zone: 'action', key: 'archive', order: 50, box: action('archive', 'Archive', 'archive', archive), can: (card, list, frozen) => !frozen && !!ctx.hooks.archiveCards && store.value(card, 'archived') !== true },
     ]
@@ -981,7 +1101,7 @@ export function mountDialog(ctx) {
           // An action that stands in has the button name of the action it replaces: the dialog makes the button, so
           // the part cannot carry that name itself as a box can. No other button can have it: the key of a piece
           // stays taken in its zone while a part stands in for it (planParts).
-          entry.box = action(part.key, label, part.icon, (btn) => ctx.act(label, () => part.run(api.cardId, btn), words), entry.stood ? entry.stood.key : part.key)
+          entry.box = action(part.key, label, part.icon, (btn) => ctx.act(label, () => part.run(api.cardId, btn), words), entry.stood ? entry.stood.key : part.key, part.popup)
           entry.can = (card, list, frozen) => (!frozen || part.readOnly === true) && (typeof part.can !== 'function' || part.can(card))
           return true
         }
@@ -1070,31 +1190,41 @@ export function mountDialog(ctx) {
 
     // ---- the whole dialog ----
 
-    /** Close what is open inside the dialog: a title or an item being typed is saved, a description is kept as a draft. */
-    function settleEdits() {
+    /**
+     * Close what is open inside the dialog: a title or an item being typed is saved, a description and a new item
+     * are kept as drafts. When the dialog closes `under` the user (the card or its board went), an item that was
+     * being edited is not written either: what was typed is kept for it.
+     */
+    function settleEdits(under) {
       endDrag(false)
       endTitle(true)
-      for (const row of Array.from(rows.values())) endItem(row, true)
+      for (const row of Array.from(rows.values())) endItem(row, under ? 'keep' : true)
       endDesc(true)
       closeAdd(false)
     }
 
-    /** Bring the dialog in line with the store. Cheap when nothing it shows has changed. */
-    function refresh() {
-      if (!alive || painting) return
+    /** Where the card on show is now, and whether the dialog can stay: not when the card or its board went. */
+    function whereabouts() {
       const card = cardOf(id)
       const found = card && store.get(store.value(card, 'list'))
       const list = found && found.type === 'list' ? found : null
       const parent = list && store.get(store.value(list, 'board'))
       const board = parent && parent.type === 'board' ? parent : null
       const went = !!home && home.open && !boardOpen(home.board) // the board the card was on is archived, or gone
-      if (!card || (went && (!board || board.id === home.board))) {
+      return { card, list, board, went, lost: !card || (went && (!board || board.id === home.board)) }
+    }
+
+    /** Bring the dialog in line with the store. Cheap when nothing it shows has changed. */
+    function refresh() {
+      if (!alive || painting) return
+      const { card, list, board, went, lost: gone } = whereabouts()
+      if (gone) {
         // The card was deleted, or its board was archived under it, here or elsewhere: the dialog does not stay
         // behind, over another board. One toast says why: the dialog's, unless that has been said already. It has
         // after an undo, and when the board that went was the one on screen: src/app/board/boards.js says then
-        // which board went and which is shown instead (not when another workspace was loaded). A description
-        // that was being typed is kept as a draft (closing does that): should the card come back, the text is
-        // offered again.
+        // which board went and which is shown instead (not when another workspace was loaded). A description, a
+        // new checklist item or an item that was being typed is kept as a draft (closing does that), and nothing
+        // of it is written: should the card come back, the text is offered again.
         const quiet = lastOrigin === 'undo' || lastOrigin === 'redo' || (went && home.shown && lastOrigin !== 'load')
         shut()
         if (!quiet) layers.toast(!card ? 'The card you had open was deleted' : 'The board of the card you had open was ' + (board ? 'archived' : 'deleted'), { kind: 'note', key: 'card-gone' })
@@ -1134,7 +1264,7 @@ export function mountDialog(ctx) {
 
     function closing() {
       alive = false // from here on nothing is redrawn and no focus is moved
-      settleEdits()
+      settleEdits(whereabouts().lost) // whoever closes it: the dialog itself, or the board that takes the screen
       if (offEscape) offEscape()
       offEscape = null
     }
