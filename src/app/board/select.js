@@ -30,7 +30,7 @@
 // records: it never drives the picker of a single card. The keyboard gets to the bar with the key a (and back to
 // its card with the same key), or by the row "N cards selected…" in the menu of a selected card.
 import { moveCards, setCardsDone } from './actions.js'
-import { cardsInView, dueFrom, dueOf, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from './actions-select.js'
+import { cardsInView, dueFrom, dueOf, duePlan, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from './actions-select.js'
 import { button, fill, h, icon, isTextField } from './dom.js'
 import { boardsOf, cardsOf, listsOf, pickBoard } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
@@ -705,7 +705,11 @@ export function mountSelect(ctx) {
     })
   }
 
-  /** "Due date…": a day, and a time of it or none, for all the cards; or no date. Start dates and repeat rules stay. */
+  /**
+   * "Due date…": a day, and a time of it or none, for all the cards; or no date. Each card is written as the popover
+   * "Dates" would write it (actions-dates.js): a card that starts after the day is left out, which the toast says,
+   * and a repeat rule goes with its due date. Start dates stay.
+   */
   function openDue() {
     const touched = { date: false, time: false }
     let shown // the date the fields were filled from
@@ -737,10 +741,14 @@ export function mountSelect(ctx) {
       const ids = ctx.selection.ids()
       closeView(true)
       if (!ids.length) return
+      const plan = duePlan(store, ids, value) // (read before the step: the cards it leaves out, the rules that go)
       const did = attempt(value === null ? 'Remove the due dates' : 'Set the due date', () => setCardsDue(store, ids, value))
       if (!did) return
-      if (did.length) say(value === null ? 'Due date removed from ' + cards(did.length) : 'Due date set for ' + cards(did.length))
-      else nothing(value === null ? 'None of those cards has a due date' : ids.length === 1 ? 'That card has this due date already' : 'Those cards have this due date already')
+      const late = plan.late.length
+      const stopped = plan.todo.filter((pair) => pair[1].recur === null).length
+      if (!did.length) nothing(late ? 'No due date was set: ' + (late === 1 ? '1 card starts' : late + ' cards start') + ' after that date' : value === null ? 'None of those cards has a due date' : ids.length === 1 ? 'That card has this due date already' : 'Those cards have this due date already')
+      else if (value === null) say('Due date removed from ' + cards(did.length) + (!stopped ? '' : did.length === 1 ? '. It no longer repeats.' : stopped === did.length ? '. They no longer repeat.' : '. ' + stopped + ' of them no longer repeat' + (stopped === 1 ? 's.' : '.')))
+      else say('Due date set for ' + cards(did.length) + (!late ? '' : late === 1 ? '. 1 was left out: it starts after that date.' : '. ' + late + ' were left out: they start after that date.'))
     }
 
     function refresh() {

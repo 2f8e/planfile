@@ -10,6 +10,10 @@
 // A card's `labels` and `assignees` are written from the raw set, ids of deleted records included: deleting a
 // label leaves its id on the cards, so that one undo brings it back everywhere (the head of actions-labels.js says
 // why), and a write that dropped those ids would undo that.
+//
+// A due date is written to each card as the dates module writes it to one (src/app/board/actions-dates.js,
+// `setDates`): the rules for it are there and nowhere else, and `datesPatch` says what they come to for a card.
+import { datesPatch, startsAfter } from './actions-dates.js'
 import { cardsOf, listsOf, matches } from './model.js'
 
 const DUE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/
@@ -156,19 +160,37 @@ export function setCardsMember(store, ids, memberId, on) {
 }
 
 /**
+ * What one due date for all the cards (`due` as `dueFrom` gives it; null: none) comes to for each of them, by the
+ * rules of the dates module: `{ todo, late }`. Nothing is written.
+ *   todo   [[id, patch]]: the cards whose due date changes, each with the fields `setDates` would write to it: the
+ *          due date, and the repeat rule where that goes with its due date or forgets the day of the month it aimed at
+ *   late   the ids of the cards that are left out because their start date lies after `due`
+ * A card that has that due date already (or, for null, has none) is in neither.
+ */
+export function duePlan(store, ids, due) {
+  const plan = { todo: [], late: [] }
+  for (const id of new Set(ids)) {
+    const card = live(store, id, 'card')
+    if (!card || store.value(card, 'due') === due) continue
+    const write = datesPatch(store, id, { due })
+    if (write) plan.todo.push([id, write.patch])
+    else if (startsAfter(store.value(card, 'start'), due)) plan.late.push(id)
+  }
+  return plan
+}
+
+/**
  * "Set due date of 3 cards" (`due` as `dueFrom` gives it) or "Remove due date of 3 cards" (`due` null); for one
- * card "Set due date", "Remove due date". Start dates and repeat rules stay as each card has them.
- * → the ids of the cards that changed; [] when each already has that date, or `due` is no such value.
+ * card "Set due date", "Remove due date". Each card is written as the dates module writes one (`duePlan`): a card
+ * that starts after `due` is left as it is, and a repeat rule goes with its due date. Start dates stay.
+ * → the ids of the cards that changed; [] when none did, or `due` is no such value.
  */
 export function setCardsDue(store, ids, due) {
   if (due !== null && (typeof due !== 'string' || !DUE.test(due) || dueFrom(due.slice(0, 10), due.slice(11)) !== due)) return []
-  const todo = [...new Set(ids)].filter((id) => {
-    const card = live(store, id, 'card')
-    return !!card && store.value(card, 'due') !== due
-  })
+  const { todo } = duePlan(store, ids, due)
   if (!todo.length) return []
   store.tx((due === null ? 'Remove due date' : 'Set due date') + (todo.length === 1 ? '' : ' of ' + todo.length + ' cards'), (t) => {
-    for (const id of todo) t.update(id, { due })
+    for (const [id, patch] of todo) t.update(id, patch)
   })
-  return todo
+  return todo.map(([id]) => id)
 }

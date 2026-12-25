@@ -376,8 +376,10 @@ selection as those of a collapsed list do.
   is a stop for Tab.
 - For several cards the bar of `select.js` has pickers of its own, built from the store's records: "Labels…",
   "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`) and
-  "Due date…" (a day and a time for all of them, or none; start dates and repeat rules are left as each card has
-  them). It never drives a single-card picker.
+  "Due date…" (a day and a time for all of them, or none). It never drives a single-card picker. A due date is
+  written to each card as `setDates` would write it to one (`datesPatch` of `actions-dates.js` says what that is,
+  without writing), all in one transaction: a card that starts after the day is left as it is, and the toast says
+  how many were left out and why; a repeat rule goes with its due date; start dates stay.
 
 **Swimlanes**, as built (`lists.js`, `drag.js`; the rules that need no page are in `actions-canvas.js`, with unit
 tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m8-lanes.test.mjs`).

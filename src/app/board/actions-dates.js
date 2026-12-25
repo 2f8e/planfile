@@ -241,3 +241,20 @@ export function setDates(store, cardId, dates = {}) {
   store.tx(label, (t) => t.update(cardId, patch))
   return store.version !== before
 }
+
+/**
+ * What `setDates` would write, without writing it: `{ label, patch }`, the label of its transaction and the fields
+ * it gives the card; null where it writes nothing (where it answers false). For an action that sets the dates of
+ * several cards in ONE transaction of its own: no transaction opens inside another, and the rules above (a rule
+ * lives with its due date, no start after the due date) are to stay in this one place. `setDates` runs here on a
+ * store that only reads, and that notes what it is handed to write.
+ */
+export function datesPatch(store, cardId, dates) {
+  let plan = null
+  const note = (label, patch) => {
+    plan = { label, patch }
+  }
+  const reading = { get: (id) => store.get(id), value: (rec, field) => store.value(rec, field), version: 0, tx: (label, fn) => fn({ update: (id, patch) => note(label, patch) }) }
+  setDates(reading, cardId, dates)
+  return plan
+}

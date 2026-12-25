@@ -21,8 +21,8 @@
 // in swimlanes; how the gap moves and where a drop lands is tested where the canvas is (m8-canvas, m8-lanes).
 //
 // For work on the test: M8_ONLY=<text> runs only the scenarios whose name holds the text; M8_SHOTS=<folder> writes
-// the screenshots there (the scenarios "sizes …" and "covers …", and one or two of "drag in swimlanes", "members"
-// and "repeating").
+// the screenshots there (the scenarios "sizes …" and "covers …", and one or two of "drag in swimlanes", "members",
+// "repeating" and "due dates by the rule of the dates module").
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -281,7 +281,9 @@ async function scenario(name, fn) {
 // swimlanes in a workspace without members, a board of repeating cards, and a board of covered cards ----
 const EVIL = '<img src=x onerror="window.__pwned=1">'
 const clip = (text) => (text.length > 40 ? text.slice(0, 39) + '…' : text) // as a toast names a record
-const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+// (Counted from the moment the test started, not from the moment of the call: a run that goes on past midnight
+// still means the same days by `day(2)` in a scenario as the fixtures did when they were made.)
+const day = (n) => new Date(startedAt + n * 86400000).toISOString().slice(0, 10)
 // The repeat rules are the ones the dates module offers under "Repeat" (src/app/board/actions-dates.js).
 const WEEKLY = REPEATS.find((choice) => choice.key === 'weekly').rule
 const FORTNIGHTLY = REPEATS.find((choice) => choice.key === 'two-weeks').rule
@@ -714,7 +716,7 @@ try {
     t.eq(await S(p, 'toasts'), [['note', 'Those cards have this due date already', null]], 'and a note says why')
     await d.T('select-due').click()
     await step(p, 'X10: "Remove due date" takes the date from all three in one transaction', () => d.T('select-due-remove').click(), ['local:Remove due date of 3 cards'])
-    t.eq([await S(p, 'fields', three, ['due']), await S(p, 'fields', [ids.d3], ['start', 'recur']), await S(p, 'toasts')], [[[null], [null], [null]], [[day(1), RECUR]], [['info', 'Due date removed from 3 cards', 'Undo']]], 'no card has a due date; start date and repeat rule are still there')
+    t.eq([await S(p, 'fields', three, ['due']), await S(p, 'fields', [ids.d3], ['start', 'recur']), await S(p, 'toasts')], [[[null], [null], [null]], [[day(1), null]], [['info', 'Due date removed from 3 cards. 1 of them no longer repeats.', 'Undo']]], 'X10: no card has a due date, and the repeat rule of the card that had one went with its date, as the dates module has it; the toast says so; the start date is still there')
     await d.T('select-due').click()
     t.eq(await S(p, 'count', 'select-due-remove'), 0, 'with no date among the cards "Remove due date" is not offered')
     await step(p, '"Set" without a date writes nothing', () => d.T('select-due-save').click(), [])
@@ -1167,6 +1169,63 @@ try {
     await step(p, 'X10: one Undo takes all of it back', () => d.press('Control+z'), ['undo:Move 3 cards'])
     await count(doing, 4)
     t.eq([await S(p, 'cards', doing), await S(p, 'cards', done), await S(p, 'fields', [r1, r2], ['done', 'recur'])], [[r1, p1, r2, p2], [x1], [[false, WEEKLY], [false, FORTNIGHTLY]]], 'every card is where it was, and the two repeat as before')
+  })
+
+  // ---- "Due date…" writes what the popover "Dates" would write to each card (src/app/board/actions-dates.js): a
+  // due date is not set before the start date of a card, and a repeat rule goes with its due date ----
+  await scenario('due dates by the rule of the dates module', async () => {
+    const p = await open(await wide(), '/m8-select-repeat.html')
+    const d = drive(p)
+    const { r1, p1, r2 } = again.ids
+    const three = [r1, p1, r2]
+    const dates = (list) => S(p, 'fields', list, ['start', 'due', 'recur'])
+    const HAD = [[null, again.dates.r1.due, WEEKLY], [null, null, null], [again.dates.r2.start, again.dates.r2.due, FORTNIGHTLY]]
+    const early = later(again.dates.r2.start, -2) // two days before the third card starts; none of the three is due that day
+    t.eq(await dates(three), HAD, 'a card that repeats weekly, a plain one, and one that repeats every two weeks and starts in four days')
+    for (const id of three) await d.ctrl(id)
+
+    // a day before the start date of one of the three, with the pointer
+    await d.T('select-due').click()
+    await d.T('select-due-date').fill(early)
+    await step(p, 'X10: "Set" with a day before the start date of one of three cards gives it to the two others in ONE transaction', () => d.T('select-due-save').click(), ['local:Set due date of 2 cards'])
+    await see(p, 'toasts', [], [['info', 'Due date set for 2 cards. 1 was left out: it starts after that date.', 'Undo']], 'X10: ONE toast says how many cards got the date, how many were left out and why, and offers Undo')
+    t.eq([await dates(three), await S(p, 'ids'), await S(p, 'count', 'select-due-pop')], [[[null, early, WEEKLY], [null, early, null], HAD[2]], three, 0], 'X10: the two are due that day (the weekly one keeps its rule); the card that starts later is as it was, start date, due date and rule; the three are still selected')
+    await shot(p, 'x10-due-left-out')
+    await step(p, 'X10: Undo in that toast takes the date from both again: one step', () => d.toast('Due date set for 2 cards').locator(q('toast-action')).click(), ['undo:Set due date of 2 cards'])
+    t.eq(await dates(three), HAD, 'every card has the dates it had')
+
+    // a day before the start date of the only card that is selected, by the keyboard alone
+    await d.T('select-clear').click()
+    await d.card(r2).focus()
+    await d.press('x')
+    await see(p, 'ids', [], [r2], 'X selects the card that starts in four days')
+    await d.press('a')
+    await see(p, 'focus', [], 'select-move', 'A goes to the bar')
+    t.ok(await d.walk('Tab', 'select-due', 6), 'Tab reaches "Due date…"')
+    await d.press('Enter')
+    await see(p, 'count', ['select-due-pop'], 1, 'Enter opens its picker')
+    t.eq([await S(p, 'focus'), await S(p, 'text', 'select-due-title'), await S(p, 'value', 'select-due-date'), await S(p, 'value', 'select-due-time')], ['select-due-date', 'Due date of 1 card', again.dates.r2.due.slice(0, 10), again.dates.r2.due.slice(11)], 'the keyboard is on the date, which is the due date of the card, with its time of day')
+    await d.T('select-due-date').fill(early)
+    await step(p, 'X10: Enter with a day before the start date of the card writes nothing', () => d.press('Enter'), [])
+    await see(p, 'toasts', [], [['note', 'No due date was set: 1 card starts after that date', null]], 'X10: a note says why nothing was set, and offers no Undo')
+    t.eq([await dates([r2]), await S(p, 'count', 'select-due-pop'), await S(p, 'focus')], [[HAD[2]], 0, 'select-due'], 'X10: the card is as it was; the keyboard is on "Due date…"')
+    await d.press('Enter')
+    await see(p, 'count', ['select-due-pop'], 1, 'Enter opens the picker again')
+    await d.T('select-due-date').fill(again.dates.r2.start)
+    await step(p, 'X10: the day the card starts on is no day before its start: Enter sets it', () => d.press('Enter'), ['local:Set due date'])
+    t.eq([await dates([r2]), await S(p, 'toasts')], [[[again.dates.r2.start, again.dates.r2.start + again.dates.r2.due.slice(10), FORTNIGHTLY]], [['info', 'Due date set for 1 card', 'Undo']]], 'the card is due on the day it starts, at the time of day it had, and repeats as before')
+    await step(p, 'one Undo', () => d.press('Control+z'), ['undo:Set due date'])
+
+    // "Remove due date": the repeat rule of a card goes with its due date, in the same step
+    await d.ctrl(r1)
+    await d.ctrl(p1)
+    t.eq([await S(p, 'ids'), await dates(three)], [three, HAD], 'the three are selected again, with the dates they had')
+    await d.T('select-due').click()
+    await step(p, 'X10: "Remove due date" takes the date from the two cards that have one, in ONE transaction', () => d.T('select-due-remove').click(), ['local:Remove due date of 2 cards'])
+    await see(p, 'toasts', [], [['info', 'Due date removed from 2 cards. They no longer repeat.', 'Undo']], 'X10: ONE toast says it, and that the cards no longer repeat, with Undo')
+    t.eq(await dates(three), [[null, null, null], [null, null, null], [again.dates.r2.start, null, null]], 'X10: in that step the repeat rule of each went with its due date, as the popover "Dates" has it for one card; the start date stays')
+    await step(p, 'X10: one Undo gives each card its due date and its rule back together', () => d.press('Control+z'), ['undo:Remove due date of 2 cards'])
+    t.eq([await dates(three), await S(p, 'ids')], [HAD, three], 'every card is as it was, and the three are still selected')
   })
 
   // ---- a cover that fills its tile (the covers module): the tile keeps its fill, and the mark can still be seen ----

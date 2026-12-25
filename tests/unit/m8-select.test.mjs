@@ -11,7 +11,8 @@ import { emptyData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, addList, createBoard, moveCards, setCardsDone } from '../../src/app/board/actions.js'
-import { cardsInView, cardsWord, dueFrom, dueOf, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from '../../src/app/board/actions-select.js'
+import { datesPatch, setDates } from '../../src/app/board/actions-dates.js'
+import { cardsInView, cardsWord, dueFrom, dueOf, duePlan, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from '../../src/app/board/actions-select.js'
 import { cardsOf, listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-select')
@@ -195,7 +196,7 @@ const names = (cards) => cards.map((card) => card.title).join('')
   })
   fresh()
   t.eq([setCardsDue(store, [a, b, c], '2027-02-01T09:30'), fresh(), field(store, 'due', a, b, c)], [[a, b, c], ['local:Set due date of 3 cards:3'], ['2027-02-01T09:30', '2027-02-01T09:30', '2027-02-01T09:30']], 'X10: setCardsDue: a day and a time for all of them in ONE transaction')
-  t.eq([field(store, 'start', a, b, c), store.value(store.get(a), 'recur')], [['2027-01-02', '2027-01-03', null], { every: 1, unit: 'week' }], 'X10: start dates and repeat rules stay as each card has them')
+  t.eq([field(store, 'start', a, b, c), store.value(store.get(a), 'recur')], [['2027-01-02', '2027-01-03', null], { every: 1, unit: 'week' }], 'X10: a later due date leaves the start dates, and the repeat rule of a card that has one, as they are')
   t.eq([setCardsDue(store, [a, b, c], '2027-02-01T09:30'), fresh()], [[], []], 'X10: setCardsDue with nothing to do makes no transaction')
   store.undo()
   t.eq(field(store, 'due', a, b, c), ['2027-01-05', null, null], 'X10: one undo gives each card the date it had')
@@ -210,6 +211,102 @@ const names = (cards) => cards.map((card) => card.title).join('')
   fresh()
   t.eq([setCardsDue(store, [c], null), fresh()], [[c], ['local:Remove due date:1']], 'one card: "Remove due date"')
   t.eq([setCardsDue(store, [a], '2027-02-30'), setCardsDue(store, [a], 'soon'), setCardsDue(store, [a], '2027-02-01T25:00'), setCardsDue(store, [a], undefined), setCardsDue(store, [a], 20270201), setCardsDue(store, ['c_nope'], '2027-02-01'), setCardsDue(store, [], '2027-02-01'), fresh()], [[], [], [], [], [], [], [], []], 'nothing thrown and no transaction for a date there is not, a card that is gone, no cards')
+}
+
+// ---- the due date of several cards is written as the dates module writes one (src/app/board/actions-dates.js) ----
+const WEEK = { unit: 'week', every: 1 }
+const MONTH_31 = { unit: 'month', every: 1, day: 31 }
+/** Five cards: monthly on the 31st and stopped short in February; weekly with a start date; a start date alone; a due date alone; a rule without a due date. */
+function dated() {
+  const made = open()
+  made.store.tx('Fixture', (tx) => {
+    tx.update(made.a, { due: '2027-02-28', recur: MONTH_31 })
+    tx.update(made.b, { start: '2027-03-10', due: '2027-03-12', recur: WEEK })
+    tx.update(made.c, { start: '2027-03-10' })
+    tx.update(made.d, { due: '2027-03-01' })
+    tx.update(made.e, { recur: WEEK })
+  })
+  made.fresh()
+  return made
+}
+const datesOf = (store, ...ids) => ids.map((id) => ['start', 'due', 'recur'].map((name) => store.value(store.get(id), name)))
+
+// datesPatch says what setDates writes, and writes nothing
+{
+  const cases = [
+    ['a', { due: null }, 'the due date goes: the rule goes with it'],
+    ['a', { due: '2027-03-15' }, 'the due date moves to another day of the month: the rule forgets the day it aimed at'],
+    ['a', { due: '2027-02-28T10:00' }, 'the same day with a time of day: the rule keeps its day'],
+    ['b', { due: '2027-03-20' }, 'a later due date: nothing but the date'],
+    ['b', { due: '2027-03-05' }, 'a due date before the start date: refused'],
+    ['b', { due: '2027-03-12' }, 'the due date the card has: nothing to write'],
+    ['b', { start: '2027-03-20' }, 'a start date after the due date: refused'],
+    ['b', { recur: null }, '"Never"'],
+    ['c', { due: '2027-03-09' }, 'a card without a due date, a day before its start date: refused'],
+    ['c', { due: '2027-03-10' }, 'the day it starts on'],
+    ['e', { due: null }, 'a rule without a due date goes when the due date is "removed"'],
+    ['e', { due: '2027-04-01' }, 'a rule without a due date stays when a due date comes'],
+    ['d', { due: 'soon' }, 'no date'],
+    ['d', {}, 'nothing asked'],
+    ['nope', { due: '2027-04-01' }, 'a card that is gone'],
+  ]
+  const told = []
+  const want = []
+  for (const [key, dates, why] of cases) {
+    const made = dated()
+    const { store, fresh } = made
+    const id = made[key] || 'c_nope'
+    const version = store.version
+    const plan = datesPatch(store, id, dates)
+    const quiet = [store.version === version, fresh()]
+    const before = store.get(id) ? datesOf(store, id)[0] : null
+    const did = setDates(store, id, dates)
+    const said = fresh()
+    const after = store.get(id) ? datesOf(store, id)[0] : null
+    // what setDates did, read from the store: the label of its transaction and the fields that are not what they were
+    const wrote = did ? { label: said[0].split(':')[1], patch: Object.fromEntries(['start', 'due', 'recur'].map((name, i) => [name, after[i]]).filter((pair, i) => JSON.stringify(pair[1]) !== JSON.stringify(before[i]))) } : null
+    told.push([why, quiet, plan])
+    want.push([why, [true, []], wrote])
+  }
+  t.eq(told, want, 'X10: datesPatch gives the label and the fields that setDates writes for a card, null where it writes nothing, and writes nothing itself (' + cases.length + ' cases)')
+  t.eq(
+    [told[0][2], told[1][2], told[4][2], told[8][2], told[10][2]],
+    [{ label: 'Remove due date', patch: { due: null, recur: null } }, { label: 'Set due date', patch: { due: '2027-03-15', recur: { unit: 'month', every: 1 } } }, null, null, { label: 'Remove repeat', patch: { recur: null } }],
+    'and those are: the rule goes with the due date, forgets its day when the date moves, and no due date before a start date',
+  )
+}
+
+// set: the cards that start after the day are left out, the others are written as setDates writes them
+{
+  const { store, fresh, a, b, c, d, e } = dated()
+  const all = [a, b, c, d, e]
+  const had = datesOf(store, ...all)
+  t.eq([duePlan(store, all, '2027-03-05').late, duePlan(store, all, '2027-03-05').todo.map((pair) => pair[0]), fresh()], [[b, c], [a, d, e], []], 'X10: duePlan: the cards that start after the day are told apart from the cards that get it; nothing is written')
+  t.eq([setCardsDue(store, all, '2027-03-05'), fresh()], [[a, d, e], ['local:Set due date of 3 cards:3']], 'X10: setCardsDue: a day before the start date of two of five cards is set on the three others in ONE transaction')
+  t.eq(datesOf(store, ...all), [[null, '2027-03-05', { unit: 'month', every: 1 }], had[1], had[2], [null, '2027-03-05', null], [null, '2027-03-05', WEEK]], 'X10: the two that start later are as they were, start date, due date and rule; the monthly card forgot the 31st it aimed at, as setDates has it')
+  t.eq([setCardsDue(store, [b, c], '2027-03-05'), duePlan(store, [b, c], '2027-03-05').late, fresh()], [[], [b, c], []], 'X10: a day before the start date of every card makes no transaction')
+  store.undo()
+  t.eq(datesOf(store, ...all), had, 'X10: one undo gives every card the dates and the rule it had')
+  fresh()
+  t.eq([setCardsDue(store, [b, c], '2027-03-10'), fresh(), datesOf(store, b, c)], [[b, c], ['local:Set due date of 2 cards:2'], [['2027-03-10', '2027-03-10', WEEK], ['2027-03-10', '2027-03-10', null]]], 'the day a card starts on is no day before its start')
+  // a card whose start date lies after the due date it has (a file edited by hand): it is not "left out" of the date it has
+  store.tx('Fixture', (tx) => tx.update(d, { start: '2027-05-10', due: '2027-05-01' }))
+  fresh()
+  t.eq([setCardsDue(store, [d], '2027-05-01'), duePlan(store, [d], '2027-05-01').late, setCardsDue(store, [d], '2027-05-05'), duePlan(store, [d], '2027-05-05').late, fresh()], [[], [], [], [d], []], 'a card that has the date already is not left out of it; another day before its start date is refused')
+}
+
+// remove: the rule of a card goes with its due date, in the same transaction
+{
+  const { store, fresh, a, b, c, d, e } = dated()
+  const all = [a, b, c, d, e]
+  const had = datesOf(store, ...all)
+  t.eq([setCardsDue(store, [...all, 'c_nope', a], null), fresh()], [[a, b, d], ['local:Remove due date of 3 cards:3']], 'X10: setCardsDue null: the cards that have a due date lose it in ONE transaction')
+  t.eq(datesOf(store, ...all), [[null, null, null], ['2027-03-10', null, null], had[2], [null, null, null], had[4]], 'X10: the repeat rule of each went with its due date in that step, as setDates has it; start dates stay, and a card without a due date is not written at all')
+  t.eq(duePlan(store, all, null), { todo: [], late: [] }, 'nothing is left to remove, and removing leaves no card out')
+  store.undo()
+  t.eq(datesOf(store, ...all), had, 'X10: one undo gives each card its due date and its rule back together')
+  fresh()
+  t.eq([setCardsDue(store, [b], null), fresh(), datesOf(store, b)], [[b], ['local:Remove due date:1'], [['2027-03-10', null, null]]], 'one card: "Remove due date", the label of the single action')
 }
 
 // ---- what the bar relies on in actions.js ----
