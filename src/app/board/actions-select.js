@@ -13,10 +13,11 @@
 //
 // A due date is written to each card as the dates module writes it to one (src/app/board/actions-dates.js,
 // `setDates`): the rules for it are there and nowhere else, and `datesPatch` says what they come to for a card.
-import { datesPatch, startsAfter } from './actions-dates.js'
+import { datesPatch, isDate, startsAfter } from './actions-dates.js'
 import { cardsOf, listsOf, matches } from './model.js'
 
 const DUE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/
+const NAME_MAX = 40 // characters of a name that a toast quotes
 
 const live = (store, id, type) => {
   const rec = typeof id === 'string' ? store.get(id) : undefined
@@ -28,6 +29,25 @@ const daysIn = (year, month) => (month === 2 ? (year % 4 === 0 && (year % 100 !=
 /** "card" or "3 cards". */
 export function cardsWord(n) {
   return n === 1 ? 'card' : n + ' cards'
+}
+
+/**
+ * A name as a toast quotes it: whole, or its first characters and the mark that it was cut (40 in all). The cut lies
+ * between two characters as a reader sees them: never through half a character, and never through an emoji that
+ * joiners hold together (cut after its first part, a family of four would be quoted as a man).
+ */
+export function clip(text) {
+  if (text.length <= NAME_MAX) return text
+  let out = ''
+  try {
+    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      if (part.index + part.segment.length >= NAME_MAX) break
+      out += part.segment
+    }
+  } catch (err) {
+    out = '' // no segmenter here: by code point, below
+  }
+  return (out || text.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')) + '…'
 }
 
 // ---- what can be selected ----
@@ -83,6 +103,26 @@ export function rangeOf(order, from, to) {
 // ---- how the cards stand ----
 
 /**
+ * The records a picker of the bar has a row for, in the order of its rows. The labels stand as the store lists them.
+ * The members stand in the order of `listed`, the list the picker is given (what `ctx.hooks.membersOf()` answers: the
+ * members as their module lists them everywhere), and as the store lists them when it is given none. A row is for a
+ * member that is there, and each has one: what else the list names gets none, and a member it leaves out comes last.
+ */
+export function rowsOf(store, field, listed) {
+  const all = store.list(field === 'assignees' ? 'member' : 'label')
+  if (field !== 'assignees' || !Array.isArray(listed)) return all
+  const left = new Map(all.map((rec) => [rec.id, rec]))
+  const out = []
+  for (const one of listed) {
+    const rec = one ? left.get(one.id) : null
+    if (!rec) continue
+    out.push(rec)
+    left.delete(rec.id)
+  }
+  return out.concat(Array.from(left.values()))
+}
+
+/**
  * How many of the cards hold each member of a set field (`labels`, `assignees`).
  * → { total: the cards that are there, counts: Map(member id → number of cards) }
  */
@@ -104,9 +144,17 @@ export function everyDone(store, ids) {
   return cards.length > 0 && cards.every((card) => store.value(card, 'done') === true)
 }
 
-/** The due dates of the cards: `{ any, same }`: whether one of them has a date, and the date all of them share (else null). */
+/**
+ * The due dates of the cards: `{ any, same }`: whether one of them has a date, and the date all of them share (else
+ * null). A due value that is no date (a day the calendar does not have, a minute the day does not have: `isDate` of
+ * actions-dates.js) is none here, as everywhere a date is read.
+ */
 export function dueOf(store, ids) {
-  const dates = new Set(ids.map((id) => live(store, id, 'card')).filter(Boolean).map((card) => store.value(card, 'due')))
+  const read = (card) => {
+    const due = store.value(card, 'due')
+    return isDate(due) ? due : null
+  }
+  const dates = new Set(ids.map((id) => live(store, id, 'card')).filter(Boolean).map(read))
   const same = dates.size === 1 ? dates.values().next().value : null
   return { any: Array.from(dates).some((due) => due !== null), same }
 }
@@ -165,13 +213,17 @@ export function setCardsMember(store, ids, memberId, on) {
  *   todo   [[id, patch]]: the cards whose due date changes, each with the fields `setDates` would write to it: the
  *          due date, and the repeat rule where that goes with its due date or forgets the day of the month it aimed at
  *   late   the ids of the cards that are left out because their start date lies after `due`
- * A card that has that due date already (or, for null, has none) is in neither.
+ * A card that has that due date already (or, for null, has none) is in neither. What a card holds as its due date
+ * and is no date (`isDate` of actions-dates.js) is none, as for `dueOf`: a date that is set goes over it, and
+ * removing leaves it as it came, as "Remove due date" of the popover "Dates" does for one card.
  */
 export function duePlan(store, ids, due) {
   const plan = { todo: [], late: [] }
   for (const id of new Set(ids)) {
     const card = live(store, id, 'card')
-    if (!card || store.value(card, 'due') === due) continue
+    if (!card) continue
+    const has = store.value(card, 'due')
+    if ((isDate(has) ? has : null) === due) continue
     const write = datesPatch(store, id, { due })
     if (write) plan.todo.push([id, write.patch])
     else if (startsAfter(store.value(card, 'start'), due)) plan.late.push(id)

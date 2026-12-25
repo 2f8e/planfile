@@ -30,7 +30,7 @@
 // records: it never drives the picker of a single card. The keyboard gets to the bar with the key a (and back to
 // its card with the same key), or by the row "N cards selected…" in the menu of a selected card.
 import { moveCards, setCardsDone } from './actions.js'
-import { cardsInView, dueFrom, dueOf, duePlan, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from './actions-select.js'
+import { cardsInView, clip, dueFrom, dueOf, duePlan, everyDone, rangeOf, rowsOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from './actions-select.js'
 import { button, fill, h, icon, isTextField } from './dom.js'
 import { boardsOf, cardsOf, listsOf, pickBoard } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
@@ -39,6 +39,7 @@ const TILE = '.pf-card[data-id]'
 const SAID = ', selected' // what the name of a selected tile ends with
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role="button"], [contenteditable]'
 const NOT_BARE = '.pf-card, .pf-list-head, .pf-lane, .pf-list[data-collapsed], ' + CONTROL // a click there is not one on the bare canvas
+const TABBABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled)' // where Tab stops in a picker of the bar
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']
 const TOAST_GAP = 8 // between the bar and the toasts under it
 const POP_GAP = 4 // between a button of the bar and its picker, and
@@ -49,16 +50,7 @@ const FEW = 8 // up to this many tiles are looked up one by one
 const ICON_SELECT = 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM8 12.5l2.5 2.5 5-5.5'
 const ICON_DASH = 'M6 12h12'
 
-const clip = (text) => (text.length > 40 ? text.slice(0, 39).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) // never half a character
 const cards = (n) => (n === 1 ? '1 card' : n + ' cards')
-
-/** One or two letters for a face: the first letters of the first and the last word of a name. */
-function initials(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
-  const first = (word) => Array.from(word)[0] || ''
-  if (!words.length) return '?'
-  return words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : Array.from(words[0]).slice(0, 2).join('')
-}
 
 /** Called once with the board context, after the screen is built and before its first paint. */
 export function mountSelect(ctx) {
@@ -376,7 +368,9 @@ export function mountSelect(ctx) {
       room: h('div', { class: 'pf-sel-room' }),
     }
     next.doneText = next.done.querySelector('span')
-    next.el = h('div', { class: 'pf-sel-bar', test: 'select-bar', role: 'group', 'aria-label': 'Selected cards' }, next.count, h('div', { class: 'pf-sel-acts' }, next.move, next.labels, next.members, next.due, next.done, next.archive), next.clear)
+    const acts = h('div', { class: 'pf-sel-acts' }, next.move, next.labels, next.members, next.due, next.done, next.archive)
+    acts.addEventListener('wheel', sideways, { passive: false })
+    next.el = h('div', { class: 'pf-sel-bar', test: 'select-bar', role: 'group', 'aria-label': 'Selected cards' }, next.count, acts, next.clear)
     next.dock = h('div', { class: 'pf-sel-dock', test: 'select-dock' }, next.el, next.room)
     // Where the keyboard came from, to give it back when the bar goes.
     next.dock.addEventListener('focusin', (event) => {
@@ -385,6 +379,17 @@ export function mountSelect(ctx) {
       if (tile) backTo = tile.getAttribute('data-id')
     })
     return next
+  }
+
+  /**
+   * In a low window the actions are one row that scrolls sideways (select.css). A wheel that only turns up and down
+   * moves that row too: a mouse with such a wheel has no other way to an action that is out of sight.
+   */
+  function sideways(event) {
+    const row = event.currentTarget
+    if (event.ctrlKey || row.scrollWidth <= row.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+    event.preventDefault()
+    row.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 32 : 1)
   }
 
   /**
@@ -510,6 +515,7 @@ export function mountSelect(ctx) {
         box.setAttribute('aria-label', opts.label)
         box.classList.add('pf-sel-pop')
         if (opts.picker) box.classList.add('pf-picker')
+        if (opts.role === 'dialog') box.addEventListener('keydown', keepTab)
         view = { box, anchor: anchorEl, refresh: build(box) }
         view.refresh()
       },
@@ -532,6 +538,19 @@ export function mountSelect(ctx) {
     const mine = view && view.box.isConnected
     view = null
     if (mine) layers.close(refocus)
+  }
+  /**
+   * A picker that is a dialog keeps Tab inside itself: from its last control round to its first, and with Shift from
+   * the first to the last, so that the keyboard is never on the page under it. (Left alone, the popover closes at
+   * either end: that is for a menu.) Between the ends Tab is the browser's: a date field walks its own parts with it.
+   */
+  function keepTab(event) {
+    if (event.key !== 'Tab') return
+    const all = Array.from(event.currentTarget.querySelectorAll(TABBABLE)).filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0)
+    const at = all.indexOf(document.activeElement)
+    if (!all.length || (at >= 0 && at !== (event.shiftKey ? 0 : all.length - 1))) return
+    event.preventDefault()
+    all[event.shiftKey ? all.length - 1 : 0].focus()
   }
   // In a field or a select the arrow keys are the browser's: the popover would step from control to control.
   const ownArrows = (event) => {
@@ -621,12 +640,14 @@ export function mountSelect(ctx) {
   /**
    * "Labels…" and "Members…": every label (member) of the workspace as a row with a box: a tick when all the cards
    * have it, a dash when only some do. A press adds it to all, or, when all have it, takes it from all. The picker
-   * stays open: there may be more than one to set.
+   * stays open: there may be more than one to set. The members stand in the order the members module lists them in
+   * everywhere, each with the face and the name it has there (the hooks `membersOf`, `memberFace`, `memberName`).
    */
   function openShares(field) {
     const labels = field === 'labels'
     const type = labels ? 'label' : 'member'
-    const rows = new Map() // record id → { el, box, state, text }
+    const rows = new Map() // record id → { el, box, text, name, state, sig }
+    let drawn = '' // the ids of the rows, in the order they stand in
     const list = h('div', { class: 'pf-sel-rows', test: labels ? 'select-label-rows' : 'select-member-rows' })
     const none = h('p', { class: 'pf-menu-note', test: labels ? 'select-label-none' : 'select-member-none' }, labels ? 'No labels yet. They are made under “⋯”, “Labels…”.' : 'No members yet. They are made under “⋯”, “Members…”.')
     const head = menuLabel(labels ? 'Labels' : 'Members')
@@ -634,6 +655,9 @@ export function mountSelect(ctx) {
     /** What a toast calls the record: its name between quotes; without a name, what it is. */
     const wordOf = (rec) => (store.value(rec, 'name') ? (labels ? 'label ' : '') + nameOf(rec, '') : labels ? 'a ' + (store.value(rec, 'color') || 'gray') + ' label' : 'a member without a name')
     const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1)
+    /** What a member is called in its row: as everywhere, by the members module. */
+    const called = (rec) => (ctx.hooks.memberName && ctx.hooks.memberName(rec)) || store.value(rec, 'name') || '(no name)'
+    const cut = (el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight
 
     function press(id) {
       const rec = store.get(id)
@@ -651,14 +675,15 @@ export function mountSelect(ctx) {
       const box = h('span', { class: 'pf-sel-box' })
       const name = store.value(rec, 'name') || ''
       const color = store.value(rec, 'color')
-      const text = labels ? h('span', { class: 'pf-menu-label' }, h('span', { class: 'pf-chip', 'data-color': color }, name)) : h('span', { class: 'pf-menu-label' }, name || 'No name')
-      const face = labels ? null : h('span', { class: 'pf-face', 'data-color': color, 'aria-hidden': 'true' }, initials(name))
-      const el = h('button', { type: 'button', class: 'pf-menu-item pf-sel-row', test: labels ? 'select-label' : 'select-member', id: rec.id, role: 'menuitemcheckbox', 'aria-label': name ? null : upper(wordOf(rec)), onclick: () => press(rec.id) }, box, face, text)
-      return { el, box, state: '', sig: '' }
+      const text = h('span', { class: 'pf-menu-label' }, labels ? h('span', { class: 'pf-chip', 'data-color': color }, name) : called(rec))
+      const face = labels || !ctx.hooks.memberFace ? null : ctx.hooks.memberFace(rec, { size: 24 })
+      // (a label without a name is a bare chip: its row is named by its colour)
+      const el = h('button', { type: 'button', class: 'pf-menu-item pf-sel-row', test: labels ? 'select-label' : 'select-member', id: rec.id, role: 'menuitemcheckbox', 'aria-label': labels && !name ? upper(wordOf(rec)) : null, onclick: () => press(rec.id) }, box, face, text)
+      return { el, box, text, name, state: '', sig: '' }
     }
 
     function refresh() {
-      const recs = store.list(type)
+      const recs = rowsOf(store, field, !labels && ctx.hooks.membersOf ? ctx.hooks.membersOf() : null)
       const shares = sharesOf(store, order, field)
       const sig = (rec) => JSON.stringify([store.value(rec, 'name'), store.value(rec, 'color')])
       // A row is made once and kept while its record reads the same: the keyboard stays on the row it is on.
@@ -676,7 +701,9 @@ export function mountSelect(ctx) {
         rows.set(rec.id, entry)
         rebuilt = true
       }
-      if (rebuilt || list.childElementCount !== recs.length) {
+      const ids = recs.map((rec) => rec.id).join(' ')
+      if (rebuilt || ids !== drawn) {
+        drawn = ids
         const active = document.activeElement
         const held = list.contains(active) ? active.getAttribute('data-id') : null
         const at = held ? Array.from(list.children).indexOf(active) : -1
@@ -684,6 +711,12 @@ export function mountSelect(ctx) {
         if (held) {
           const to = (rows.get(held) && rows.get(held).el.isConnected && rows.get(held).el) || list.children[Math.min(at, list.children.length - 1)] || (bar && bar[labels ? 'labels' : 'members'])
           if (to && to !== document.activeElement) to.focus({ preventScroll: true })
+        }
+        // A name that is cut where it stands is whole in a title of its own: the title of the row says what a press does.
+        for (const entry of rows.values()) {
+          const chip = entry.text.firstElementChild
+          if (entry.name && (cut(entry.text) || (!!chip && cut(chip)))) entry.text.title = entry.name
+          else entry.text.removeAttribute('title')
         }
       }
       none.hidden = recs.length > 0
@@ -723,6 +756,8 @@ export function mountSelect(ctx) {
     const date = h('input', { class: 'pf-input', test: 'select-due-date', type: 'date', min: '0001-01-01', max: '9999-12-31', oninput: touch('date') })
     const time = h('input', { class: 'pf-input', test: 'select-due-time', type: 'time', oninput: touch('time') })
     const title = h('h2', { class: 'pf-picker-title', test: 'select-due-title' })
+    // (The first control of the picker: were it the date field, Shift+Tab from any of its parts would go round.)
+    const shut = button('', { class: 'pf-icon-btn', test: 'select-due-close', icon: 'x', label: 'Close', onclick: () => closeView(true) })
     const remove = button('Remove due date', { class: 'pf-btn pf-quiet pf-danger', test: 'select-due-remove', onclick: () => commit(null) })
     const save = button('Set', { class: 'pf-btn pf-primary', test: 'select-due-save', onclick: setIt })
 
@@ -779,7 +814,7 @@ export function mountSelect(ctx) {
       h('div', { class: 'pf-picker-foot' }, save, remove),
     )
     openView(bar.due, { test: 'select-due-pop', role: 'dialog', label: 'Due date of the selected cards', picker: true, focus: '[data-test="select-due-date"]' }, (box) => {
-      fill(box, h('header', { class: 'pf-picker-head' }, title), pane)
+      fill(box, h('header', { class: 'pf-picker-head' }, title, shut), pane)
       return refresh
     })
   }

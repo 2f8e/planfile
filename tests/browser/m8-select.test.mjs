@@ -22,7 +22,7 @@
 //
 // For work on the test: M8_ONLY=<text> runs only the scenarios whose name holds the text; M8_SHOTS=<folder> writes
 // the screenshots there (the scenarios "sizes …" and "covers …", and one or two of "drag in swimlanes", "members",
-// "repeating" and "due dates by the rule of the dates module").
+// "names", "low window", "repeating" and "due dates by the rule of the dates module").
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,6 +62,7 @@ function installReaders() {
     return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) }
   }
   const store = () => window.planfile.store
+  const face = (el, hidden) => (el ? [el.textContent, el.getAttribute('data-color'), ...(hidden ? [el.getAttribute('aria-hidden')] : [])] : null)
   window.__log = []
   let surface
   Object.defineProperty(window, 'planfile', {
@@ -96,6 +97,71 @@ function installReaders() {
     /** The rows of a picker of the bar: id → what the box says ("true", "false", "mixed") and whether a sign is drawn in it. */
     states: (name) => Object.fromEntries(all(name).map((el) => [el.getAttribute('data-id'), el.getAttribute('aria-checked') + (el.querySelector('.pf-sel-box svg') ? '+sign' : '')])),
     rowTexts: (name) => all(name).map((el) => el.textContent),
+    /**
+     * The rows of a picker of the bar, top to bottom: [id, the name the row shows, the title on that name (null: it
+     * has none), whether the name is cut where it stands, the title of the row itself].
+     */
+    rowNames: (name) =>
+      all(name).map((el) => {
+        const label = el.querySelector('.pf-menu-label')
+        const part = label.firstElementChild || label
+        return [el.getAttribute('data-id'), label.textContent, label.getAttribute('title'), label.scrollWidth > label.clientWidth || part.scrollWidth > part.clientWidth, el.getAttribute('title')]
+      }),
+    /** The faces in the rows of "Members…" of the bar: id → [its letters, its colour, what it says of being hidden from a screen reader]; null for a row without a face. */
+    rowFaces: (name) => Object.fromEntries(all(name).map((el) => [el.getAttribute('data-id'), face(el.querySelector('.pf-face'), true)])),
+    /** The picker of the members module, for one card, top to bottom: [member id, the name its row shows, [the letters of its face, its colour]]. */
+    pickerRows: () => all('member-row').map((el) => [el.getAttribute('data-id'), text(one('member-name', el)), face(el.querySelector('.pf-face'))]),
+    /**
+     * The window, the canvas and the bar, top to bottom: how tall the canvas is; how many of the selected tiles show
+     * at least 24 px of themselves in it; how tall the bar is, in how many rows its buttons stand, and the smallest
+     * of them; how much is left under the bar; where the newest toast begins, counted from the foot of the bar
+     * (null: there is no toast); how tall the dock of the bar is (the bar and the room it keeps), and the banners
+     * over the canvas.
+     */
+    low() {
+      const box = (el) => el.getBoundingClientRect()
+      const canvas = box(one('canvas'))
+      const bar = box(one('select-bar'))
+      const buttons = Array.from(one('select-bar').querySelectorAll('button')).filter(shown).map(box)
+      const toasts = all('toast').filter(shown).map(box)
+      return {
+        canvas: Math.round(canvas.height),
+        seen: Array.from(document.querySelectorAll('.pf-card[data-selected]'), box).filter((r) => Math.min(r.bottom, canvas.bottom) - Math.max(r.top, canvas.top) >= 24).length,
+        bar: Math.round(bar.height),
+        rows: new Set(buttons.map((r) => Math.round(r.top))).size,
+        least: Math.round(Math.min(...buttons.map((r) => r.height))),
+        under: Math.round(window.innerHeight - bar.bottom),
+        toast: toasts.length ? Math.round(Math.min(...toasts.map((r) => r.top)) - bar.bottom) : null,
+        dock: Math.round(box(one('select-dock')).height),
+        banners: Math.round(box(one('banners')).height),
+      }
+    },
+    /** Whether a button of the bar stands whole in what the row of the actions shows (the row scrolls sideways in a low window). */
+    inRow(name) {
+      const row = document.querySelector('.pf-sel-acts').getBoundingClientRect()
+      const r = one(name).getBoundingClientRect()
+      return r.left >= row.left - 1 && r.right <= row.right + 1
+    },
+    /** The middle of an element, as a point of the window. */
+    middle(name) {
+      const r = (name.charAt(0) === '.' ? document.querySelector(name) : one(name)).getBoundingClientRect()
+      return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]
+    },
+    /** What a pointer meets at the middle of an element: the name of the nearest named thing there (the element's own, when nothing lies over it). */
+    meets(name) {
+      const r = one(name).getBoundingClientRect()
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const near = at && at.closest('[data-test]')
+      return near ? near.getAttribute('data-test') : null
+    },
+    /** A tile as it is painted: its ground, the ground of its quick-edit button, and the colour of the ring of its tick (null: the tick has none). */
+    tilePaint(id) {
+      const el = tile(id)
+      const ring = /^(rgba?\([^)]*\))\s+0px 0px 0px 1\.5px inset/.exec(getComputedStyle(el.querySelector('.pf-tick .pf-i')).boxShadow)
+      return { fill: getComputedStyle(el).backgroundColor, edit: getComputedStyle(one('card-menu', el)).backgroundColor, ring: ring ? ring[1] : null }
+    },
+    /** The first face on the tile of a card, as the members module draws it: [its letters, its colour]. */
+    tileFace: (id) => face(tile(id) ? one('card-face', tile(id)) : null),
     options: (name) => Array.from(one(name).options, (o) => o.textContent),
     /** The cards of a list as the store has them, archived ones left out. */
     cards: (listId) => store().children(listId, 'card').filter((c) => store().value(c, 'archived') !== true).map((c) => c.id),
@@ -386,6 +452,37 @@ function coverFixture() {
   })
   return { ids, text: fileWith(html, serializeData(store.data())) }
 }
+/** A family of four: four emoji that three joiners hold together (eleven UTF-16 units, one character to a reader). */
+const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'
+const LONG = 'Maximiliane Alexandra von Hohenstaufen-Oberlahnstein' // too long for a row of a picker of the bar
+const WIDE = 'Waiting for an answer from the people who asked for this' // a label's name, as long for its row
+const JOINED = 'Z'.repeat(36) + FAMILY.repeat(2) // its fortieth character lies inside the first family: a cut by the count goes through it
+/**
+ * A board for what the pickers of the bar show. Five members, made in an order that is not the order of their names:
+ * one without a name, one whose name is too long for its row, one whose name a toast must cut at an emoji; each is
+ * on a card of its own. Labels and a list with such names, and two cards of nobody.
+ */
+function namesFixture() {
+  const store = newStore()
+  const ids = store.tx('fixture', (tx) => {
+    const zed = tx.create('member', { name: 'Zed', color: 'red' })
+    const none = tx.create('member', { name: '', color: 'blue' })
+    const long = tx.create('member', { name: LONG, color: 'purple' })
+    const ann = tx.create('member', { name: 'ann lee', color: 'green' })
+    const joined = tx.create('member', { name: JOINED, color: 'teal' })
+    const ui = tx.create('label', { name: 'ui', color: 'blue' })
+    const wide = tx.create('label', { name: WIDE, color: 'red' })
+    const fam = tx.create('label', { name: JOINED, color: 'yellow' })
+    const board = tx.create('board', { name: 'Names' })
+    const people = tx.create('list', { board, name: 'People' })
+    const far = tx.create('list', { board, name: JOINED })
+    const card = (title, assignees = []) => tx.create('card', { list: people, title, assignees })
+    const cards = { zed: card('Of Zed', [zed]), none: card('Of the one without a name', [none]), long: card('Of the long name', [long]), ann: card('Of ann', [ann]), joined: card('Of the family', [joined]) }
+    const [free1, free2] = [card('Free one'), card('Free two')]
+    return { zed, none, long, ann, joined, ui, wide, fam, board, people, far, cards, free1, free2 }
+  })
+  return { ids, text: fileWith(html, serializeData(store.data())) }
+}
 /** Two lists of a thousand cards and an empty one. */
 function bigFixture() {
   const store = newStore()
@@ -417,6 +514,8 @@ b.server.put('/m8-select-members.html', lane.text)
 b.server.put('/m8-select-repeat.html', again.text)
 const covered = coverFixture()
 b.server.put('/m8-select-covers.html', covered.text)
+const named = namesFixture()
+b.server.put('/m8-select-names.html', named.text)
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 } })
 const sorted = (list) => (Array.isArray(list) ? list.slice().sort() : list)
 /** The bar as it stands with `n` cards selected: Members… is offered when the members module is there. */
@@ -619,8 +718,13 @@ try {
     t.eq([await S(p, 'cards', ids.todo), await S(p, 'ids')], [TODO, []], 'they are on the board again, and not selected')
 
     // Clear, from the bar
+    // (a key pressed before the canvas has drawn what Undo brought back waits for that repaint, and a key pressed
+    // behind one that opens a menu is dropped with it, `drain()` of src/app/board/keys.js: so the menu is asked for
+    // when the card is selected, and walked when it is open)
     await d.press('Home', 'x')
+    await until(p, () => window.__s.ids().length === 1)
     await d.press('e')
+    await until(p, () => window.__s.count('card-menu-pop') === 1)
     await d.walk('ArrowDown', 'card-menu-selected')
     await d.press('Enter')
     t.ok(await d.walk('Tab', 'select-clear', 8), 'Tab reaches "Clear"')
@@ -943,10 +1047,111 @@ try {
     await d.T('card-menu-select').tap()
     t.eq(await S(p, 'ids'), [ids.t2], 'a tap on "Deselect" takes the card out')
     await step(p, 'X10: a tap on "Mark done" marks the selected card', () => d.T('select-done').tap(), ['local:Mark card done'])
+    // a picker of the bar opened while that toast is up. On a phone the bar has two rows, and a short picker would
+    // fit under a button of the first: it opens upwards all the same, so the toast keeps its place under the bar
+    // (the layers put a toast above a popover it would lie on) and the button can be pressed again
+    await see(p, 'toasts', [], [['info', '1 card marked done', 'Undo']], 'the toast of that step is up')
+    await settled(p)
+    const rests = await S(p, 'rect', 'toast')
+    for (const [button, pop, name] of [['select-members', 'select-members-pop', '"Members…"'], ['select-labels', 'select-labels-pop', '"Labels…"']]) {
+      await d.T(button).tap()
+      await see(p, 'count', [pop], 1, name + ' opens with the toast up')
+      await settled(p)
+      const lie = { bar: await S(p, 'rect', 'select-bar'), from: await S(p, 'rect', button), picker: await S(p, 'rect', pop), toast: await S(p, 'rect', 'toast'), meets: await S(p, 'meets', button) }
+      t.ok(lie.toast && lie.picker.bottom <= lie.from.top && lie.toast.top >= lie.bar.bottom && lie.toast.top === rests.top && lie.meets === button, 'X10: on a phone, ' + name + ' opened while a toast is up: the picker stands above its button, the toast stays where it was, under the bar, and nothing lies over the button', JSON.stringify([lie, rests]))
+      await d.T(button).tap()
+      await see(p, 'count', [pop], 0, 'X10: so a tap on the same button closes ' + name + ' again')
+    }
     await d.T('select-clear').tap()
     t.eq([await S(p, 'ids'), await S(p, 'bar')], [[], null], 'a tap on "Clear" clears the selection')
     await d.card(ids.t4).tap({ position: { x: 150, y: 20 } })
     await see(p, 'count', ['card-dialog'], 1, 'X10: with nothing selected a tap opens the card again')
+  })
+
+  // ---- a phone on its side (740 by 360, and a banner over the board): the bar is one row and keeps no room under
+  // itself, so that cards can be seen above it; a toast gets its room when it comes ----
+  await scenario('low window', async () => {
+    const p = await open(await b.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true }), '/m8-select.html')
+    const d = drive(p)
+    const plain = await S(p, 'tilePaint', ids.t2)
+    await d.card(ids.t2).locator(q('card-menu')).tap()
+    await d.T('card-menu-select').tap()
+    await d.card(ids.t3).tap()
+    await see(p, 'text', ['select-count'], '2 cards selected', 'two cards are selected with a finger, in a window of 740 by 360')
+    await d.card(ids.t2).scrollIntoViewIfNeeded()
+    await settled(p)
+    const up = await S(p, 'low')
+    t.ok(up.canvas >= 120 && up.seen >= 1, 'X10: in a window as low as a phone on its side the canvas keeps 120 px and more above the bar, and a selected card can be seen in it', JSON.stringify(up))
+    t.eq([up.rows, up.least >= 40, up.under <= 12], [1, true, true], 'X10: the bar is one row there, each button big enough for a finger, and no room is kept under it while there is no toast')
+    // (The banner of a page that is not connected to its file cannot be put away in a test. It stands over the canvas
+    // and gives it its height when it goes: so the two are counted together for the page that has none.)
+    t.ok(up.dock <= 60 && up.canvas + up.banners >= 180, 'X10: the bar takes a sixth of that window at most, and the canvas with the banner over it keeps half the height and more: on a page without that banner the canvas alone has it', JSON.stringify(up))
+    await shot(p, 'x10-low-bar')
+
+    // a toast comes: the bar makes room for it, and gives the room back when the toast has gone
+    await step(p, 'a tap on "Mark done" marks the two', () => d.T('select-done').tap(), ['local:Mark 2 cards done'])
+    await until(p, () => (window.__s.low().toast || -1) >= 0)
+    const said = await S(p, 'low')
+    t.ok(said.toast !== null && said.toast >= 0 && said.rows === 1, 'X10: the toast of that step comes up under the bar: the bar went up to make room for it, and the two do not meet', JSON.stringify(said))
+    await shot(p, 'x10-low-toast')
+    await d.T('toast-close').tap()
+    await until(p, () => window.__s.low().toast === null && window.__s.low().under <= 12)
+    const back = await S(p, 'low')
+    t.eq([back.toast, back.under <= 12, back.canvas >= 120], [null, true, true], 'X10: when the toast is closed the bar is back at the foot of the window and the canvas has its room again')
+
+    // a tile that is selected, where nothing hovers: the quick-edit button stands in the row of the title and has no ground
+    const marked = await S(p, 'tilePaint', ids.t2)
+    t.eq([marked.edit, marked.fill !== plain.fill], [plain.edit, true], 'X10: on a touch screen the quick-edit button of a selected tile has no ground of its own, as on a tile that is not selected: nothing is painted over what stands beside it')
+
+    // narrower still: the actions scroll sideways between the count and "Clear"
+    await p.setViewportSize({ width: 600, height: 340 })
+    await until(p, () => window.innerWidth === 600)
+    const narrow = await S(p, 'low')
+    const ends = await inPage(p, () => ['select-count', 'select-clear'].map((name) => document.querySelector('[data-test="' + name + '"]').getBoundingClientRect()).every((r) => r.left >= 0 && r.right <= window.innerWidth))
+    t.eq([narrow.rows, ends], [1, true], 'X10: where the row is too short for all the actions it stays one row: the count and "Clear" are in the window at its two ends')
+    const more = await inPage(p, () => {
+      const row = document.querySelector('.pf-sel-acts')
+      return [row.scrollWidth > row.clientWidth, row.scrollLeft, getComputedStyle(row).backgroundAttachment]
+    })
+    t.eq(more, [true, 0, 'local, local, scroll, scroll'], 'X10: the row of the actions holds more than it shows there, and says so: the edge behind which more lies is shaded (two shades that stay at the edges, two covers that scroll with the row)')
+    await shot(p, 'x10-low-narrow')
+
+    // a finger: a swipe to the left over the actions brings the last of them into sight, and a tap where it then stands does it
+    t.eq([await S(p, 'inRow', 'select-move'), await S(p, 'inRow', 'select-archive')], [true, false], 'the first action is in sight there and the last is not')
+    const cdp = await p.context().newCDPSession(p)
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y]) => ({ x, y, id: 1 })) })
+    const from = await S(p, 'middle', 'select-due')
+    await touch('touchStart', [from])
+    for (let x = from[0] - 16; x >= 24; x -= 16) await touch('touchMove', [[x, from[1]]])
+    await touch('touchEnd', [])
+    await until(p, () => window.__s.inRow('select-archive'))
+    await settled(p)
+    t.eq([await S(p, 'inRow', 'select-archive'), await S(p, 'inRow', 'select-move')], [true, false], 'X10: a swipe over the row of the actions moves it: "Archive" is in sight, "Move…" has left')
+    await shot(p, 'x10-low-swiped')
+    const at = await S(p, 'middle', 'select-archive')
+    await step(p, 'X10: a tap where "Archive" now stands archives the two', () => p.touchscreen.tap(at[0], at[1]), ['local:Archive 2 cards'])
+
+    // the same window with a mouse and a keyboard: Tab brings each action into sight, and so does a wheel that only turns up and down
+    const m = await open(await b.newContext({ viewport: { width: 600, height: 340 } }), '/m8-select.html')
+    const dm = drive(m)
+    await dm.ctrl(ids.t4)
+    await dm.ctrl(ids.t5)
+    await see(m, 'text', ['select-count'], '2 cards selected', 'two cards are selected with the mouse, in a window of 600 by 340')
+    const small = await S(m, 'low')
+    t.eq([small.rows, await S(m, 'inRow', 'select-move'), await S(m, 'inRow', 'select-archive')], [1, true, false], 'the bar is one row for a mouse too, and its last action is out of sight')
+    await dm.press('a')
+    t.ok(await dm.walk('Tab', 'select-archive', 8), 'Tab walks the actions to the last of them')
+    t.eq([await S(m, 'inRow', 'select-archive'), await S(m, 'inRow', 'select-move')], [true, false], 'X10: the row follows the keyboard: the action the keyboard is on is in sight, at the far end too')
+    t.ok(await dm.walk('Shift+Tab', 'select-move', 8), 'Shift+Tab walks back to the first')
+    t.eq([await S(m, 'inRow', 'select-move'), await S(m, 'inRow', 'select-archive')], [true, false], 'and the row has come back with it')
+    const over = await S(m, 'middle', '.pf-sel-acts')
+    await m.mouse.move(over[0], over[1])
+    await m.mouse.wheel(0, 400)
+    await until(m, () => window.__s.inRow('select-archive'))
+    t.eq([await S(m, 'inRow', 'select-archive'), await S(m, 'focus')], [true, 'select-move'], 'X10: a wheel turned down over the row moves it sideways: "Archive" is in sight (the keyboard stays where it was)')
+    await shot(m, 'x10-low-wheel')
+    const there = await S(m, 'middle', 'select-archive')
+    await step(m, 'X10: a click where "Archive" now stands archives the two', () => m.mouse.click(there[0], there[1]), ['local:Archive 2 cards'])
   })
 
   // ---- several selected cards are dragged as one with the mouse (the drag is the canvas's: it reads the selection
@@ -1127,6 +1332,128 @@ try {
     t.eq([await S(p, 'fields', three, ['assignees']), await S(p, 'faces', a1), await S(p, 'faces', a2), await S(p, 'faces', b1)], [[[[]], [[]], [[]]], null, null, null], 'nobody is assigned, and the faces are gone from the tiles')
   })
 
+  // ---- the rows of "Members…" and "Labels…": the order, the faces and the names of the members module; a name that
+  // is cut in its row, and a name that a toast cuts ----
+  await scenario('names', async () => {
+    const p = await open(await wide(), '/m8-select-names.html')
+    const d = drive(p)
+    const n = named.ids
+    const KEYS = ['zed', 'none', 'long', 'ann', 'joined'] // as they were made: the order of their ids
+    const HINT = 'Press to add it to all the selected cards'
+    const SAID = '“' + 'Z'.repeat(36) + '…”' // the name with the families, as a toast quotes it: cut in front of the first family
+    t.eq(KEYS.map((key) => n[key]), KEYS.map((key) => n[key]).sort(), '(the five members of the fixture, in the order of their ids)')
+
+    // the picker of the members module, for one card: how members are listed, named and drawn everywhere
+    await d.card(n.free1).focus()
+    await d.press('m')
+    await see(p, 'count', ['member-picker'], 1, 'the picker of the members module opens on a card with its key')
+    const theirs = await S(p, 'pickerRows')
+    await d.press('Escape')
+    await see(p, 'count', ['member-picker'], 0, 'Escape closes it')
+    const listed = theirs.map((row) => row[0])
+    t.ok(listed.length === 5 && listed.join() !== KEYS.map((key) => n[key]).join() && listed.indexOf(n.ann) < listed.indexOf(n.zed), 'the members module lists the five by name, which is not the order of their ids here: "ann lee", made fourth, stands before "Zed", made first', JSON.stringify(theirs))
+
+    // "Members…" of the bar
+    await d.ctrl(n.free1)
+    await d.ctrl(n.free2)
+    await d.T('select-members').click()
+    await see(p, 'count', ['select-members-pop'], 1, '"Members…" of the bar opens')
+    const mine = await S(p, 'rowNames', 'select-member')
+    const faces = await S(p, 'rowFaces', 'select-member')
+    t.eq(mine.map((row) => row[0]), listed, 'X10: "Members…" of the bar lists the members in the order the members module lists them in: by name, not by id')
+    t.eq([mine.map((row) => row[1]), mine.find((row) => row[0] === n.none)[1]], [theirs.map((row) => row[1]), '(no name)'], 'X10: each row names its member as the members module names it: the one without a name is "(no name)" here as there')
+    t.eq(listed.map((id) => faces[id]), theirs.map((row) => [...row[2], 'true']), 'X10: the face in a row is the face the member has in the picker of the members module, letter for letter and in its colour; it is hidden from a screen reader, for the name beside it says who it is')
+    t.eq(await Promise.all(KEYS.map((key) => S(p, 'tileFace', n.cards[key]))), KEYS.map((key) => faces[n[key]].slice(0, 2)), 'X10: and it is the face on the tile of a card of that member')
+    const row = Object.fromEntries(mine.map((one) => [one[0], one.slice(2)]))
+    t.eq([row[n.long], row[n.zed], row[n.none]], [[LONG, true, HINT], [null, false, HINT], [null, false, HINT]], 'X10: a name that is cut in its row is whole in a title on the name; a name that fits has no title of its own; the title of the row says what a press does, as before')
+    await shot(p, 'x10-names-members')
+    await step(p, 'a click assigns the two selected cards to the member whose name holds the families', () => d.row('select-member', n.joined).click(), ['local:Assign 2 cards'])
+    t.eq(await S(p, 'toasts'), [['info', '2 cards assigned to ' + SAID, 'Undo']], 'X10: the toast quotes that name cut in front of the family that does not fit whole: never through an emoji that joiners hold together (of a family of four, a man would be left)')
+    await shot(p, 'x10-names-toast')
+    await step(p, 'a second click takes that member from the two', () => d.row('select-member', n.joined).click(), ['local:Unassign 2 cards'])
+    t.eq(await S(p, 'toasts'), [['info', SAID + ' removed from 2 cards', 'Undo']], 'X10: and so does the toast of taking the member off')
+    await d.press('Escape')
+
+    // "Labels…"
+    await d.T('select-labels').click()
+    await see(p, 'count', ['select-labels-pop'], 1, '"Labels…" of the bar opens')
+    const labels = Object.fromEntries((await S(p, 'rowNames', 'select-label')).map((one) => [one[0], one.slice(1)]))
+    t.eq([labels[n.wide], labels[n.ui]], [[WIDE, WIDE, true, HINT], ['ui', null, false, HINT]], 'X10: "Labels…": a label whose name is cut in its row has the whole of it in a title on the name; one that fits has none')
+    await shot(p, 'x10-names-labels')
+    await step(p, 'a click gives the two cards the label whose name holds the families', () => d.row('select-label', n.fam).click(), ['local:Label 2 cards'])
+    t.eq(await S(p, 'toasts'), [['info', 'Label ' + SAID + ' added to 2 cards', 'Undo']], 'X10: the toast of a label quotes its name cut in front of the family')
+    await d.press('Escape')
+
+    // "Move…" to the list of that name
+    await d.T('select-move').click()
+    await d.T('select-move-list').selectOption(n.far)
+    await step(p, 'the two cards are moved to the list whose name holds the families', () => d.T('select-move-go').click(), ['local:Move 2 cards'])
+    t.eq(await S(p, 'toasts'), [['info', 'Moved 2 cards to ' + SAID, 'Undo']], 'X10: and the toast of a move quotes the name of the list in the same way')
+    t.eq([p.errors, p.warnings, p.dialogs], [[], [], []], 'no error, no warning and no browser dialog')
+  })
+
+  // ---- "Move…" and "Due date…" are dialogs: Tab stays inside them, Escape closes them ----
+  await scenario('dialogs of the bar', async () => {
+    const p = await open(await wide(), '/m8-select.html')
+    const d = drive(p)
+    const at = async (pop) => [await S(p, 'focus'), await S(p, 'count', pop)]
+    const TWO = [ids.t4, ids.d1] // neither has a due date
+    await d.ctrl(ids.t4)
+    await d.ctrl(ids.d1)
+    await d.card(ids.d1).focus()
+    await log(p)
+
+    // "Move…": the board, the list, the position, "Move"
+    await d.press('a', 'Enter')
+    await see(p, 'count', ['select-move-pop'], 1, 'the key a and Enter open "Move…"')
+    t.eq(await at('select-move-pop'), ['select-move-list', 1], 'the keyboard is on the list')
+    await d.press('Shift+Tab')
+    t.eq(await at('select-move-pop'), ['select-move-board', 1], 'Shift+Tab goes back to the board, the first control of the picker')
+    await d.press('Shift+Tab')
+    t.eq(await at('select-move-pop'), ['select-move-go', 1], 'X10: Shift+Tab from the first control of "Move…" goes round to its last, "Move": the picker stays open')
+    await d.press('Tab')
+    t.eq(await at('select-move-pop'), ['select-move-board', 1], 'X10: Tab from the last control of "Move…" goes round to its first: the picker stays open, and the keyboard is not on the page under it')
+    const stops = []
+    for (let i = 0; i < 4; i++) {
+      await d.press('Tab')
+      stops.push(await at('select-move-pop'))
+    }
+    t.eq(stops, [['select-move-list', 1], ['select-move-position', 1], ['select-move-go', 1], ['select-move-board', 1]], 'X10: Tab walks the list, the position and "Move", and comes round to the board again')
+    await d.press('Escape')
+    t.eq([await at('select-move-pop'), await S(p, 'ids')], [['select-move', 0], TWO], 'X10: Escape closes "Move…": the keyboard is back on its button and the two cards are still selected')
+
+    // "Due date…": the button that closes it, the date, the time, "Set"
+    t.ok(await d.walk('Tab', 'select-due', 6), 'Tab reaches "Due date…"')
+    await d.press('Enter')
+    await see(p, 'count', ['select-due-pop'], 1, 'Enter opens "Due date…"')
+    t.eq([await at('select-due-pop'), await S(p, 'count', 'select-due-remove')], [['select-due-date', 1], 0], 'the keyboard is on the date; neither card has a due date, so "Remove due date" is not offered and "Set" is the last control')
+    await d.press('Shift+Tab')
+    t.eq(await at('select-due-pop'), ['select-due-close', 1], 'Shift+Tab from the date goes to the button that closes the picker, its first control')
+    await d.press('Shift+Tab')
+    t.eq(await at('select-due-pop'), ['select-due-save', 1], 'X10: Shift+Tab from the first control of "Due date…" goes round to its last, "Set": the picker stays open')
+    await d.press('Tab')
+    t.eq(await at('select-due-pop'), ['select-due-close', 1], 'X10: Tab from the last control of "Due date…" goes round to its first: the picker stays open, and the keyboard is not on the page under it')
+    // (a date field and a time field take a Tab for each of their parts: how many is the browser's)
+    t.ok(await d.walk('Tab', 'select-due-save', 14), 'X10: from there Tab walks the date and the time, part by part, to "Set", which is in the picker: it was open all the way')
+    await d.press('Escape')
+    t.eq([await at('select-due-pop'), await S(p, 'ids')], [['select-due', 0], TWO], 'X10: Escape closes "Due date…": the keyboard is back on its button and the two cards are still selected')
+
+    // with a card that has a due date, "Remove due date" is the last control
+    await d.ctrl(ids.t1)
+    await d.card(ids.t1).focus()
+    await d.press('a')
+    t.ok(await d.walk('Tab', 'select-due', 6), 'with a third card, which has a due date: the key a and Tab reach "Due date…" again')
+    await d.press('Enter')
+    await see(p, 'count', ['select-due-remove'], 1, '"Remove due date" is offered now')
+    await d.press('Shift+Tab', 'Shift+Tab')
+    t.eq(await at('select-due-pop'), ['select-due-remove', 1], 'X10: Shift+Tab from the first control goes round to "Remove due date", which is the last now')
+    await d.press('Tab')
+    t.eq(await at('select-due-pop'), ['select-due-close', 1], 'X10: and Tab from it to the first')
+    await d.press('Enter')
+    t.eq([await at('select-due-pop'), await S(p, 'ids')], [['select-due', 0], [ids.t1, ids.t4, ids.d1]], 'X10: Enter on the button that closes it closes "Due date…": the keyboard is back on "Due date…" and the three cards are still selected')
+    t.eq([await log(p), await S(p, 'toasts'), p.errors, p.warnings, p.dialogs], [[], [], [], [], []], 'none of this wrote anything or said anything; no error, no warning, no browser dialog')
+  })
+
   // ---- repeating cards: "Mark done" for several makes the next card of each one, in that one step ----
   await scenario('repeating', async () => {
     const p = await open(await wide(), '/m8-select-repeat.html')
@@ -1230,6 +1557,44 @@ try {
     t.eq(await dates(three), [[null, null, null], [null, null, null], [again.dates.r2.start, null, null]], 'X10: in that step the repeat rule of each went with its due date, as the popover "Dates" has it for one card; the start date stays')
     await step(p, 'X10: one Undo gives each card its due date and its rule back together', () => d.press('Control+z'), ['undo:Remove due date of 2 cards'])
     t.eq([await dates(three), await S(p, 'ids')], [HAD, three], 'every card is as it was, and the three are still selected')
+
+    // a due value that names no day of the calendar, or no minute of a day (a file can hold one): no date to the bar
+    // either, as to the dates module (`isDate` of actions-dates.js): it shows none and offers none to remove
+    await d.T('select-clear').click()
+    await d.ctrl(p1)
+    const pane = async () => [await S(p, 'value', 'select-due-date'), await S(p, 'value', 'select-due-time'), await S(p, 'count', 'select-due-remove')]
+    for (const [junk, what] of [['2027-02-31', 'the 31st of February'], ['2027-01-05T25:00', '25 o\u2019clock']]) {
+      await outside(p, (tx, a) => tx.update(a.card, { due: a.due }), { card: p1, due: junk })
+      await d.T('select-due').click()
+      await see(p, 'count', ['select-due-pop'], 1, '"Due date…" opens for a card whose due value is ' + what)
+      t.eq([await dates([p1]), await pane()], [[[null, junk, null]], ['', '', 0]], 'X10: ' + what + ' is no date to the bar: the fields are empty and "Remove due date" is not offered (the value is kept as it came)')
+      await d.press('Escape')
+      await see(p, 'count', ['select-due-pop'], 0, 'Escape closes it')
+    }
+    // the same card with a real date, written from elsewhere while the picker is open: shown, and it can be removed
+    await d.T('select-due').click()
+    await outside(p, (tx, a) => tx.update(a, { due: '2027-01-05T23:59' }), p1)
+    await see(p, 'count', ['select-due-remove'], 1, 'a real date written from elsewhere while the picker is open: "Remove due date" is offered')
+    t.eq(await pane(), ['2027-01-05', '23:59', 1], 'and the fields show it: the last minute of a day is a date')
+    await step(p, '"Remove due date" takes it off', () => d.T('select-due-remove').click(), ['local:Remove due date'])
+
+    // a card whose due value is no date, selected together with one that has a real date
+    await outside(p, (tx, a) => tx.update(a, { due: '2027-02-31' }), p1)
+    await d.ctrl(r1)
+    await see(p, 'ids', [], [r1, p1], 'the weekly card and the one with the 31st of February are selected (in the order of the board)')
+    await d.T('select-due').click()
+    await see(p, 'count', ['select-due-pop'], 1, '"Due date…" opens for the two')
+    t.eq(await pane(), ['', '', 1], 'X10: the two share no date, so the fields are empty; one of them has a date, so "Remove due date" is offered')
+    await step(p, 'X10: "Remove due date" writes only the card that has a date: a step named after one card', () => d.T('select-due-remove').click(), ['local:Remove due date'])
+    await see(p, 'toasts', [], [['info', 'Due date removed from 1 card. It no longer repeats.', 'Undo']], 'X10: the toast counts that one card')
+    t.eq(await dates([p1, r1]), [[null, '2027-02-31', null], [null, null, null]], 'X10: what is no date stays on its card as it came, as "Remove due date" of the popover "Dates" leaves it')
+    await step(p, 'one Undo', () => d.press('Control+z'), ['undo:Remove due date'])
+    await d.T('select-due').click()
+    await d.T('select-due-date').fill(early)
+    await step(p, 'X10: "Set" gives the day to both, over what was no date: ONE transaction', () => d.T('select-due-save').click(), ['local:Set due date of 2 cards'])
+    t.eq([await dates([p1, r1]), await S(p, 'toasts')], [[[null, early, null], [null, early, WEEKLY]], [['info', 'Due date set for 2 cards', 'Undo']]], 'X10: both are due that day (the weekly one keeps its rule), and the toast counts two')
+    await step(p, 'one Undo', () => d.press('Control+z'), ['undo:Set due date of 2 cards'])
+    t.eq(await dates([p1, r1]), [[null, '2027-02-31', null], HAD[0]], 'Undo gives each card what it held, the value that is no date too')
   })
 
   // ---- a cover that fills its tile (the covers module): the tile keeps its fill, and the mark can still be seen ----
@@ -1259,6 +1624,12 @@ try {
         const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x)
         return (hi + 0.05) / (lo + 0.05)
       }
+      /** How the ring of the tick of a card that is not done stands out from its tile, 1 to 21 (0: it has no ring). */
+      const ringOf = async (id) => {
+        const look = await S(p, 'tilePaint', id)
+        return look.ring ? Math.round(contrast(look.ring, look.fill) * 10) / 10 : 0
+      }
+      const bare = await ringOf(plain)
       const before = await paint()
       t.eq([before.map((look) => [look.tick, look.ring]), before[0].fill !== before[3].fill, before[1].fill !== before[3].fill, before[0].fill !== before[1].fill, before[2].fill === before[3].fill], [[[false, null], [false, null], [false, null], [false, null]], true, true, true, true], scheme + ': four tiles without a mark: two that their cover fills, each in its colour, one with a band and one plain')
       await d.card(yellow).focus()
@@ -1275,6 +1646,8 @@ try {
       t.eq(after.map((look) => look.edit === look.fill), [true, true, true, true], 'X10: ' + scheme + ': the quick-edit button of a selected tile is in the colour of its tile, the filled ones too', JSON.stringify(after.map((look) => [look.edit, look.fill])))
       const signs = after.map((look) => Math.round(contrast(look.sign, look.edit) * 10) / 10)
       t.ok(signs.every((ratio) => ratio >= 3), 'X10: ' + scheme + ': and its sign can be read on it, 3 to 1 or more', JSON.stringify(signs))
+      const ticks = [bare, await ringOf(plain), await ringOf(band), await ringOf(blue)]
+      t.ok(ticks.every((ratio) => ratio >= 3), 'X10: ' + scheme + ': the ring of the tick of a card that is not done stands out from its tile, 3 to 1 or more: on a plain tile that is not selected, and selected on the tint, under a band and on a filled tile', JSON.stringify(ticks))
       await shot(p, 'x10-covers-' + scheme)
     })
   }

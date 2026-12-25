@@ -17,8 +17,14 @@
   box-shadow: inset 0 0 0 2px var(--pf-accent), var(--pf-shadow-card);
 }
 .pf-card[data-selected]:not([data-dragging]):hover { box-shadow: inset 0 0 0 2px var(--pf-accent), var(--pf-shadow-card-hover); }
-/* (the quick-edit button of a tile lies on the tile, in the colour of the tile) */
-.pf-card[data-selected]:not([data-dragging]) .pf-card-edit { background-color: var(--pf-accent-soft); }
+/* The ring of the tick of a card that is not done is a sign. The line it is drawn in stands out from a plain tile
+   (3 to 1) and not from the tint: on a selected tile it is drawn in the colour of small text. */
+.pf-card[data-selected]:not([data-dragging]) .pf-tick:not([aria-pressed="true"]):not(:hover) .pf-i { box-shadow: inset 0 0 0 1.5px var(--pf-muted); }
+/* (Where a pointer hovers, the quick-edit button of a tile lies on the tile, in the colour of the tile. On a touch
+   screen it stands in the row of the title and has no ground, board.css: none is given to it here either.) */
+@media (hover: hover) {
+  .pf-card[data-selected]:not([data-dragging]) .pf-card-edit { background-color: var(--pf-accent-soft); }
+}
 /* A tile that its cover fills (looks.css) keeps its fill, which is what such a cover is for: it gets no tint. Its
    ring and its corner are in the colour of its text (looks.css points the accent there), the tick in the colour of
    the fill, and its quick-edit button stays in the colour of the tile. The rule of looks.css sets the whole
@@ -31,6 +37,8 @@
     background-position: right 8px bottom 4px, right 3px bottom 4px, right bottom;
     background-size: 3px 3px, 6px 6px, 22px 22px;
   }
+}
+@media (forced-colors: none) and (hover: hover) {
   .pf-card[data-selected]:not([data-dragging]):has(> .pf-card-cover > .pf-cover-full) .pf-card-edit { background-color: var(--pf-cover-bg); }
 }
 
@@ -75,6 +83,29 @@
 }
 @media (max-width: 600px) and (pointer: coarse) {
   .pf-sel-room { height: 80px; }
+}
+/* ---- a low window (a phone on its side): the bar is one row, in words. The count and "Clear" stay where they are;
+   the actions between them scroll sideways where the row is too short for all of them, and an edge of that row
+   behind which more lies is shaded: two shades that stay at the edges, each covered by a patch of the bar's own
+   colour that scrolls with the row and so lies on its shade only when the row is at that end. No room is kept
+   under the bar there: select.js makes it when a toast comes and takes it back when the toast has gone, so that
+   in between the cards can be seen. ---- */
+@media (max-height: 440px) {
+  .pf-sel-dock { align-items: center; padding: 4px 8px 0; }
+  .pf-sel-room { height: 8px; }
+  .pf-sel-bar { display: flex; flex-wrap: nowrap; gap: 4px; padding: 4px 4px 4px 12px; }
+  .pf-sel-count, .pf-sel-bar > .pf-btn { flex: none; }
+  /* (3 px all round, so that the ring of the keyboard is not cut off where the row scrolls) */
+  .pf-sel-acts {
+    flex: 1 1 auto; display: flex; flex-wrap: nowrap; justify-content: flex-start; min-width: 0; margin: -3px 0; padding: 3px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none;
+    background:
+      linear-gradient(to right, var(--pf-surface) 40%, transparent) left center / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--pf-surface) 40%, transparent) right center / 28px 100% no-repeat local,
+      linear-gradient(to right, var(--pf-line-strong), transparent) left center / 10px 100% no-repeat scroll,
+      linear-gradient(to left, var(--pf-line-strong), transparent) right center / 10px 100% no-repeat scroll;
+  }
+  .pf-sel-acts .pf-btn { flex: none; padding: 0 8px; font-size: 13px; }
+  .pf-sel-acts .pf-btn > .pf-i { display: none; }
 }
 /* ---- forced colours: the system paints no shadow, no gradient and no tint, so the mark is a border of its own:
    two lines where every other tile has one (the margin gives back the room it takes). ---- */

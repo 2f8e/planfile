@@ -12,7 +12,7 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, addList, createBoard, moveCards, setCardsDone } from '../../src/app/board/actions.js'
 import { datesPatch, setDates } from '../../src/app/board/actions-dates.js'
-import { cardsInView, cardsWord, dueFrom, dueOf, duePlan, everyDone, rangeOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from '../../src/app/board/actions-select.js'
+import { cardsInView, cardsWord, clip, dueFrom, dueOf, duePlan, everyDone, rangeOf, rowsOf, setCardsDue, setCardsLabel, setCardsMember, sharesOf } from '../../src/app/board/actions-select.js'
 import { cardsOf, listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-select')
@@ -122,7 +122,7 @@ const names = (cards) => cards.map((card) => card.title).join('')
 
 // ---- how the cards stand ----
 {
-  const { store, a, b, c, bug, ui, ann } = open()
+  const { store, fresh, a, b, c, bug, ui, ann } = open()
   store.tx('Fixture', (tx) => {
     tx.update(a, { labels: [bug, ui], assignees: [ann], due: '2027-01-05', done: true })
     tx.update(b, { labels: [bug], due: '2027-01-05' })
@@ -133,6 +133,19 @@ const names = (cards) => cards.map((card) => card.title).join('')
   t.eq([everyDone(store, [a]), everyDone(store, [a, b]), everyDone(store, []), everyDone(store, ['c_nope']), everyDone(store, [a, 'c_nope'])], [true, false, false, false, true], 'everyDone: only when each card that is there is done')
   t.eq([dueOf(store, [a, b]), dueOf(store, [a, c]), dueOf(store, [c]), dueOf(store, [])], [{ any: true, same: '2027-01-05' }, { any: true, same: null }, { any: false, same: null }, { any: false, same: null }], 'dueOf: the date all of them share, and whether one of them has a date')
   t.eq([cardsWord(1), cardsWord(3)], ['card', '3 cards'], 'cardsWord')
+  // a due value that names no day of the calendar or no minute of a day (it can come from a file) is no date
+  store.tx('Fixture', (tx) => {
+    tx.update(a, { due: '2027-02-31' })
+    tx.update(b, { due: '2027-01-05T25:00' })
+  })
+  t.eq([field(store, 'due', a, b), dueOf(store, [a]), dueOf(store, [b]), dueOf(store, [a, b, c])], [['2027-02-31', '2027-01-05T25:00'], { any: false, same: null }, { any: false, same: null }, { any: false, same: null }], 'X10: dueOf: the 31st of February and 25 o\u2019clock are kept as they came and are no date: none of the cards has one')
+  store.tx('Fixture', (tx) => tx.update(c, { due: '2027-01-05T23:59' }))
+  t.eq([dueOf(store, [a, c]), dueOf(store, [c]), dueOf(store, [a, b])], [{ any: true, same: null }, { any: true, same: '2027-01-05T23:59' }, { any: false, same: null }], 'dueOf: a card with a real date beside one without: one of them has a date, and they share none')
+  // removing takes the date from the card that has one and leaves what is no date as it came; setting goes over it
+  fresh()
+  t.eq([duePlan(store, [a, b, c], null).todo.map((pair) => pair[0]), duePlan(store, [a, b], null), setCardsDue(store, [a, b], null), fresh()], [[c], { todo: [], late: [] }, [], []], 'X10: duePlan, setCardsDue null: a card whose due value is no date has none to remove: nothing is planned for it and no transaction is made')
+  t.eq([setCardsDue(store, [a, b, c], null), fresh(), field(store, 'due', a, b, c)], [[c], ['local:Remove due date:1'], ['2027-02-31', '2027-01-05T25:00', null]], 'X10: setCardsDue null among them: the card with a real date loses it, in a step named after one card; the two values that are no date stay as they came')
+  t.eq([setCardsDue(store, [a, b, c], '2027-03-01'), fresh(), field(store, 'due', a, b, c)], [[a, b, c], ['local:Set due date of 3 cards:3'], ['2027-03-01', '2027-03-01', '2027-03-01']], 'X10: setCardsDue with a date: it goes over what was no date, as onto a card without one')
 }
 
 // ---- a due value ----
@@ -307,6 +320,32 @@ const datesOf = (store, ...ids) => ids.map((id) => ['start', 'due', 'recur'].map
   t.eq(datesOf(store, ...all), had, 'X10: one undo gives each card its due date and its rule back together')
   fresh()
   t.eq([setCardsDue(store, [b], null), fresh(), datesOf(store, b)], [[b], ['local:Remove due date:1'], [['2027-03-10', null, null]]], 'one card: "Remove due date", the label of the single action')
+}
+
+// ---- the rows of a picker of the bar ----
+{
+  const { store, fresh, bug, ui, ann, bo } = open()
+  const idsOf = (recs) => recs.map((rec) => rec.id)
+  const members = idsOf(store.list('member'))
+  const labels = idsOf(store.list('label'))
+  fresh()
+  t.eq([idsOf(rowsOf(store, 'assignees', [store.get(bo), store.get(ann)])), idsOf(rowsOf(store, 'assignees', [store.get(ann), store.get(bo)]))], [[bo, ann], [ann, bo]], 'X10: rowsOf: the members stand in the order of the list it is given, which is the order of the members module')
+  t.eq([idsOf(rowsOf(store, 'assignees')), idsOf(rowsOf(store, 'assignees', null)), idsOf(rowsOf(store, 'labels')), idsOf(rowsOf(store, 'labels', [store.get(ui), store.get(bug)]))], [members, members, labels, labels], 'rowsOf: given no list, the members as the store lists them; the labels always so')
+  const given = [store.get(bo), { id: 'u_nope' }, store.get(bug), null, store.get(bo)]
+  t.eq([idsOf(rowsOf(store, 'assignees', given)), given.length, idsOf(rowsOf(store, 'assignees', [])).slice().sort()], [[bo, ann], 5, members.slice().sort()], 'X10: rowsOf: a row for each member that is there and one row each: a record that is gone, a label and a second naming get none; a member the list leaves out comes last')
+  t.eq([members.length, members.includes(ann) && members.includes(bo), fresh()], [2, true, []], 'rowsOf reads: nothing is written')
+}
+
+// ---- a name as a toast quotes it ----
+{
+  const FAMILY = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}' // four emoji held together by three joiners: eleven units, one character to a reader
+  const forty = 'N'.repeat(40)
+  t.eq([clip(''), clip('Ann'), clip(forty), clip('N'.repeat(29) + FAMILY)], ['', 'Ann', forty, 'N'.repeat(29) + FAMILY], 'clip: a name of up to forty characters is quoted whole')
+  t.eq(clip(forty + 'N'), 'N'.repeat(39) + '…', 'clip: a longer one is its first thirty-nine and the mark that it was cut')
+  t.eq([clip('N'.repeat(36) + FAMILY.repeat(2)), clip('N'.repeat(28) + FAMILY.repeat(2)), clip('N'.repeat(30) + FAMILY)], ['N'.repeat(36) + '…', 'N'.repeat(28) + FAMILY + '…', 'N'.repeat(30) + '…'], 'X10: clip never cuts through an emoji that joiners hold together: a family of four that does not fit whole is left out whole (cut after its first part, it would be quoted as a man)')
+  t.eq([clip('N'.repeat(38) + '\u{1F600}\u{1F600}'), clip('N'.repeat(38) + 'e\u0301' + 'NN')], ['N'.repeat(38) + '…', 'N'.repeat(38) + '…'], 'clip: nor through half a character, nor between a letter and the accent that stands on it')
+  const cuts = ['N'.repeat(36) + FAMILY.repeat(2), 'N'.repeat(38) + '\u{1F600}\u{1F600}', FAMILY.repeat(9), '\u{1F1E9}\u{1F1EA}'.repeat(12)].map((name) => clip(name))
+  t.ok(cuts.every((said) => said.length <= 40 && said.endsWith('…') && said.isWellFormed()), 'clip: what is quoted is never longer than forty characters and never ends in half a character', JSON.stringify(cuts))
 }
 
 // ---- what the bar relies on in actions.js ----

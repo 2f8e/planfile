@@ -393,16 +393,27 @@ selection as those of a collapsed list do.
   the card menu, with the row "Select" (`cardMenu` part `select`); while anything is selected, a tap on a card
   toggles it and does not open it.
 - The bar of `select.js` stands under the canvas, which is shorter while the bar is up, and keeps room under
-  itself for the toasts; its pickers open upwards. The keyboard gets to it with the key `a` (and back to its card
+  itself for the toasts; its pickers open upwards. In a window up to 440 px high (a phone on its side) the bar is
+  one row, its actions scrolling sideways between the count and "Clear" with a shade at the edge that has more
+  behind it (a swipe moves the row, Tab brings the action it reaches into sight, and so does a wheel that only
+  turns up and down), and room is made only while a toast is up, so that cards can be seen above the bar. The
+  keyboard gets to it with the key `a` (and back to its card
   with the same key), or, on a selected card, by the second row of the part in the card menu, "N cards selected…"
   (`card-menu-selected`): with the single-key shortcuts switched off that row is the way there, since every card
   is a stop for Tab.
 - For several cards the bar of `select.js` has pickers of its own, built from the store's records: "Labels…",
-  "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`) and
-  "Due date…" (a day and a time for all of them, or none). It never drives a single-card picker. A due date is
+  "Members…" (offered when `ctx.hooks.memberPicker` exists; it reads `member` records and writes `assignees`; its
+  rows stand in the order of `ctx.hooks.membersOf()`, each with the face of `memberFace` and the name of
+  `memberName`) and "Due date…" (a day and a time for all of them, or none). It never drives a single-card picker.
+  "Move…" and "Due date…" are dialogs: Tab stays inside them, and Escape closes a picker with the keyboard back on
+  its button. A name that is cut in a row is whole in a title on the name; a name that a toast quotes is cut
+  between two characters as a reader sees them (`clip` of `actions-select.js`). A due date is
   written to each card as `setDates` would write it to one (`datesPatch` of `actions-dates.js` says what that is,
   without writing), all in one transaction: a card that starts after the day is left as it is, and the toast says
-  how many were left out and why; a repeat rule goes with its due date; start dates stay.
+  how many were left out and why; a repeat rule goes with its due date; start dates stay. What a card holds as its
+  due date and is no date (`isDate` of `actions-dates.js`: the 31st of February, 25 o'clock) is none to the bar:
+  it is not shown, "Remove due date" is not offered for it and leaves it as it came, and a date that is set goes
+  over it.
 
 **Swimlanes**, as built (`lists.js`, `drag.js`; the rules that need no page are in `actions-canvas.js`, with unit
 tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m8-lanes.test.mjs`).
