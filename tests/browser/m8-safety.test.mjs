@@ -373,11 +373,11 @@ function installPage() {
       out.add(name + ', workspace name', one('workspace-name').textContent, short)
       if (!one('workspace-name').getAttribute('title').startsWith(short + ': ')) out.add(name + ', workspace tooltip', one('workspace-name').getAttribute('title'), short + ': \u2026')
       const desc = one('board-desc')
-      // one line of at most 160 characters: blanks and line ends as one blank, cut where it is longer
+      // one line of at most 160 characters: blanks and line ends as one blank, cut where it is longer, between two
+      // characters as a reader sees them (so it can be some characters short of 160)
       const flat = text.replace(/\s+/g, ' ').trim()
-      // (a high surrogate at its end is left out, cut or not: it would be half a character)
-      const whole = /[\ud800-\udbff]$/.test(flat) ? flat.slice(0, -1) : flat
-      if (desc.textContent !== whole && !(desc.textContent.length >= 159 && desc.textContent.length <= 160 && flat.startsWith(desc.textContent))) out.add(name + ', description in the bar', desc.textContent, flat.slice(0, 160))
+      // (a line that needs no cut is shown as it is)
+      if (desc.textContent !== flat && desc.textContent.trimEnd() !== (window.__fit(flat, 160) || '')) out.add(name + ', description in the bar', desc.textContent, window.__fit(flat, 160))
       out.add(name + ', description tooltip', desc.parentNode.getAttribute('title'), desc.textContent)
       if (halved(desc.textContent)) out.say(name + ': the description in the bar ends in half a character')
       fits(out, name + ', top bar', document.querySelector('.pf-top'))

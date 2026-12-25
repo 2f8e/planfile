@@ -7,6 +7,7 @@
 // moment ago, and none of these throws for that. A value the store refuses (a text that is too long) still throws
 // what store.tx throws, and changes nothing.
 import { toggleTask } from './markdown.js'
+import { cut } from './text.js'
 import { fieldDef } from '../../core/registry.js'
 
 const oneLine = (text) => (typeof text === 'string' ? text.replace(/\s*[\r\n]+\s*/g, ' ').trim() : '')
@@ -59,7 +60,7 @@ export function tickTask(store, cardId, index, from) {
  */
 export function addCheckItems(store, cardId, texts) {
   const max = fieldDef('check', 'text').max
-  const names = (Array.isArray(texts) ? texts : []).map((text) => oneLine(text).slice(0, max).trim()).filter(Boolean)
+  const names = (Array.isArray(texts) ? texts : []).map((text) => cut(oneLine(text), max).trim()).filter(Boolean)
   if (!names.length || !found(store, cardId, 'card')) return []
   return store.tx(names.length === 1 ? 'Add checklist item' : 'Add ' + names.length + ' checklist items', (t) => names.map((text) => t.create('check', { card: cardId, text })))
 }

@@ -1903,7 +1903,7 @@ try {
     await outside(p, (tx, id) => tx.update(id, { archived: true }), G.garden)
     await until(p, () => window.__b.text('board-name') === 'Kitchen')
     await drawn(p, 'the board is archived elsewhere: the other board of the workspace is on screen')
-    t.eq(await said(3), [['info', '“Garden” was archived. Showing “Kitchen” instead.', 0], ['note', 'The board “Garden” is gone, so the list “Rain barrels” was not added', 0], ['note', 'The board “Garden” is gone: what you typed there is kept for the next card you add', 0]], 'a board that goes takes its lists with it: next to the toast that says where the screen went, one holds the name of the list that was being added and one says that the card that was being typed is kept')
+    t.eq(await said(3), [['note', '“Garden” was archived. Showing “Kitchen” instead.', 0], ['note', 'The board “Garden” is gone, so the list “Rain barrels” was not added', 0], ['note', 'The board “Garden” is gone: what you typed there is kept for the next card you add', 0]], 'a board that goes takes its lists with it: next to the toast that says where the screen went, one holds the name of the list that was being added and one says that the card that was being typed is kept')
     t.eq((await B(p, 'focus')) !== null, true, 'the focus is not left on the page')
     await d.list(G.shelf).locator(q('composer-open')).click()
     t.eq(await typed(), 'Turn the heap', 'the next composer that is opened, on the board that took the place, holds the text')
@@ -1915,7 +1915,7 @@ try {
     await p.keyboard.type('Pantry')
     await outside(p, (tx, id) => tx.remove(id), G.kitchen)
     await until(p, () => window.__b.text('board-name') === 'Garden')
-    t.eq(await said(2), [['info', '“Kitchen” was deleted. Showing “Garden” instead.', 0], ['note', 'The board “Kitchen” is gone and its list “Shelf” with it, so it was not renamed to “Pantry”', 0]], 'and a list that was being renamed on a board that goes is named in the toast, with the name it did not get')
+    t.eq(await said(2), [['note', '“Kitchen” was deleted. Showing “Garden” instead.', 0], ['note', 'The board “Kitchen” is gone and its list “Shelf” with it, so it was not renamed to “Pantry”', 0]], 'and a list that was being renamed on a board that goes is named in the toast, with the name it did not get')
 
     // ---- a board the user leaves is not gone ----
     await inPage(p, () => window.planfile.store.undo())

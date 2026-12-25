@@ -22,6 +22,7 @@ import { mountMenus } from './menus.js'
 import { FACETS, TEXTS, boardsOf, pickBoard } from './model.js'
 import { createLayers, menuItem, menuLabel } from './popover.js'
 import { browserStorage, createState } from './state.js'
+import { cut } from './text.js'
 import { mountWorkbench } from '../workbench.js'
 import { fieldDef } from '../../core/registry.js'
 import { mountMembers } from './members.js'
@@ -555,7 +556,7 @@ export function mountBoard(planfile, root) {
     const frozen = ctx.frozen()
     const ws = ctx.workspace()
     const name = board ? store.value(board, 'name') || 'Untitled board' : ''
-    const desc = board ? String(store.value(board, 'desc') || '').replace(/\s+/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '') : ''
+    const desc = board ? cut(String(store.value(board, 'desc') || '').replace(/\s+/g, ' ').trim(), 160) : ''
     const count = boardsOf(store).length
     const reworded = wsBtn.textContent !== ws || descText.textContent !== desc // the same room may now cut it
     if (renaming && (!board || board.id !== renamingId)) endRename(false) // its board left the screen

@@ -8,6 +8,7 @@
 //   card: { id, title, desc, labels: [label id], due: 'YYYY-MM-DD', done, checklist: [{ id, text, done }], n, created, doneAt }
 // Times are whole seconds. What is stored leaves out every empty field ('' false 0 []), and the reading here puts
 // them back the way the plugin's own loader does, but without its size limits and without dropping anything unsaid.
+import { cut } from './text.js'
 import { COLORS, TEXT_MAX, fieldDef, normaliseValue } from '../../core/registry.js'
 
 const PLUGIN_ID = 'kanban'
@@ -42,15 +43,8 @@ const listOf = (v) => (Array.isArray(v) ? v : [])
 const present = (v) => v !== undefined && v !== null && v !== '' && v !== false && v !== 0
 const int = (v) => (Number.isInteger(v) && v > 0 ? v : 0) // the plugin's reading of a count, a number or a time
 const quote = (s) => '\u201c' + s + '\u201d'
-const clip = (s, max) => (s.length > max ? cut(s, max) + '\u2026' : s) // cut(): never half of a surrogate pair
+const clip = (s, max) => (s.length > max ? cut(s, max) + '\u2026' : s) // cut() of text.js: between two characters as a reader sees them
 const messageOf = (err) => clip(String((err && err.message) || err), 200)
-
-/** At most `max` UTF-16 units, and never half of a surrogate pair. */
-function cut(s, max) {
-  if (s.length <= max) return s
-  const last = s.charCodeAt(max - 1)
-  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)
-}
 
 /** `n` of something, in words: count(1, 'card') is "1 card", count(3, 'entry', 'entries') is "3 entries". */
 function count(n, one, many) {

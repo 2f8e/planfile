@@ -14,16 +14,16 @@
  */
 export function cut(text, max) {
   if (text.length <= max) return text
-  let out = ''
+  let end = 0
   try {
     for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
       if (part.index + part.segment.length > max) break
-      out += part.segment
+      end = part.index + part.segment.length
     }
   } catch (err) {
-    out = '' // no segmenter here: by code point, below
+    end = 0 // no segmenter here: by code point, below
   }
-  return out || text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+  return end ? text.slice(0, end) : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
 }
 
 /** `text` in at most `max` characters, the mark that it was cut among them (see `cut`). */

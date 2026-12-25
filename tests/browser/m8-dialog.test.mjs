@@ -2242,7 +2242,7 @@ try {
     await outside(p, (tx, id) => tx.update(id, { archived: true }), ids.board)
     await d.closed()
     await until(p, (name) => window.__b.focus() !== null && document.querySelector('[data-test="board-name"]').textContent === name, second)
-    t.eq([await B(p, 'count', 'card-dialog'), await partCount(p, 'part-twice-pop'), await B(p, 'toasts'), await onScreen(), (await B(p, 'focus')) !== null, (await cardOf(p, ids.rich)).title, await fresh()], [0, 0, [['info', '\u201c' + first + '\u201d was archived. Showing \u201c' + second + '\u201d instead.']], second, true, 'Plan the spring release', ['local:From elsewhere']], 'the board of the open card is archived elsewhere: the dialog closes instead of staying over the next board, with what hung from it; ONE toast says what happened; the card is as it was, and the focus is not on the page')
+    t.eq([await B(p, 'count', 'card-dialog'), await partCount(p, 'part-twice-pop'), await B(p, 'toasts'), await onScreen(), (await B(p, 'focus')) !== null, (await cardOf(p, ids.rich)).title, await fresh()], [0, 0, [['note', '\u201c' + first + '\u201d was archived. Showing \u201c' + second + '\u201d instead.']], second, true, 'Plan the spring release', ['local:From elsewhere']], 'the board of the open card is archived elsewhere: the dialog closes instead of staying over the next board, with what hung from it; ONE toast says what happened; the card is as it was, and the focus is not on the page')
     await undo(p)
     await until(p, (name) => document.querySelector('[data-test="board-name"]').textContent === name, first)
     t.eq([await B(p, 'count', 'card-dialog'), (await B(p, 'toasts')).filter((x) => /card you had open/.test(x[1]))], [0, []], 'Undo brings the board back to the screen; no dialog opens by itself, and the dialog says nothing')
@@ -2281,7 +2281,7 @@ try {
     await outside(p, (tx, id) => tx.remove(id), ids.board)
     await d.closed()
     await until(p, (name) => window.__b.focus() !== null && document.querySelector('[data-test="board-name"]').textContent === name, second)
-    t.eq([await B(p, 'count', 'card-dialog'), await B(p, 'toasts'), await onScreen(), await cardOf(p, ids.plain)], [0, [['info', '\u201c' + first + '\u201d was deleted. Showing \u201c' + second + '\u201d instead.']], second, null], 'the board is deleted elsewhere, and the open card with it: the dialog closes, and ONE toast says what happened, not two')
+    t.eq([await B(p, 'count', 'card-dialog'), await B(p, 'toasts'), await onScreen(), await cardOf(p, ids.plain)], [0, [['note', '\u201c' + first + '\u201d was deleted. Showing \u201c' + second + '\u201d instead.']], second, null], 'the board is deleted elsewhere, and the open card with it: the dialog closes, and ONE toast says what happened, not two')
     await undo(p)
     await p.waitForSelector(q('card-tile') + '[data-id="' + ids.plain + '"]')
     await d.openBy(ids.plain)
@@ -2453,7 +2453,7 @@ try {
   t.eq(hits(/\b(alert|confirm|prompt)\s*\(/), [], 'rule 6: no browser dialogs')
   t.eq(hits(/from\s+['"][^'"]*platform\//), [], 'rule 1: nothing is imported from src/platform')
   t.eq(hits(/\.(pos|c|num)\s*=[^=]|\b(pos|num):\s/), [], 'the dialog never writes a position key or a card number of its own')
-  const allowed = /^\.\/(dom|popover|state|model|actions|markdown|actions-card)\.js$|^\.\.\/\.\.\/core\//
+  const allowed = /^\.\/(dom|popover|state|model|actions|markdown|text|actions-card)\.js$|^\.\.\/\.\.\/core\//
   const imports = sources.flatMap(([name, src]) => Array.from(src.matchAll(/^import .* from '([^']+)'$/gm)).filter((m) => !allowed.test(m[1])).map((m) => name + ': ' + m[1]))
   t.eq(imports, [], 'rule 13: the modules import only the shared modules, src/core and their own files')
   t.eq([sources.concat([['dialog.css', css]]).filter(([, src]) => src.includes('</' + 'script') || src.includes('<!' + '--')).map(([name]) => name), /#[0-9a-f]{3,8}\b|rgba?\(/i.test(css)], [[], false], 'no text that would end the script block, and the style sheet uses the tokens: no colour of its own')

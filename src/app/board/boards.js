@@ -798,7 +798,7 @@ export function mountBoards(ctx) {
     if (next) openBoard(next)
     if (again) return // the toast of the undo says what happened
     const what = quote(shown) + (store.get(shown.id) ? ' was archived' : ' was deleted')
-    goneToast = layers.toast(next ? what + '. Showing ' + quote(store.get(next)) + ' instead.' : what + '. No board is open now.', { key: GONE })
+    goneToast = layers.toast(next ? what + '. Showing ' + quote(store.get(next)) + ' instead.' : what + '. No board is open now.', { kind: 'note', key: GONE })
   })
 
   /**

@@ -10,6 +10,7 @@
 // On a read-only workspace the hooks do nothing: there is nothing here that does not write.
 import { cardsWithLabel, createLabel, deleteLabel, editLabel, freeColor, setCardLabel } from './actions-labels.js'
 import { button, fill, h, icon } from './dom.js'
+import { cut } from './text.js'
 import { COLORS, fieldDef } from '../../core/registry.js'
 
 const EDGE = 8 // what a popover keeps clear of the window's edge
@@ -296,7 +297,7 @@ export function mountLabels(ctx) {
     if (id && !label) return
     const e = { id: label ? label.id : null, rec: label, color: label ? store.value(label, 'color') : freeColor(store), touched: { name: false, color: false } }
     e.name = h('input', { class: 'pf-input', test: 'label-name-input', type: 'text', maxlength: nameMax, placeholder: 'A name, or none: a colour alone', 'aria-label': 'Label name', autocomplete: 'off' })
-    e.name.value = label ? store.value(label, 'name') || '' : view.search.value.trim().slice(0, nameMax).replace(/[\uD800-\uDBFF]$/, '') // a cut never leaves half a character
+    e.name.value = label ? store.value(label, 'name') || '' : cut(view.search.value.trim(), nameMax) // a cut lies between two characters (text.js)
     e.name.addEventListener('input', () => {
       e.touched.name = true
       paintEditor()

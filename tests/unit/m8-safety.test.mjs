@@ -164,13 +164,19 @@ export function safetyCorpus() {
 
 /**
  * What a `string` field of at most `max` characters holds when it is given `text`: trimmed, as the registry trims
- * (R9), and cut where it is longer (never through a surrogate pair). null when nothing is left.
+ * (R9), and cut where it is longer: between two characters as a reader sees them, never through an emoji that
+ * joiners hold together (as `cut` of src/app/board/text.js does it; written out here, because the function is also
+ * handed to a page as text). null when nothing is left.
  */
 export function fitText(text, max) {
   let s = text.trim()
   if (s.length > max) {
-    const last = s.charCodeAt(max - 1)
-    s = s.slice(0, last >= 0xd800 && last <= 0xdbff && s.charCodeAt(max) >= 0xdc00 && s.charCodeAt(max) <= 0xdfff ? max - 1 : max).trim()
+    let end = 0
+    for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)) {
+      if (part.index + part.segment.length > max) break
+      end = part.index + part.segment.length
+    }
+    s = (end ? s.slice(0, end) : s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')).trim()
   }
   return s === '' ? null : s
 }

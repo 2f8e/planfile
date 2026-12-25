@@ -5,6 +5,7 @@
 // "Visible" means live and not archived. store.list and store.children already leave out deleted records and
 // orphans; archived ones are left out here.
 
+import { cut } from './text.js'
 import { fieldDef } from '../../core/registry.js'
 
 const DAY_MS = 86400000
@@ -194,7 +195,7 @@ export function titlesFrom(text) {
   const out = []
   const max = fieldDef('card', 'title').max
   for (const line of String(text).split(/\r?\n/)) {
-    const title = line.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim() // a cut never leaves half a character
+    const title = cut(line.trim(), max).trim() // a cut lies between two characters (text.js)
     if (title && out.length < PASTE_MAX) out.push(title)
   }
   return out

@@ -13,15 +13,13 @@ import { CLEANUP_DAYS, ageText, agoText, archiveCards, archiveCompleted, archive
 import { button, fill, h, icon, place } from './dom.js'
 import { archiveOf, labelsOf } from './model.js'
 import { menuItem } from './popover.js'
+import { clip } from './text.js'
 
 const PAGE = 60 // rows drawn at first, and added at a time
 const NEAR = 320 // how close to the foot of the list (px) the next page is drawn
 const NAME_MAX = 40 // characters of a name quoted in a toast
 
-const quote = (name) => {
-  const text = name || 'Untitled'
-  return '“' + (text.length > NAME_MAX ? text.slice(0, NAME_MAX - 1).replace(/[\uD800-\uDBFF]$/, '') + '…' : text) + '”' // never half a character
-}
+const quote = (name) => '“' + clip(name || 'Untitled', NAME_MAX) + '”' // cut between two characters (text.js)
 const cards = (n) => (n === 1 ? '1 card' : n + ' cards')
 const LIST_ICON = 'M7 4h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9.5 8.5h5M9.5 12.5h5'
 
