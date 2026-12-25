@@ -2,6 +2,19 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 0.3.0
+
+### Two more places to save
+
+- **S3 storage**, such as Amazon S3, Cloudflare R2 or a server of your own.
+- **Nextcloud**, straight to the server. The server has to allow it first; the README has what to set. A folder synced by the Nextcloud desktop app works without that.
+
+Both are in the file menu under "Save to cloud storage…", next to Dropbox and Google Drive. When two devices save at the same moment, their changes are merged. You choose whether the browser keeps the key or the password.
+
+### Good to know
+
+- Tried with RustFS, Versity Gateway and Nextcloud 35, but not yet with Amazon S3 or Cloudflare R2 themselves. Try them with a copy first.
+
 ## 0.2.0
 
 The first public release. Planfile is a project board that lives in one HTML file: the file holds the app and your work, and saves itself.

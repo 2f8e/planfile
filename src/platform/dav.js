@@ -22,6 +22,7 @@ const YOUNG_MS = 2000 // Last-Modified counts whole seconds, and so do the ETags
 const MAX_MISSES = 2 // so many refused If-Match in a row for a version that had not changed: the server cannot do it
 const OFF_KEY = 'planfile:dav-off:'
 const ADDRESS_KEY = 'planfile:dav-address:'
+const GUARD_KEY = 'planfile:guarded:'
 
 /** The version an ETag names, without the marks compression adds: W/"x" (nginx), "x-gzip" (Apache). '' when it is none. */
 export function davTag(raw) {
@@ -98,9 +99,9 @@ async function send(url, method, { headers, body, credentials, limit = ASK_MS } 
   try {
     // 'no-cache' asks the server whether the copy in the browser's cache is still the file: unchanged costs a 304
     const res = await fetch(url, { method, headers, body, credentials, redirect: 'manual', cache: method === 'GET' ? 'no-cache' : 'no-store', signal: giveUp.signal })
-    const text = method === 'GET' && res.ok ? await res.text() : ''
+    const text = method === 'HEAD' ? '' : await res.text()
     // The file is where the page came from, so a redirect leads away from it: a sign-in page, as a rule.
-    if (res.type === 'opaqueredirect') return { status: 401, headers: new Headers(), text: '' }
+    if (res.type === 'opaqueredirect') return { status: 401, headers: new Headers(), text: '', redirected: true }
     return { status: res.status, headers: res.headers, text }
   } catch (err) {
     throw new PlanfileError('E_SERVER_DOWN', giveUp.signal.aborted ? 'the server did not answer in time' : 'the server could not be reached')
@@ -109,16 +110,30 @@ async function send(url, method, { headers, body, credentials, limit = ASK_MS } 
   }
 }
 
-function granted(res) {
-  const err = davError(res.status)
-  if (err) throw err
-  return res
+const stored = (fn, otherwise) => {
+  try {
+    return fn(window.localStorage)
+  } catch (err) {
+    return otherwise // a convenience only
+  }
 }
 
-/** The handle of the file at `url` (see the top of this file). `create`: there must be no file yet; the first write makes it. */
-function davHandle(url, { own, authorization = '', create = false }) {
+/**
+ * The handle of the file at `url` (see the top of this file). `create`: there must be no file yet; the first write
+ * makes it. What stores.js adds, for a service with a sign-in of its own:
+ *   sign(method, body)   the headers that sign one request, in place of `authorization`
+ *   errorOf(res)         what an answer stands for, or null
+ *   server, name, pace, more   what the handle says of itself; `more` are further members of it
+ *   guard                a name for the storage: it has to prove once that it honours If-Match
+ */
+export function davHandle(url, { own = false, authorization = '', create = false, sign, errorOf = (res) => davError(res.status), server, name, pace = PACE, more, guard }) {
   const credentials = own ? 'same-origin' : 'omit'
-  const auth = authorization ? { Authorization: authorization } : {}
+  const headersFor = sign || (async () => (authorization ? { Authorization: authorization } : {}))
+  const granted = (res) => {
+    const err = errorOf(res)
+    if (err) throw err
+    return res
+  }
   let seen = '' // the ETag of the version the engine looked at last: what a write may replace
   let young = false // that version was so new that Apache calls its ETag weak, and refuses it in If-Match
   let misses = 0
@@ -126,12 +141,26 @@ function davHandle(url, { own, authorization = '', create = false }) {
 
   /** The version in an answer. Without an ETag two writers could overwrite each other: for a remote file that is refused. */
   function metaOf(res) {
-    const meta = davMeta(res.headers, !own)
+    const meta = davMeta(res.headers, !own && !sign) // behind a sign-in of stores.js the marks of compression are known to be that
     if (!own && !meta.tag) throw new PlanfileError('E_SERVER_TAG', 'the server does not tell this page the version of the file (a strong ETag, exposed by its CORS settings)')
     return meta
   }
-  const look = async () => metaOf(granted(await send(url.href, 'HEAD', { credentials, headers: auth })))
-  const put = (body, condition) => send(url.href, 'PUT', { credentials, headers: { ...auth, 'Content-Type': 'text/html; charset=utf-8', ...condition }, body, limit: MOVE_MS })
+  const look = async () => metaOf(granted(await send(url.href, 'HEAD', { credentials, headers: await headersFor('HEAD') })))
+  const put = async (body, condition) => send(url.href, 'PUT', { credentials, headers: { ...(await headersFor('PUT', body)), 'Content-Type': 'text/html; charset=utf-8', ...condition }, body, limit: MOVE_MS })
+
+  /**
+   * A storage that takes no notice of If-Match would let two devices overwrite each other in silence. Asked once: a
+   * write of the text the file has already, for a version that never was, has to be refused.
+   */
+  async function prove(body) {
+    if (!guard || stored((s) => s.getItem(GUARD_KEY + guard), null) !== null) return
+    const res = await put(body, { 'If-Match': '"00000000000000000000000000000000"' })
+    if (res.status !== 412) {
+      granted(res)
+      throw new PlanfileError('E_SERVER_REFUSED', 'this storage does not notice when two devices save at the same time, so work could be lost')
+    }
+    stored((s) => s.setItem(GUARD_KEY + guard, '1'))
+  }
 
   async function getFile() {
     const meta = await look()
@@ -143,13 +172,14 @@ function davHandle(url, { own, authorization = '', create = false }) {
       lastModified: meta.modified,
       size: meta.size,
       async text() {
-        const res = granted(await send(url.href, 'GET', { credentials, headers: auth, limit: MOVE_MS }))
+        const res = granted(await send(url.href, 'GET', { credentials, headers: await headersFor('GET'), limit: MOVE_MS }))
         const now = metaOf(res) // the file may have changed since the look: the version is the one of this text
         seen = now.tag
         young = now.rev === ''
         file.rev = now.rev
         file.lastModified = now.modified
         file.size = now.size
+        await prove(res.text)
         return res.text
       },
     }
@@ -160,11 +190,11 @@ function davHandle(url, { own, authorization = '', create = false }) {
     if (making) {
       granted(await put(body, { 'If-None-Match': '*' }))
       making = false
-      return
+      return prove(body)
     }
     const guarded = seen !== '' && misses < MAX_MISSES
     let res = await put(body, guarded ? { 'If-Match': seen } : {})
-    if (res.status === 412 && guarded && (await look()).tag === seen) {
+    if (res.status === 412 && guarded && !sign && (await look()).tag === seen) {
       // Refused for a version that is still there: a server that compares tags wrongly (a weak one, one that
       // compression changed). The look just now stands in for the condition.
       if (!young) misses++
@@ -175,9 +205,9 @@ function davHandle(url, { own, authorization = '', create = false }) {
 
   const handle = {
     kind: 'file',
-    name: nameOf(url),
-    pace: PACE,
-    server: Object.freeze({ host: url.host, address: url.origin + url.pathname, own }),
+    name: name || nameOf(url),
+    pace,
+    server: Object.freeze(server || { host: url.host, address: url.origin + url.pathname, own }),
     async queryPermission() {
       return 'granted' // the server decides, request by request
     },
@@ -202,6 +232,7 @@ function davHandle(url, { own, authorization = '', create = false }) {
         async abort() {},
       }
     },
+    ...more,
   }
   return handle
 }
@@ -246,13 +277,6 @@ export function createDav() {
     return known
   }
 
-  const stored = (fn, otherwise) => {
-    try {
-      return fn(window.localStorage)
-    } catch (err) {
-      return otherwise // a convenience only
-    }
-  }
   const put = (key, value) => stored((s) => (value === null ? s.removeItem(key) : s.setItem(key, value)))
 
   return {

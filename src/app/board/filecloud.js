@@ -1,6 +1,8 @@
-// The step of the file menu that saves into Dropbox or Google Drive (docs/DECISIONS.md 44). One page at a time:
-//   services   which of the two
+// The step of the file menu that saves into Dropbox, Google Drive, Nextcloud or an S3 bucket (docs/DECISIONS.md 44
+// and 46). One page at a time:
+//   services   which of them
 //   keys       the keys of the app the person registered there, with what to do to get them
+//   fields     Nextcloud and S3: where the files are, and the password or the key for them
 //   code       the sign-in: Dropbox shows a code to paste here; Google wants the code shown here
 //   files      the files Planfile may see: go on in one of them, or put this workspace there as a new file
 //
@@ -22,6 +24,14 @@ const SETUP = {
     key: 'Client ID',
     reach: 'Planfile can then use the files it made in your Google Drive, and no others.',
   },
+  nextcloud: {
+    lines: ['Make an app password: in the settings of your Nextcloud, under Security.', 'Your Nextcloud has to let this page in (CORS). As a rule it does not: the README of Planfile has what to set.'],
+    fields: [['address', 'Address of your Nextcloud, or of a folder in it', 'https://cloud.example'], ['key', 'User name', ''], ['secret', 'App password', '']],
+  },
+  s3: {
+    lines: ['Make a bucket, and a key that may list, read and write in that bucket only.', 'The bucket has to let this page in (CORS). The README of Planfile has the rule to paste.'],
+    fields: [['address', 'Address of the storage', 'https://s3.eu-central-1.amazonaws.com'], ['bucket', 'Bucket, or bucket/folder', ''], ['region', 'Region', 'us-east-1'], ['key', 'Access key ID', ''], ['secret', 'Secret access key', '']],
+  },
 }
 
 /**
@@ -32,9 +42,13 @@ export function cloudStep(ctx, tools) {
   const file = ctx.planfile.file
   const { env, fine } = tools
   const body = h('div', { class: 'pf-fm-form' })
-  const el = tools.stepFrame('cloud', 'Save to Dropbox or Google Drive\u2026', [body])
-  const nameOf = (id) => file.cloud.services.find((s) => s.id === id).name
+  const el = tools.stepFrame('cloud', 'Save to cloud storage\u2026', [body])
+  const serviceOf = (id) => file.cloud.services.find((s) => s.id === id)
+  const nameOf = (id) => serviceOf(id).name
   let turn = null // ends whatever the page before this one was still waiting for
+
+  /** Where the caret goes: the first field that is still empty, else the first control. */
+  const start = () => [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input, button')
 
   /** Put a page up. The page before it stops waiting. */
   function page(...kids) {
@@ -42,7 +56,7 @@ export function cloudStep(ctx, tools) {
     turn = new AbortController()
     body.replaceChildren(...kids.filter(Boolean))
     if (el.isConnected) {
-      const first = body.querySelector('input, button')
+      const first = start()
       if (first) first.focus()
       tools.place()
     }
@@ -74,9 +88,10 @@ export function cloudStep(ctx, tools) {
   // ---- the keys ----
 
   function keys(id, err) {
+    if (serviceOf(id).direct) return fields(id, err)
     const words = SETUP[id]
     const { ready } = file.cloud.info(id)
-    const secret = file.cloud.services.find((s) => s.id === id).fields.includes('secret')
+    const secret = serviceOf(id).fields.includes('secret')
     const key = h('input', { type: 'text', class: 'pf-input', test: 'fm-cloud-key', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: ready ? 'Leave empty to use the one kept here' : '', onkeydown: caret })
     const hidden = h('input', { type: 'password', class: 'pf-input', test: 'fm-cloud-secret', autocomplete: 'off', placeholder: ready ? 'Leave empty to use the one kept here' : '', onkeydown: caret })
     const failed = failure()
@@ -103,6 +118,47 @@ export function cloudStep(ctx, tools) {
       field(words.key, key),
       secret ? field('Client secret', hidden) : null,
       fine(words.reach + ' The keys and the sign-in are kept in this browser, where other pages opened from this computer\u2019s disk could read them. They are never written into the file.'),
+      failed,
+      actions(go, button('Back', { class: 'pf-btn', test: 'fm-cloud-back', onclick: () => services() }))),
+    )
+    if (err) tell(failed, err)
+  }
+
+  // ---- where the files are ----
+
+  function fields(id, err) {
+    const { app, ready } = file.cloud.info(id)
+    const words = SETUP[id]
+    const inputs = words.fields.map(([name, label, hint]) => {
+      const input = h('input', { type: name === 'secret' ? 'password' : 'text', class: 'pf-input', test: 'fm-cloud-' + name, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: hint, value: app[name] || '', onkeydown: caret })
+      return { name, label, input }
+    })
+    const keep = h('input', { type: 'checkbox', test: 'fm-cloud-keep' })
+    const failed = failure()
+    const go = h('button', { type: 'submit', class: 'pf-btn pf-primary', test: 'fm-cloud-begin' }, 'Connect')
+    const connect = async () => {
+      if (go.disabled) return
+      go.disabled = true
+      tell(failed, null)
+      try {
+        const given = Object.fromEntries(inputs.map(({ name, input }) => [name, input.value]))
+        const begun = await file.cloud.begin(id, { ...given, keep: keep.checked })
+        await begun.finish('', signal)
+        if (!signal.aborted) await arrived(id)
+      } catch (error) {
+        if (!signal.aborted) tell(failed, error && error.code === 'E_SERVER_DOWN' ? { message: nameOf(id) + ' could not be reached. Check the address. If it is right, it does not let this page in yet: that is its CORS setting.' } : error)
+      }
+      go.disabled = false
+    }
+    const signal = page(
+      h('form', { class: 'pf-fm-form', novalidate: true, onsubmit: (event) => {
+        event.preventDefault()
+        connect()
+      } },
+      ready ? null : h('ol', { class: 'pf-fs-lines' }, words.lines.map((line) => h('li', null, line))),
+      inputs.map(({ label, input }) => field(label, input)),
+      h('label', { class: 'pf-check' }, keep, h('span', null, 'Keep the ' + (id === 's3' ? 'secret key' : 'password') + ' in this browser')),
+      fine('Kept, this page connects by itself the next time, but other pages opened from this computer\u2019s disk could read it. Otherwise you are asked again after a reload. It is never written into the file.'),
       failed,
       actions(go, button('Back', { class: 'pf-btn', test: 'fm-cloud-back', onclick: () => services() }))),
     )
@@ -228,7 +284,7 @@ export function cloudStep(ctx, tools) {
     try {
       const found = await file.cloud.list(id)
       if (signal.aborted) return
-      what.textContent = found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + nameOf(id) + ' yet.'
+      what.textContent = found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : nameOf(id)) + ' yet.'
       list.hidden = found.length === 0
       list.replaceChildren(...found.map((f) => h('li', { class: 'pf-fs-item' }, h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, clip(closedName(f.name), 120)), f.modified ? h('div', { class: 'pf-fs-item-sub' }, 'Changed ' + ago(new Date(f.modified).toISOString(), ctx.now())) : null), button('Use', { class: 'pf-btn', test: 'fm-cloud-use', label: 'Use ' + clip(closedName(f.name), 120), onclick: () => connect({ how: 'link', file: { id: f.id, name: f.name } }) }))))
       tools.place()
@@ -243,5 +299,5 @@ export function cloudStep(ctx, tools) {
   const { at } = file.server
   if (at && at.cloud) choose(at.cloud)
   else services()
-  return { el, refresh() {}, focus: body.querySelector('input, button'), allowed: (now) => !now.frozen && now.state !== 'readonly-newer', leave: () => turn.abort() }
+  return { el, refresh() {}, focus: start(), allowed: (now) => !now.frozen && now.state !== 'readonly-newer', leave: () => turn.abort() }
 }

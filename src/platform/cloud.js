@@ -1,4 +1,4 @@
-// A file in Dropbox or Google Drive, dressed as a file handle (docs/DECISIONS.md 44) with the contract of dav.js:
+// A file in Dropbox, Google Drive, an S3 bucket or a Nextcloud (stores.js), dressed as a file handle (docs/DECISIONS.md 44) with the contract of dav.js:
 // `file.rev` is the version, `handle.server` says where it is, `handle.pace` is slower than on disk, and close()
 // rejects with E_SERVER_MOVED when somebody else saved in between, so that the engine reads, merges and writes again.
 //
@@ -10,6 +10,7 @@
 // shares that storage, so the access asked for is the narrowest there is: the app's own folder in Dropbox, and in
 // Drive (drive.file) the files Planfile made.
 import { PlanfileError } from '../core/errors.js'
+import { nextcloudStore, s3Store } from './stores.js'
 
 const PACE = { save: 1500, max: 6000, again: 1500, poll: 4000 }
 const ASK_MS = 20000
@@ -301,11 +302,13 @@ function drive(ask) {
 }
 
 /**
- * Dropbox and Google Drive as the file engine uses them.
- *   services         [{ id, name, fields }]: `fields` are the keys of the app a service needs: 'key', 'secret'
- *   info(id)         { ready, signedIn }: are the keys there, and is there a sign-in?
+ * The services as the file engine uses them.
+ *   services         [{ id, name, fields, direct }]: `fields` are what a service needs to know: 'key', 'secret', …
+ *   info(id)         { ready, signedIn, app }: are the keys there, and is there a sign-in? `app`: the fields but the secret
  *   begin(id, app)   keep the keys, start a sign-in → { url, code, show(), finish(code, signal) }: show() opens the
  *                    service's page; finish() ends the sign-in, with the code the person pasted where `code` is ''
+ *                    A `direct` service has no such page: finish() tries the fields. With `app.keep` the secret stays
+ *                    in this browser, else it is held until the page is closed.
  *   signOut(id)      forget the sign-in; the keys stay
  *   list(id)         the HTML files Planfile may see, the latest first
  *   at(id, options)  the handle of the file `{ file: { id, name } }`, or of a new one: `{ create: name }`
@@ -316,11 +319,18 @@ export function createCloud() {
   const services = {}
   const appOf = (id) => {
     const app = readKey(APP_KEY + id) || {}
-    return { key: str(app.key), secret: str(app.secret) }
+    return Object.fromEntries(services[id].fields.map((name) => [name, str(app[name])]))
   }
+  const held = new Map() // the secrets of direct services that are not to be kept
   const authOf = (id) => {
-    const auth = readKey(AUTH_KEY + id)
-    return auth && str(auth.refresh) ? auth : null
+    const auth = held.get(id) || readKey(AUTH_KEY + id)
+    return auth && str(services[id].direct ? auth.secret : auth.refresh) ? auth : null
+  }
+  /** Everything a direct service needs, with its secret. */
+  const wholeApp = (id) => {
+    const auth = authOf(id)
+    if (auth === null) throw fail('E_SERVER_AUTH', 'not signed in to ' + services[id].name)
+    return { ...appOf(id), secret: auth.secret }
   }
 
   function access(id, force) {
@@ -356,9 +366,24 @@ export function createCloud() {
   }
   services.dropbox = dropbox(asker('dropbox'))
   services.drive = drive(asker('drive'))
+  services.nextcloud = nextcloudStore(send)
+  services.s3 = s3Store(send)
+
+  const facts = (id, fileId) => ({
+    server: { host: services[id].name, address: '', own: false, cloud: id },
+    more: {
+      fileId,
+      queryPermission: async () => (authOf(id) ? 'granted' : 'prompt'),
+      requestPermission: async () => (authOf(id) ? 'granted' : 'denied'),
+    },
+  })
 
   function handleOf(id, ref, create) {
     const service = services[id]
+    if (service.direct) {
+      const fileId = create ? service.made(appOf(id), ref.name) : ref.id
+      return service.handle({ id: fileId }, { app: () => wholeApp(id), known: appOf(id), name: ref.name, create, ...facts(id, fileId) })
+    }
     let seen = '' // the version a write may replace
     let lost = [] // versions a write of this page covered: the engine is shown them, and merges them back in
     let making = create
@@ -441,13 +466,32 @@ export function createCloud() {
   }
 
   return {
-    services: Object.keys(services).map((id) => ({ id, name: services[id].name, fields: services[id].fields.slice() })),
+    services: Object.keys(services).map((id) => ({ id, name: services[id].name, fields: services[id].fields.slice(), direct: !!services[id].direct })),
     info(id) {
       const app = appOf(id)
-      return { ready: services[id].fields.every((name) => app[name] !== ''), signedIn: authOf(id) !== null }
+      const ready = services[id].fields.every((name) => app[name] !== '' || (services[id].direct && name === 'secret'))
+      delete app.secret
+      return { ready, signedIn: authOf(id) !== null, app }
     },
     async begin(id, given) {
       const service = services[id]
+      if (service.direct) {
+        const typed = Object.fromEntries(service.fields.map((name) => [name, str(given && given[name]).trim()]))
+        if (!typed.key || !typed.secret) throw fail('E_VALIDATION', 'enter both the name and the secret that goes with it', { field: 'key' })
+        const app = service.check(typed)
+        return {
+          async finish(code, signal) {
+            await service.list(app)
+            if (signal && signal.aborted) throw givenUp()
+            const { secret, ...open } = app
+            const keep = !!given.keep
+            held.delete(id)
+            writeKey(AUTH_KEY + id, null)
+            if (!writeKey(APP_KEY + id, open) || (keep && !writeKey(AUTH_KEY + id, { secret }))) throw fail('E_STATE', 'this browser does not let the page keep anything')
+            if (!keep) held.set(id, { secret })
+          },
+        }
+      }
       const before = appOf(id)
       const app = {}
       for (const name of service.fields) {
@@ -466,8 +510,11 @@ export function createCloud() {
         },
       }
     },
-    signOut: (id) => void writeKey(AUTH_KEY + id, null),
-    list: async (id) => (await services[id].list()).filter((f) => /\.html?$/i.test(f.name)).sort((a, b) => b.modified - a.modified),
+    signOut(id) {
+      held.delete(id)
+      writeKey(AUTH_KEY + id, null)
+    },
+    list: async (id) => (await (services[id].direct ? services[id].list(wholeApp(id)) : services[id].list())).filter((f) => /\.html?$/i.test(f.name)).sort((a, b) => b.modified - a.modified),
     at: (id, { file, create }) => handleOf(id, create ? { id: '', name: create, path: '' } : { id: file.id, name: file.name, path: '' }, !!create),
     kept(docId) {
       const kept = readKey(FILE_KEY + docId)

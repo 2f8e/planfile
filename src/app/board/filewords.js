@@ -469,7 +469,7 @@ export function menuRows(env) {
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
   row('create', 'New workspace\u2026', 'plus', shut)
-  row('cloud', 'Save to Dropbox or Google Drive\u2026', 'cloud', shut)
+  row('cloud', 'Save to cloud storage\u2026', 'cloud', shut)
   row('server', 'Save to a WebDAV server\u2026', 'cloud', shut)
   if (at) row('leave', 'Stop saving to ' + at.host, 'x', null)
   else if (isWaiting(env)) row('leave', 'Stop using the file in the cloud', 'x', null)

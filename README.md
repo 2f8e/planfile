@@ -87,7 +87,7 @@ package.json           "type": "module", no dependencies; scripts: build, test
 LICENSE                the MIT licence
 src/core/              pure logic, runs in Node and in the browser: stamps, ids, ordering keys, the registry
                        of record types, the file format, loading, the store, merge, migrations
-src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles, WebDAV
+src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles, WebDAV, cloud storage
 src/app/               boot (main.js) and the workbench (workbench.js), the Diagnostics screen
 src/app/board/         the board: one module per part of the interface, and the actions each of them writes with
 src/css/               styles, joined in the order given by order.txt
@@ -131,7 +131,7 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 
 ## Saving to Dropbox or Google Drive
 
-In the file menu choose "Save to Dropbox or Google Drive…". This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
+In the file menu choose "Save to cloud storage…". This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
 
 - **Dropbox** (dropbox.com/developers/apps): Create app, Scoped access, App folder. On the Permissions tab turn on `files.metadata.read`, `files.content.read` and `files.content.write`. You need the App key.
 - **Google Drive** (console.cloud.google.com): a project with the Google Drive API enabled, a consent screen, and an OAuth client of the type "TVs and Limited Input devices". You need the client ID and secret. While the consent screen is in testing, Google ends the sign-in after 7 days.
@@ -139,6 +139,47 @@ In the file menu choose "Save to Dropbox or Google Drive…". This works from a 
 Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop saving to…".
 
 Apart from the check for a new version (next section), a page opened from your disk sends nothing over the network until you connect it to a server or a service.
+
+## Saving to S3 storage
+
+In the file menu choose "Save to cloud storage…", then S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once and refuses storage that does not, because two devices could overwrite each other there.
+
+1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`).
+2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same.
+
+   ```json
+   [{ "AllowedOrigins": ["*"], "AllowedMethods": ["GET", "HEAD", "PUT"], "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"] }]
+   ```
+
+3. Fill in the form. The address is that of the storage, without the bucket: `https://s3.<region>.amazonaws.com` for Amazon, `https://<account>.r2.cloudflarestorage.com` with the region `auto` for Cloudflare R2. The bucket field also takes a folder: `bucket/plans`.
+
+## Saving to Nextcloud
+
+The simplest way needs no setting at all: keep the file in a folder that the Nextcloud desktop app syncs, and connect to it there with **Connect file**. Planfile merges what other devices change.
+
+To save straight to the server, choose "Save to cloud storage…", then Nextcloud, and sign in with an app password (in Nextcloud: settings, Security). If you sign in with an e-mail address, give the WebDAV address that Nextcloud shows in the settings of Files, because it holds your real user name.
+
+Nextcloud does not let pages from elsewhere in, so somebody who runs the server has to allow it first:
+
+- **For a Planfile opened from disk**, its web server needs a rule. For Apache, inside the `<VirtualHost>` of the Nextcloud, with `a2enmod headers rewrite`:
+
+  ```apache
+  <LocationMatch "^/remote\.php/dav/files/">
+    Header always set Access-Control-Allow-Origin "null" "expr=%{HTTP:Origin} == 'null'"
+    Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, PROPFIND, OPTIONS" "expr=%{HTTP:Origin} == 'null'"
+    Header always set Access-Control-Allow-Headers "Authorization, Content-Type, If-Match, If-None-Match, Depth" "expr=%{HTTP:Origin} == 'null'"
+    Header always set Access-Control-Expose-Headers "ETag, Last-Modified" "expr=%{HTTP:Origin} == 'null'"
+  </LocationMatch>
+  RewriteEngine On
+  RewriteCond %{REQUEST_METHOD} =OPTIONS
+  RewriteCond %{HTTP:Origin} =null
+  RewriteRule ^/remote\.php/dav/files/ - [R=204,L]
+  ```
+
+  This lets any page opened from a disk ask, and still nobody in without a password. Do not add `Access-Control-Allow-Credentials`: then such a page could use the sign-in of the browser.
+- **For a Planfile served from a web address**, the Nextcloud app WebAppPassword is enough: enter that address, such as `https://plans.example`, in its settings. It cannot let in a page opened from disk.
+
+For S3 and Nextcloud the form asks whether to keep the secret in this browser. Kept, the page connects by itself the next time, but other pages opened from this computer's disk could read it. Not kept, it is asked for after every reload. It is never written into the file.
 
 ## New versions
 
@@ -155,6 +196,7 @@ The suite drives the built file in headless Chromium, and stands in for the brow
 - a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
 - Firefox and Safari: the draft-and-download path, and saving to a server without the file API, are tested in Chromium with that API taken away;
 - WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks;
+- Amazon S3 and Cloudflare R2 themselves. Saving to S3 was tried by hand with RustFS and Versity Gateway, saving to Nextcloud with Nextcloud 35 under Apache; the suite uses stand-ins (`tests/lib/stores.mjs`);
 - the real Dropbox and Google Drive: the suite answers for them (`tests/lib/cloud.mjs`) as their documentation says they answer. `docs/MANUAL-TEST.md` 13 has the steps for the real ones.
 
 ## Known risks
