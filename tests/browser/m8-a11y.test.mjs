@@ -1593,7 +1593,21 @@ async function legBoard() {
   await k.press('Enter')
   await until(page, () => window.__a.toasts().some((toast) => toast[0] === 'error'))
   await k.held('a connect that failed', 'file-connect')
-  if (await k.attempt('toast-close', null, 'Shift+Tab', 40)) await k.press('Enter')
+  // (The close of the error toast itself. The toast of the move above may still be up, and its close is a
+  // `toast-close` too. Shift+Tab from the top of the page comes in at the end, on the error's; but where the page is
+  // left the focus is on nothing for some milliseconds, and a walk that reads it in that moment presses once more
+  // and stands on the older toast's close: Enter there dismissed the wrong toast, about one run in thirty. Tab from
+  // there is the error's.)
+  const onErrorClose = () =>
+    is(page, () => {
+      const el = document.activeElement
+      const toast = el && el.closest('[data-test="toast"]')
+      return !!toast && toast.getAttribute('data-kind') === 'error' && el.getAttribute('data-test') === 'toast-close'
+    })
+  if (await k.attempt('toast-close', null, 'Shift+Tab', 40)) {
+    for (let i = 0; i < 4 && !(await onErrorClose()); i++) await k.press('Tab')
+    if (await onErrorClose()) await k.press('Enter')
+  }
   await until(page, () => !window.__a.toasts().some((toast) => toast[0] === 'error'), null, 2500)
   t.eq((await A(page, 'toasts')).filter((toast) => toast[0] === 'error'), [], name + ': an error toast stays until it is dismissed, and it is dismissed from the keyboard')
   await k.held('a toast was dismissed')
