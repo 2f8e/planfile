@@ -35,6 +35,8 @@ textarea.pf-cm-input { min-height: 80px; padding: 10px 12px; line-height: 1.5; }
 @media (pointer: coarse) {
   .pf-cm-open { min-height: 44px; }
   .pf-cm-tools { gap: 4px; }
-  .pf-cm-tools .pf-dlg-link { min-width: 44px; min-height: 32px; font-size: 13px; }
-  .pf-cm-main > .pf-dlg-note .pf-dlg-link, .pf-cm-new > .pf-dlg-note .pf-dlg-link { min-height: 32px; }
+  /* every small button of the section is 40 px high for a finger: Edit and Delete, and the ones in a line that
+     says something ("Keep editing", "Keep writing", "Discard", "Use theirs") */
+  .pf-cm-tools .pf-dlg-link { min-width: 44px; min-height: 40px; font-size: 13px; }
+  .pf-cm .pf-dlg-note .pf-dlg-link { min-height: 40px; }
 }

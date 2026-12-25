@@ -118,13 +118,19 @@ function installReaders() {
     /** The comments as they are drawn, from the top. */
     rows() {
       return all('comments-item').map((li) => {
-        const face = li.querySelector('.pf-face')
+        const lead = li.querySelector('.pf-cm-head').firstElementChild
+        const face = lead && lead.getAttribute('data-test') !== 'comments-author' ? lead : null // made by the members module: no class of it is counted on
         const when = one('comments-when', li)
         const edited = one('comments-edited', li)
         return {
           id: li.getAttribute('data-id'),
           who: text(one('comments-author', li)),
           face: seen(face) ? [face.textContent, face.getAttribute('data-color')] : null,
+          faceTitle: seen(face) ? face.title : null,
+          unheard: seen(face) ? face.getAttribute('aria-hidden') === 'true' : null,
+          first: seen(face) ? face.nextElementSibling === one('comments-author', li) : null,
+          gone: seen(one('comments-author', li)) ? / no longer a member$/.test(one('comments-author', li).title) : null,
+          tip: seen(one('comments-author', li)) ? one('comments-author', li).title : null,
           when: text(when),
           exact: seen(when) ? when.title : null,
           iso: seen(when) ? when.getAttribute('datetime') : null,
@@ -136,6 +142,12 @@ function installReaders() {
     },
     row(id) {
       return window.__b.rows().find((row) => row.id === id) || null
+    },
+    /** The faces the members module draws for a card, each as [letters, colour, title]: on its tile, and in the box "Members" of the open dialog. */
+    faces(id) {
+      const tile = document.querySelector(q('card-tile') + '[data-id="' + id + '"]')
+      const read = (el) => [el.textContent, el.getAttribute('data-color'), el.title]
+      return { tile: tile ? all('card-face', tile).filter(seen).map(read) : [], box: all('members-face').filter(seen).map(read) }
     },
     /** The text of a comment as it is rendered. */
     md(id) {
@@ -303,6 +315,7 @@ const HOSTILE_BODY = ['<script>window.__pwned = 1</' + 'script>', '', '<img src=
 const HOSTILE_TWO = '<svg onload="window.__pwned=1"> [fine](https://example.com/fine) <iframe src="javascript:window.__pwned=1"></iframe>'
 const TYPED = '<img src=x onerror=window.__pwned=1>'
 const M140 = 'Seen again on card #1140, with **two** rules'
+const EMOJI_NAME = '\u{1F469}\u200D\u{1F680} Sally Ride' // an emoji of three code points, then two words
 /** A field that holds `value`, has the focus, and the caret at the end. */
 const typedIn = (value) => ({ value, focused: true, caret: [value.length, value.length] })
 
@@ -320,6 +333,9 @@ function commentsFixture() {
     const grace = tx.create('member', { name: 'Grace Hopper', color: 'green' })
     const gone = tx.create('member', { name: 'Gone Since', color: 'red' })
     const evil = tx.create('member', { name: HOSTILE_NAME, color: 'orange' })
+    const sally = tx.create('member', { name: EMOJI_NAME, color: 'teal' })
+    const nobody = tx.create('member', { name: '', color: 'blue' }) // a member without a name: no gesture makes one, a file edited by hand does
+    const purged = tx.create('member', { name: 'Purged Long Ago', color: 'yellow' }) // deleted below, and its deleted record dropped
     const list = tx.create('list', { board: board.id, name: 'Comments' })
     const make = (title, more) => tx.create('card', { list, title, ...more })
     const talk = make('Plan the spring release', { desc: 'We ship on **March 3**.' })
@@ -343,10 +359,13 @@ function commentsFixture() {
       ['many', 'Two hundred comments'],
       ['when', 'When'],
       ['phone', 'On a phone'],
+      ['faces', 'The faces of the authors'],
     ])
       cards[key] = make(title)
+    tx.update(cards.faces, { assignees: [ada, sally, nobody] }) // so that the members module draws their faces on the tile and in the dialog
+    tx.update(cards.hostile, { assignees: [evil] })
     tx.move(list, { before: store.children(board.id, 'list')[0].id })
-    return { ada, grace, gone, evil, list, ...cards, board: board.id }
+    return { ada, grace, gone, evil, sally, nobody, purged, list, ...cards, board: board.id }
   })
   // The clock of a store never runs backwards: what happened is told in the order it happened.
   const events = []
@@ -369,6 +388,21 @@ function commentsFixture() {
   say('h1', ids.hostile, HOSTILE_BODY, ids.evil, T0 - 6 * HOUR)
   say('h2', ids.hostile, HOSTILE_TWO, null, T0 - 5 * HOUR)
   say('f1', ids.find, 'The word is zanzibar, said once.', ids.grace, T0 - 7 * HOUR)
+  say('fp', ids.faces, 'By a member of whom no record is left', ids.purged, T0 - 19 * DAY)
+  at(T0 - 18 * DAY, () => store.tx('Delete member', (tx) => tx.remove(ids.purged)))
+  // The store keeps a deleted record for `purgeDays` and its maintenance drops it then, whatever still names it. The
+  // fixture cannot wait that long: it shortens the time for one run of the maintenance, and puts it back.
+  at(T0 - 10 * DAY, () => {
+    const held = store.value(store.get('ws'), 'settings')
+    store.tx('Shorten the purge', (tx) => tx.update('ws', { settings: { ...held, purgeDays: 1 } }))
+    store.maintain()
+    store.tx('Put it back', (tx) => tx.update('ws', { settings: held }))
+  })
+  say('fg', ids.faces, 'By a member who was deleted since', ids.gone, T0 - 8 * HOUR)
+  say('fa', ids.faces, 'By a member with a name of two words', ids.ada, T0 - 7 * HOUR)
+  say('fs', ids.faces, 'By a member whose name starts with an emoji', ids.sally, T0 - 6 * HOUR)
+  say('fn', ids.faces, 'By a member without a name', ids.nobody, T0 - 5 * HOUR)
+  say('f0', ids.faces, 'By nobody', null, T0 - 4 * HOUR)
   for (let i = 0; i < 20; i++) say('t' + i, ids.twenty, 'Twenty, number ' + i, [ids.ada, ids.grace, null][i % 3], T0 - 2 * DAY + i * MIN)
   for (let i = 0; i < 200; i++) say('m' + i, ids.many, 'Seen again on card #' + (1000 + i) + (i % 7 === 0 ? ', with **two** rules' : ''), [ids.ada, ids.grace, null][i % 3], T0 - 40 * HOUR + i * 10 * MIN)
   // the card "When": each comment 35 s short of the next word at the moment P, so that half a minute later it is 5 s past it
@@ -386,6 +420,7 @@ function commentsFixture() {
     ms = event.when
     event.run()
   }
+  if (store.get(ids.purged, { deleted: true }) || store.value(store.get(ids.fp), 'author') !== ids.purged) throw new Error('m8-comments: the fixture could not make a comment whose author has no record left')
   if (stampTime(store.get(ids.c1).c) !== T0 - 9 * DAY - 5 * HOUR || stampTime(store.get(ids.w1).c) !== P - 35 * SEC) throw new Error('m8-comments: the fixture could not place its comments in time (is the clock of this machine before the small workspace?)')
   return { ids, T0, P, text: fileWith(html, serializeData(store.data())) }
 }
@@ -422,7 +457,7 @@ try {
     const rows = await B(page, 'rows')
     const made = await madeAt(page, [ids.c5, ids.c4, ids.c3, ids.c2, ids.c1])
     t.eq(rows.map((r) => r.id), [ids.c5, ids.c4, ids.c3, ids.c2, ids.c1], 'X3: the comments of the card are listed, the newest first')
-    t.eq(rows.map((r) => [r.who, r.face]), [['Ada Lovelace', ['AL', 'purple']], [null, null], [null, null], ['Grace Hopper', ['GH', 'green']], ['Ada Lovelace', ['AL', 'purple']]], 'X3: each says who wrote it, by the member record (name, initials, colour); a comment without an author, and one whose author was deleted since, show no name')
+    t.eq(rows.map((r) => [r.who, r.gone ? 'neutral' : r.face]), [['Ada Lovelace', ['AL', 'purple']], ['Gone Since', 'neutral'], [null, null], ['Grace Hopper', ['GH', 'green']], ['Ada Lovelace', ['AL', 'purple']]], 'X3: each says who wrote it, by the member record (name, initials, colour); a comment without an author shows no name, and one whose author was deleted since keeps the name, beside a face that is no member\'s', JSON.stringify(rows[1]))
     t.eq(rows.map((r) => r.when), ['2 hours ago', '5 hours ago', '1 day ago', '3 days ago', made[4].day], 'X3: each says when, in words: hours and days ago, and the day once it is more than a week')
     t.eq([rows.map((r) => r.exact), rows.map((r) => r.iso)], [made.map((m) => m.exact), made.map((m) => m.iso)], 'X3: the exact time is the title of those words, and the machine-readable time of the element')
     const edited = await inPage(page, (id) => new Date(parseInt(window.planfile.store.get(id).fu.body.slice(0, 9), 36)).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }), ids.c2)
@@ -782,8 +817,9 @@ try {
     t.eq([(await B(page, 'row', ids.c2)).face, (await B(page, 'sec')).as], [['RH', 'teal'], 'Posting as Rear Admiral Hopper'], 'a member renamed elsewhere is renamed on the comments, and on that line')
     await page.keyboard.type('Written by somebody who is deleted meanwhile')
     await outside(page, (tx, x) => tx.remove(x), ids.grace)
-    await until(page, (x) => window.__b.row(x).who === null, ids.c2)
-    t.eq([(await B(page, 'row', ids.c2)).face, (await B(page, 'sec')).as, (await B(page, 'field', 'comments-input')).focused], [null, null, true], 'X3: a member deleted since leaves the comment without a name')
+    await until(page, (x) => window.__b.row(x).gone === true, ids.c2)
+    const left = await B(page, 'row', ids.c2)
+    t.eq([left.who, left.gone, !!left.face && left.face[0] !== 'RH' && left.face[1] !== 'teal', (await B(page, 'sec')).as, (await B(page, 'field', 'comments-input')).focused], ['Rear Admiral Hopper', true, true, null, true], 'X3: a member deleted since keeps the name on the comment, beside a face that is no longer the member\'s; the line that said who is posting is gone, and the field keeps the focus', JSON.stringify(left))
     await page.keyboard.press('Control+Enter')
     await until(page, () => window.__b.count('comments-item') === 6)
     stored = await commentsIn(page, ids.talk)
@@ -834,7 +870,8 @@ try {
     await setMe(page, ids.evil)
     await openBy(id)
     const rows = await B(page, 'rows')
-    t.eq([rows.map((r) => r.who), rows[1].face], [[null, HOSTILE_NAME], ['<N', 'orange']], 'a name full of markup is shown as it is written')
+    const drawn = await B(page, 'faces', id)
+    t.eq([rows.map((r) => r.who), [...rows[1].face, rows[1].faceTitle], drawn.box.length], [[null, HOSTILE_NAME], drawn.tile[0], 1], 'a name full of markup is shown as it is written, beside the face that the members module draws for that member on the tile', JSON.stringify(drawn))
     t.ok(rows[1].body.includes('<script>window.__pwned = 1<' + '/script>') && rows[1].body.includes('<img src=x onerror=window.__pwned=1>') && rows[1].body.includes('<b>bold</b>') && rows[0].body.includes('<svg onload="window.__pwned=1">') && rows[0].body.includes('<iframe'), 'X3: markup in a comment is shown as text', JSON.stringify(rows.map((r) => r.body)))
     t.eq([await B(page, 'safe'), (await B(page, 'md', ids.h2)).links, (await B(page, 'md', ids.h1)).links], [{ planted: 0, pwned: true, links: true, wide: true }, ['https://example.com/fine'], []], 'nothing was planted in the page and nothing ran; a javascript: link is no link; a very long word wraps inside the dialog')
     await T('comments-open').click()
@@ -852,6 +889,78 @@ try {
     await until(page, () => window.__b.count('comments-item') === 2)
     t.eq([await B(page, 'toasts'), await B(page, 'safe')], [[['info', 'Comment deleted']], { planted: 0, pwned: true, links: true, wide: true }], 'and deleting it plants nothing either')
     await setMe(page, ids.ada)
+    await reset()
+  })
+
+  await scenario('the face of an author', async () => {
+    const id = ids.faces
+    await openBy(id)
+    let rows = await B(page, 'rows')
+    let drawn = await B(page, 'faces', id)
+    const of = (key) => rows.find((r) => r.id === ids[key])
+    const shown = (keys) => keys.map((key) => [...(of(key).face || [null, null]), of(key).faceTitle])
+    /** The face that the members module draws for the member of that colour. */
+    const theirs = (where, colors) => colors.map((color) => drawn[where].find((face) => face[1] === color) || null)
+    t.eq([drawn.box.length, drawn.tile.length, shown(['fa', 'fs', 'fn']).every((face) => !!face[0])], [3, 3, true], 'the card has three members: one with a name of two words, one whose name starts with an emoji, one without a name; each wrote a comment, and each face says something', JSON.stringify([drawn, rows.map((r) => [r.who, r.face])]))
+    t.eq([shown(['fa', 'fs', 'fn']), shown(['fa', 'fs', 'fn'])], [theirs('box', ['purple', 'teal', 'blue']), theirs('tile', ['purple', 'teal', 'blue'])], 'X3: the face beside the author of a comment is the face of that member as the members module draws it, in the box "Members" of the same dialog and on the tile: the same letters, the same colour, the same title', JSON.stringify(shown(['fa', 'fs', 'fn'])))
+    t.eq([of('fa').who, of('fs').who, of('fn').who, theirs('box', ['blue'])[0][2]], ['Ada Lovelace', EMOJI_NAME, '(no name)', '(no name)'], 'X3: each comment says the name of its author; a member without a name is "(no name)", as the members module calls it')
+    t.eq(['fa', 'fs', 'fn', 'fg'].map((key) => [of(key).unheard, of(key).first]), [[true, true], [true, true], [true, true], [true, true]], 'each face stands in front of the name and is kept from a screen reader: the name beside it says who')
+    t.eq([of('fg').who, of('fg').gone, !!of('fg').face && of('fg').face[0] !== 'GS' && of('fg').face[1] !== 'red'], ['Gone Since', true, true], 'X3: an author who was deleted since keeps the name (the deleted record holds it), with a tooltip that says "no longer a member", beside the neutral face of the members module: not the letters and the colour that member had', JSON.stringify(of('fg')))
+    t.eq([of('f0').who, of('f0').face], [null, null], 'a comment without an author shows no name and no face')
+    t.eq([of('fp').body, of('fp').who, of('fp').face, of('fp').gone], ['By a member of whom no record is left', null, null, null], 'X3: neither does a comment whose author was deleted so long ago that the store dropped the record (the purge): nothing is known of that member any more, and the comment itself is kept', JSON.stringify(of('fp')))
+
+    // this browser is the member without a name
+    await setMe(page, ids.nobody)
+    await T('comments-open').click()
+    await see(page, 'text', ['comments-as'], 'Posting as (no name)', 'the line that says who a comment is posted as calls a member without a name "(no name)" too')
+    await page.keyboard.press('Escape')
+    await setMe(page, ids.ada)
+
+    // elsewhere: the member without a name gets one, and the one with the emoji is deleted, then brought back
+    await outside(page, (tx, x) => tx.update(x, { name: 'Nia Long', color: 'pink' }), ids.nobody)
+    await until(page, (x) => window.__b.row(x).who === 'Nia Long', ids.fn)
+    rows = await B(page, 'rows')
+    drawn = await B(page, 'faces', id)
+    t.eq([of('fn').who, shown(['fn'])], ['Nia Long', theirs('box', ['pink'])], 'a member who gets a name and another colour elsewhere: the comment follows, and its face is still the face in the box "Members"', JSON.stringify(shown(['fn'])))
+    const letters = shown(['fa', 'fs', 'fn']).map((face) => face[0])
+    await outside(page, (tx, x) => tx.remove(x), ids.sally)
+    await until(page, (x) => window.__b.row(x).gone === true, ids.fs)
+    rows = await B(page, 'rows')
+    t.eq([of('fs').who, of('fs').gone, !!of('fs').face && shown(['fs'])[0][0] !== letters[1] && shown(['fs'])[0][1] !== 'teal'], [EMOJI_NAME, true, true], 'X3: an author who is deleted while the card is open keeps the name; the face beside it is the neutral one from then on', JSON.stringify(of('fs')))
+    await inPage(page, () => window.planfile.store.undo())
+    await until(page, (x) => window.__b.row(x).gone === false, ids.fs)
+    rows = await B(page, 'rows')
+    drawn = await B(page, 'faces', id)
+    t.eq([shown(['fs']), shown(['fa', 'fs', 'fn']).map((face) => face[0]), of('fs').gone, page.errors], [theirs('box', ['teal']), letters, false, []], 'and when the member is back (the deletion was undone) the face is the face of that member again, with the letters it had')
+    // a name that turns the writing (U+2066 and U+202E, neither closed), on a member who is deleted
+    const TURNED = 'Bo \u2066tfel \u202egnp.exe'
+    await outside(page, (tx, a) => {
+      tx.update(a.id, { name: a.name })
+      tx.remove(a.id)
+    }, { id: ids.sally, name: TURNED })
+    await until(page, (x) => window.__b.row(x).gone === true, ids.fs)
+    rows = await B(page, 'rows')
+    t.eq([of('fs').who, of('fs').tip, of('fs').faceTitle], [TURNED, TURNED + '\u202c\u2069, no longer a member', TURNED + '\u202c\u2069, no longer a member'], 'X3: the tooltip beside a deleted author closes what the name left open of the marks that turn the writing, so that ", no longer a member" reads as it is written; the name itself is shown as it is', JSON.stringify([of('fs').tip, of('fs').faceTitle]))
+    await inPage(page, () => window.planfile.store.undo())
+    await until(page, ([x, name]) => window.__b.row(x).gone === false && window.__b.row(x).who === name, [ids.fs, EMOJI_NAME])
+    await reset()
+
+    // a build without the members module has neither hook (no gesture takes a module out: the page is told)
+    await inPage(page, () => {
+      const hooks = window.__ctx.hooks
+      window.__kept = { memberFace: hooks.memberFace, memberName: hooks.memberName }
+      delete hooks.memberFace
+      delete hooks.memberName
+    })
+    await openBy(id)
+    rows = await B(page, 'rows')
+    t.eq([['fa', 'fs', 'fn', 'fg', 'f0'].map((key) => [of(key).who, of(key).face]), page.errors], [[['Ada Lovelace', null], [EMOJI_NAME, null], ['Nia Long', null], [null, null], [null, null]], []], 'rule 13: where the members module offers neither hook, a comment shows the name on the record of its author and no face; an author who was deleted is not named, and nothing breaks')
+    await reset()
+    await inPage(page, () => Object.assign(window.__ctx.hooks, window.__kept))
+    await openBy(id)
+    rows = await B(page, 'rows')
+    drawn = await B(page, 'faces', id)
+    t.eq([shown(['fa']), of('fg').who], [theirs('box', ['purple']), 'Gone Since'], 'and with the hooks back the faces and the name of the deleted author are back')
     await reset()
   })
 
@@ -902,7 +1011,7 @@ try {
     await d.openBy(ids.talk)
     const rows = await B(p, 'rows')
     let sec = await B(p, 'sec')
-    t.eq([sec.seen, rows.map((r) => r.id), rows.map((r) => r.who), rows.map((r) => r.when).slice(0, 4), rows[3].edited && rows[3].edited[0]], [true, [ids.c5, ids.c4, ids.c3, ids.c2, ids.c1], ['Ada Lovelace', null, null, 'Grace Hopper', 'Ada Lovelace'], ['2 hours ago', '5 hours ago', '1 day ago', '3 days ago'], 'edited'], 'X3: a read-only workspace shows the comments: who, when, "edited", the text')
+    t.eq([sec.seen, rows.map((r) => r.id), rows.map((r) => r.who), rows.map((r) => r.when).slice(0, 4), rows[3].edited && rows[3].edited[0]], [true, [ids.c5, ids.c4, ids.c3, ids.c2, ids.c1], ['Ada Lovelace', 'Gone Since', null, 'Grace Hopper', 'Ada Lovelace'], ['2 hours ago', '5 hours ago', '1 day ago', '3 days ago'], 'edited'], 'X3: a read-only workspace shows the comments: who (an author deleted since by the name the deleted record holds), when, "edited", the text')
     t.eq([await B(p, 'controls'), sec.open, sec.input, rows.map((r) => r.tools), await inPage(p, () => document.querySelectorAll('[data-test="card-dialog"] textarea').length)], [[], false, null, rows.map(() => []), 0], 'X3: and offers nothing that writes: no place to write a comment, no Edit, no Delete, no field')
     await d.tabTo('dialog-close')
     const stops = []
@@ -1013,6 +1122,34 @@ try {
     await d.T('comments-save').tap()
     await until(p, () => window.__b.count('comments-edit-input') === 0)
     t.eq((await bodiesIn(p, ids.phone))[0].endsWith(' Edited there.'), true, 'X3: and edited')
+    // half a change and half a new comment, each given up with Cancel: each leaves a line with two buttons in it
+    const written = await inPage(p, () => window.__log.length)
+    await d.row(made.id).locator(q('comments-edit')).tap()
+    await p.keyboard.type(' And more.')
+    await d.T('comments-edit-cancel').tap()
+    await d.T('comments-open').tap()
+    await p.keyboard.type('Half a comment')
+    await d.T('comments-cancel').tap()
+    const FINGER = ['comments-edit', 'comments-delete', 'comments-edit-resume', 'comments-edit-discard', 'comments-resume', 'comments-discard']
+    const boxes = (names) => names.map((name) => { const el = document.querySelector('[data-test="' + name + '"]'); return [name, el && el.getClientRects().length ? Math.round(el.getBoundingClientRect().height) : null] })
+    await until(p, new Function('names', 'return (' + boxes.toString() + ')(names).every((box) => box[1] !== null)'), FINGER)
+    const high = await inPage(p, boxes, FINGER)
+    await d.T('comments-edit-discard').tap()
+    await d.T('comments-discard').tap()
+    await until(p, new Function('names', 'return (' + boxes.toString() + ')(names).every((box) => box[1] === null)'), ['comments-edit-discard', 'comments-discard'])
+    t.eq([(await bodiesIn(p, ids.phone))[0].endsWith(' Edited there.'), (await inPage(p, () => window.__log.length)) - written, (await B(p, 'sec')).open], [true, 0, true], 'on a phone each "Discard" takes its line away under the finger: nothing was written, the comment is as it was saved')
+    // the comment changes elsewhere while it is being edited: the line that says so offers their text
+    await d.row(made.id).locator(q('comments-edit')).tap()
+    await p.keyboard.type(' Mine.')
+    await outside(p, (tx, x) => tx.update(x, { body: 'Theirs, on a phone' }), made.id)
+    await until(p, () => window.__b.visible('comments-conflict'))
+    high.push(...(await inPage(p, boxes, ['comments-theirs'])))
+    t.eq(high.filter(([, px]) => !(px >= 40)), [], 'for a finger every small button of the section is 40 px high at least: Edit and Delete of a comment, "Keep editing" and "Discard" of a change that was given up, "Keep writing" and "Discard" of a comment that was given up, and "Use theirs"', JSON.stringify(high))
+    await d.T('comments-theirs').tap()
+    t.eq([(await B(p, 'field', 'comments-edit-input')).value, await B(p, 'visible', 'comments-conflict')], ['Theirs, on a phone', false], 'and a tap on "Use theirs" puts their text into the field')
+    await d.T('comments-edit-cancel').tap()
+    await until(p, () => window.__b.count('comments-edit-input') === 0)
+    t.eq([(await B(p, 'row', made.id)).tools, (await bodiesIn(p, ids.phone))[0]], [['comments-edit', 'comments-delete'], 'Theirs, on a phone'], 'Cancel then leaves nothing behind: the field held what the comment says')
     await d.reset()
     await d.card(ids.talk).locator(q('card-title')).tap()
     await p.waitForSelector(q('card-dialog') + '[data-id="' + ids.talk + '"]')
@@ -1024,11 +1161,11 @@ try {
       return {
         inside: boxes.filter(([, box]) => box.left < 0 || box.right > window.innerWidth + 0.5).map(([name]) => name),
         wide: document.documentElement.scrollWidth <= window.innerWidth,
-        small: tools.filter(([, box]) => box.width < 44 || box.height < 32).length,
+        small: tools.filter(([, box]) => box.width < 44 || box.height < 40).length,
         below: Array.from(new Set(heads)),
       }
     })
-    t.eq(fit, { inside: [], wide: true, small: 0, below: [true] }, 'at 360 px everything of the section lies inside the screen; Edit and Delete are big enough for a finger, and sit on a line of their own under who and when, the same on every comment')
+    t.eq(fit, { inside: [], wide: true, small: 0, below: [true] }, 'at 360 px everything of the section lies inside the screen; Edit and Delete are big enough for a finger (44 by 40 at least), and sit on a line of their own under who and when, the same on every comment')
     await d.row(ids.c5).locator(q('comments-delete')).tap()
     await until(p, () => window.__b.count('comments-item') === 4)
     t.eq([(await commentsIn(p, ids.talk)).length, await B(p, 'toasts')], [4, [['info', 'Comment deleted']]], 'X3: and deleted, with Undo in a toast')

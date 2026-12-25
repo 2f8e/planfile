@@ -12,7 +12,7 @@ import { TEXT_MAX, TYPES, fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard } from '../../src/app/board/actions.js'
-import { addComment, ago, commentTimes, commentsOf, editComment, initials, removeComment } from '../../src/app/board/actions-comments.js'
+import { addComment, ago, closed, commentTimes, commentsOf, editComment, removeComment } from '../../src/app/board/actions-comments.js'
 import { mountComments } from '../../src/app/board/comments.js'
 import { TEXTS, cardsOf, listsOf, matches } from '../../src/app/board/model.js'
 
@@ -183,21 +183,25 @@ const bodies = (store, cardId) => commentsOf(store, cardId).map((rec) => rec.bod
   t.ok(/2025/.test(ago(now - 400 * DAY, now)) && !/2026/.test(ago(now - 7 * DAY, now)), 'the year is written only then')
 }
 
-// ---- initials ----
+// ---- a name where other words follow it ----
 {
+  const RLO = '\u202e'
+  const LRI = '\u2066'
+  const PDF = '\u202c'
+  const PDI = '\u2069'
   const table = [
-    ['Ada Lovelace', 'AL'],
-    ['  ada   king   lovelace ', 'AL'],
-    ['Bo', 'B'],
-    ['élodie durand', 'ÉD'],
-    ['😀', '😀'],
-    ['😀 Smile', '😀S'],
+    ['Ada Lovelace', 'Ada Lovelace'],
     ['', ''],
-    ['   ', ''],
     [null, ''],
-    [undefined, ''],
+    ['Ann ' + RLO + 'gnp.exe', 'Ann ' + RLO + 'gnp.exe' + PDF],
+    ['Bo ' + LRI + 'tfel', 'Bo ' + LRI + 'tfel' + PDI],
+    [LRI + 'a ' + RLO + 'b', LRI + 'a ' + RLO + 'b' + PDF + PDI],
+    [RLO + 'a' + PDF + ' b', RLO + 'a' + PDF + ' b'],
+    [LRI + RLO + 'a' + PDI + ' b', LRI + RLO + 'a' + PDI + ' b'],
+    [RLO + 'a' + PDI + 'b', RLO + 'a' + PDI + 'b' + PDF],
+    [PDF + PDI + 'plain', PDF + PDI + 'plain'],
   ]
-  t.eq(table.map(([name]) => initials(name)), table.map(([, out]) => out), 'initials: the first letters of the first and the last word, upper case, by code point; nothing for no name')
+  t.eq(table.map(([name]) => closed(name)), table.map(([, out]) => out), 'closed: what a name left open of the marks that turn the writing is closed behind it, innermost first; the end of an isolate ends what was opened inside it and never an override outside one; a name that leaves nothing open comes back as it is')
 }
 
 // ---- what the module hands to the tile and to the filter ----

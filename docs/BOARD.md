@@ -316,7 +316,7 @@ written here, and nowhere else; a module works whether or not the other one is t
 | Module | Part keys | Shortcut rows (id: key) | Hooks, state |
 | --- | --- | --- | --- |
 | members | tile `members` (zone `face`), dialog `members` (box and action), cardMenu `members`, filter `members`, text `members`, lanes `member` | `members`: `m` | `openMembers()`, `memberPicker(cardId, anchorEl)`, `memberFace(memberOrId, { size })`, `memberName(memberOrId)`, `membersOf()`; `ctx.state` key `me`: the id of the member this browser is, or null |
-| comments | dialog `comments` (zone `main`), tile `comments` (zone `badge`), text `comments` | | reads `me` |
+| comments | dialog `comments` (zone `main`), tile `comments` (zone `badge`), text `comments` | | reads `me`; calls `memberName(id)` and `memberFace(id)` |
 | covers | tile `cover` (zone `cover`), dialog `cover` (band and action), cardMenu `cover` | | `coverPicker(cardId, anchorEl)` |
 | estimates | dialog `estimate` (box), tile `estimate` (zone `badge`), list `estimate` (zone `head`), listMenu `estimate` (order 65: "Estimate unit…") | | `ws.settings.estimateUnit` |
 | templates | tile `template` (zone `flag`), dialog `template` (band and action), cardMenu `template`, list `template` (zone `foot`), filter `templates` | | `templatePicker(listId, anchorEl)` |
@@ -490,6 +490,14 @@ the name a deleted member had for as long as its record is kept, `null` when not
 `ctx.hooks.membersOf()` gives the live member records in the order members are listed in everywhere (by name,
 case and accents ignored, two of one name by id). A name that goes into a sentence or a tooltip of a module's own
 is that module's to cut and to close (a name can leave a mark open that turns the writing around).
+
+**The author of a comment** is shown through two of those hooks, asked by the id: `memberName` gives the name,
+`memberFace` the face, which stands in front of the name. The comments module makes the face again whenever the
+record of the author is another one (renamed, recoloured, deleted, brought back). Beside the name of a deleted
+member a tooltip says "…, no longer a member"; what the name left open of the marks that turn the writing is closed
+in front of the comma. A comment without an author, or of whose author nothing is known (the deleted record was
+purged; the id never was a member), shows no name and no face. Without the two hooks (rule 13) a comment shows the
+name on the record of its author, and no face.
 
 **"edited" on a comment** means that its text was written again after the comment was made, an Undo of an edit
 included: the old text is back and the comment still says "edited", with the time of the Undo (`commentTimes` in

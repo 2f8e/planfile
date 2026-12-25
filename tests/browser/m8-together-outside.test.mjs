@@ -941,7 +941,7 @@ try {
     await kept(w, 'comments-input', typed, '[writer] a comment being written, the card changed in four extras')
     await calm(w, 'a comment being written through three outside changes')
     let now = await gone(w, 'tab', [['delete-member', M.ann]], 'a comment being written, the member that is me deleted')
-    t.eq([await B(A, 'count', 'comments-as'), await B(A, 'me'), (await B(A, 'comments')).find((r) => r[0] === n1)[1], (await B(A, 'dlg')).members], [0, null, null, 'Members: Bob Stone'], 'X11: [tab] a comment being written, the member that is me deleted elsewhere: nobody is me, "Posting as" goes, the comments of that member show no name, and the box "Members" shows who is left')
+    t.eq([await B(A, 'count', 'comments-as'), await B(A, 'me'), (await B(A, 'comments')).find((r) => r[0] === n1)[1], (await B(A, 'dlg')).members], [0, null, 'Ann Marie Bell', 'Members: Bob Stone'], 'X11: [tab] a comment being written, the member that is me deleted elsewhere: nobody is me, "Posting as" goes, the comments of that member keep the name, and the box "Members" shows who is left')
     await kept(w, 'comments-input', typed, '[tab] a comment being written, the member that is me deleted')
 
     // ---- a comment being edited ----
@@ -1260,7 +1260,7 @@ try {
     await kept(w, 'dialog-title-input', typed, '[tab] the card dialog, every extra of its card changed')
     await outside.disk(w, [['delete-member', M.cy]])
     await seePart(A, 'dlg', [], { members: 'Members: Dee Ray' }, 'X11: [disk] the card dialog with its title being edited: a member of the card is deleted by hand; the box "Members" shows who is left')
-    t.eq((await B(A, 'comments'))[0].slice(1), [null, 'Theirs'], 'X11: [disk] and the comment of that member shows no name')
+    t.eq((await B(A, 'comments'))[0].slice(1), ['Cy Young', 'Theirs'], 'X11: [disk] and the comment of that member keeps the name')
     await kept(w, 'dialog-title-input', typed, '[disk] the card dialog, a member of its card deleted')
     await outside.writer(w, [['unit', 'days'], ['update', M.dee, { name: 'Dee Dee Ray' }]])
     await seePart(A, 'dlg', [], { members: 'Members: Dee Dee Ray', unit: 'days' }, 'X11: [writer] the card dialog with its title being edited: the unit changes and a member is renamed by another program; the dialog shows both')
@@ -1352,8 +1352,7 @@ try {
     await d.open(f)
     await w.T('dialog-check-add').click()
     await typeInto(w, 'dialog-check-new', 'An item of mine')
-    // (What becomes of the item that was typed when the dialog closes under it is left open here.)
-    now = await gone(w, 'page', boardArchived(), 'a checklist item being typed, the board archived', { wrote: null })
+    now = await gone(w, 'page', boardArchived(), 'a checklist item being typed, the board archived')
     t.eq(now.sheets, [], 'X11: [page] a checklist item being typed, the board archived elsewhere: the dialog closes')
     elsewhere(now, 'page', 'a checklist item being typed, the board archived', 'archived')
     await d.back()

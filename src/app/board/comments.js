@@ -14,9 +14,13 @@
 // edited hands its text to the field for a new one.
 //
 // Other modules: `me`, the member this browser is, is interface state that the members module sets
-// (ctx.state.get('me'): a member id or null). It is read when a comment is posted. An author is shown by the
-// member record (name and colour); a comment without one, or whose author was deleted since, shows no name.
-import { addComment, ago, commentTimes, commentsOf, editComment, initials, removeComment } from './actions-comments.js'
+// (ctx.state.get('me'): a member id or null). It is read when a comment is posted. An author is shown as the
+// members module shows that member everywhere: by the name `ctx.hooks.memberName` gives ("(no name)" for a member
+// without one; the name a deleted member had, for as long as its record is kept) and the face
+// `ctx.hooks.memberFace` makes (the face of the tiles; a neutral one for a member that was deleted). A comment
+// without an author, or of whose author nothing is known, shows no name and no face. Where those hooks are missing
+// (rule 13: the members module is not in the build) a comment shows the name its author's record has, and no face.
+import { addComment, ago, closed, commentTimes, commentsOf, editComment, removeComment } from './actions-comments.js'
 import { button, fill, h, icon, place, setCaret } from './dom.js'
 import { renderMarkdown } from './markdown.js'
 import { TEXT_MAX } from '../../core/registry.js'
@@ -66,6 +70,20 @@ export function mountComments(ctx) {
   const memberOf = (id) => {
     const rec = typeof id === 'string' ? store.get(id) : undefined
     return rec && rec.type === 'member' ? rec : null
+  }
+  /**
+   * The record of the author of a comment: the member, or its deleted record while that is kept. Null without one.
+   * It only tells when a comment is to be drawn again; what is shown of it is asked of the members module.
+   */
+  const authorOf = (rec) => {
+    const id = store.value(rec, 'author')
+    return (typeof id === 'string' && store.get(id, { deleted: true })) || null
+  }
+  /** What the member of that record is called on screen (see the head of this file). → '' for nobody. */
+  const called = (rec) => {
+    if (!rec) return ''
+    if (ctx.hooks && ctx.hooks.memberName) return ctx.hooks.memberName(rec.id) || ''
+    return rec.type === 'member' && rec.deleted !== true ? store.value(rec, 'name') || '' : ''
   }
   /** Run an action of the store. → what it answered; undefined when it failed, which a toast has said (ctx.act). */
   const did = (label, fn) => {
@@ -237,8 +255,7 @@ export function mountComments(ctx) {
       if (frozen) return
       const kept = drafts.get(cardId)
       if (composer) {
-        const me = memberOf(state.get('me'))
-        const name = me ? store.value(me, 'name') || '' : ''
+        const name = called(memberOf(state.get('me')))
         composer.note.hidden = !(kept && kept.orphan)
         composer.post.disabled = !composer.input.value.trim()
         put(composer.as, name ? 'Posting as ' + name : '')
@@ -258,8 +275,7 @@ export function mountComments(ctx) {
     const el = h('div', { class: 'pf-cm', test: 'comments' }, newBox, listEl, olderBtn)
 
     function makeRow(id) {
-      const row = { id, rec: null, who: null, text: null, made: 0, editor: null, draft: null }
-      row.face = h('span', { class: 'pf-face', 'aria-hidden': 'true' })
+      const row = { id, rec: null, who: null, face: null, text: null, made: 0, editor: null, draft: null }
       row.name = h('span', { class: 'pf-cm-author', test: 'comments-author' })
       row.when = h('time', { class: 'pf-cm-when', test: 'comments-when' })
       row.edited = h('span', { class: 'pf-cm-edited', test: 'comments-edited' }, 'edited')
@@ -268,23 +284,35 @@ export function mountComments(ctx) {
       row.tools = h('span', { class: 'pf-cm-tools' }, row.editBtn, row.delBtn)
       row.body = h('div', { class: 'pf-md pf-cm-body', test: 'comments-body' })
       row.main = h('div', { class: 'pf-cm-main' }, row.body)
-      row.el = h('li', { class: 'pf-cm-item', test: 'comments-item', id, tabindex: -1 }, h('div', { class: 'pf-cm-head' }, row.face, row.name, row.when, row.edited, row.tools), row.main)
+      row.head = h('div', { class: 'pf-cm-head' }, row.name, row.when, row.edited, row.tools)
+      row.el = h('li', { class: 'pf-cm-item', test: 'comments-item', id, tabindex: -1 }, row.head, row.main)
       return row
     }
 
-    /** Draw a comment: who (the member record `who`, or null), when, and what it says. */
+    /** Draw a comment: who (the record of its author as `authorOf` gives it, or null), when, and what it says. */
     function drawRow(row, rec, who) {
       const text = store.value(rec, 'body') || ''
-      const name = who ? store.value(who, 'name') || '' : ''
+      const name = called(who)
+      const left = name && who.deleted === true ? closed(name) + ', no longer a member' : '' // a name can turn the writing: closed, the words after it read as written
       const times = commentTimes(rec)
+      if (row.who !== who) {
+        // The face is the members module's: a new one whenever the record of the author is another (renamed,
+        // recoloured, deleted, brought back). The name beside it says who, so the face is kept from a screen
+        // reader; its tooltip is the name, should that module have given it none.
+        const face = name && ctx.hooks && ctx.hooks.memberFace ? ctx.hooks.memberFace(who.id) : null
+        if (row.face) row.face.remove()
+        row.face = face
+        if (face) {
+          face.setAttribute('aria-hidden', 'true')
+          if (!face.title) face.title = left || name
+          row.head.prepend(face)
+        }
+      }
       row.rec = rec
       row.who = who
       row.made = times.made
-      put(row.face, initials(name))
-      row.face.setAttribute('data-color', who ? store.value(who, 'color') : 'gray')
-      row.face.title = name
-      row.face.hidden = !name
       put(row.name, name)
+      row.name.title = left
       row.name.hidden = !name
       row.when.hidden = !times.made
       if (times.made) {
@@ -486,7 +514,7 @@ export function mountComments(ctx) {
       for (const rec of shown) {
         let row = rows.get(rec.id)
         if (!row) rows.set(rec.id, (row = makeRow(rec.id)))
-        const who = memberOf(store.value(rec, 'author'))
+        const who = authorOf(rec)
         if (row.rec !== rec || row.who !== who) drawRow(row, rec, who)
         else if (row.made) put(row.when, ago(row.made, now))
         const here = listEl.children[at]

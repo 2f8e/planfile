@@ -99,12 +99,24 @@ export function ago(ms, now) {
 }
 
 /**
- * The one or two letters that stand for a member on a face: the first letters of the first and of the last word of
- * the name, upper case, by code point (the rule of the members module, which draws the same faces on the tiles).
+ * A name where other words follow it (the tooltip "…, no longer a member"). A name comes out of the data and can hold
+ * a mark that turns the direction of writing (U+202E, "right-to-left override", and its kin); left open, the mark
+ * turns the words after the name too. → the name with what it left open closed behind it (U+202C ends an embedding or
+ * an override, U+2069 an isolate and what was opened inside it); a name that leaves nothing open comes back as it is.
  */
-export function initials(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
-  if (!words.length) return ''
-  const first = (word) => Array.from(word)[0]
-  return (first(words[0]) + (words.length > 1 ? first(words[words.length - 1]) : '')).toUpperCase()
+export function closed(name) {
+  const text = String(name == null ? '' : name)
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
+  const open = [] // the closing mark each open one needs, innermost last
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x202c) {
+      if (open[open.length - 1] === '\u202c') open.pop()
+    } else if (c === 0x2069) {
+      const at = open.lastIndexOf('\u2069')
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+  }
+  return text + open.reverse().join('')
 }
