@@ -78,53 +78,10 @@ const TRIO = FAMILY.slice(0, 8)
  * `where + ': ' + what` is left out. Nothing else is: the rule it breaks stays in force everywhere else.
  */
 const OPEN = [
-  // members.js: the tooltip of the faces on a tile joins the names with commas, and a name that leaves U+202E open turns the names after it
-  ['tile/five/rlo', 'the tooltip of the faces: the name leaves a direction mark open', 'members.js'],
-  // members.js: "This browser is <name>. Press to be nobody": the sentence after the name is turned
-  ['sheet/rlo', 'the tooltip of "This is me": the name leaves a direction mark open', 'members.js'],
-  // actions-looks.js, estimateOf: 1e308 from a file is finite, and a hundred times that is not: the tile and the sum show the sign of infinity
-  ['canvas/Estimates from a file', 'the sum of the estimates says', 'actions-looks.js'],
-  ['canvas/Estimates from a file', 'the title of the sum says', 'actions-looks.js'],
-  ['tile/estimate 1e+308', 'the badge card-estimate says', 'actions-looks.js'],
-  ['tile/estimate 1e+308', 'the tooltip of the badge card-estimate says', 'actions-looks.js'],
-  ['tile/estimate 1e308 again', 'the badge card-estimate says', 'actions-looks.js'],
-  ['tile/estimate 1e308 again', 'the tooltip of the badge card-estimate says', 'actions-looks.js'],
-  ['dialog/estimate 1e+308', 'the estimate field says', 'actions-looks.js'],
-  // actions-comments.js, initials: the face of an author is not the face the member has everywhere else
-  ...['img', 'script', 'style', 'rlo', 'lri', 'zwj', 'links'].map((key) => ['comment/' + key, 'the initials', 'actions-comments.js']),
-  // comments.js: a comment of the member without a name has no author and no face (everywhere else that member is "(no name)" with the face "?")
-  ['comment/spaces', 'the author: got "", want "(no name)"', 'comments.js'],
-  ['comment/spaces', 'no face for its author', 'comments.js'],
-  // estimates.js: "Estimates: 5 <unit>, none done": a unit that leaves U+202E open turns the words after it in the title
-  ['unit/rlo', 'the title of a sum: the name leaves a direction mark open', 'estimates.js'],
-  ['unit/typed rlo', 'the title of a sum: the name leaves a direction mark open', 'estimates.js'],
-  // estimates.js: the row of the list menu "Estimate unit: <unit>…": after a unit that leaves U+202E open the three dots stand in front of it
-  ['unit/rlo', 'the row of the list menu: the text ends in', 'estimates.js'],
-  // members.js: 'Add “<typed>”' and 'No member is called “<typed>”': a typed text that leaves U+202E open takes the closing quote to its front
-  ['picker/search', 'the offer: the text ends in', 'members.js'],
-  ['picker/search', 'the note: the text ends in', 'members.js'],
-  // lists.js: the name of a lane is cut with an ellipsis, and the tooltip of its button says "Fold this lane": the whole name is nowhere in the header
-  ['lane/member/long', 'the name of the lane is cut short, and the whole of it is in no title', 'lists.js'],
-  // members.js: "Also removed Ann <U+202E>gnp.exe, Bo … and 2 others from this card.": the names stand in the sentence without quotes, and the comma and the next name are turned
-  ['toast/members put/five', 'the toast: "B" (character 27) stands left of the ","', 'members.js'],
-  // members.js (cut), lists.js (quoted), actions-looks.js (unitText): a text is cut by its units, never through half a
-  // character, but through an emoji that joiners hold together: of a family of four the man is left
-  ['toast/member deleted/zwj', 'the toast cuts the name through a character', 'members.js'],
-  ['toast/members put/three', 'the toast cuts the name through a character', 'members.js'],
+  // lists.js (quoted), actions-looks.js (unitText): a text is cut by its units, never through half a character, but
+  // through an emoji that joiners hold together: of a family of four the man is left
   ['toast/labels put', 'the toast cuts the name through a character', 'lists.js'],
   ['unit/zwj', 'the unit is cut through a character', 'actions-looks.js'],
-  // select.js, initials (its own): in "Members…" of the bar of the selected cards a face is not the face the member has everywhere
-  // else: two letters of a name of one word where the member has one, a "<" or a quote where the member has a letter, a mark
-  // that turns the writing as the second letter, the man of a family of four
-  ...['img', 'script', 'style', 'rlo', 'lri', 'long', 'zwj', 'number'].map((key) => ['bar/member/' + key, 'the initials', 'select.js']),
-  // select.js: a row of "Members…" and "Labels…" of the bar cuts a long name with an ellipsis, and its tooltip says what a
-  // press does: the whole name is nowhere in the row
-  ...['member', 'label'].flatMap((kind) => ['img', 'script', 'style', 'long', 'zwj'].map((key) => ['bar/' + kind + '/' + key, 'the name is cut short, and the whole of it is in no title', 'select.js'])),
-  // select.js: the member without a name is "No name" in the bar, and "(no name)" everywhere else
-  ['bar/member/spaces', 'the name: got "No name", want "(no name)"', 'select.js'],
-  // select.js, clip: as above, the toasts of the bar cut a name through an emoji that joiners hold together
-  ['toast/bar/member/zwj', 'the toast cuts the name through a character', 'select.js'],
-  ['toast/bar/label/zwj', 'the toast cuts the name through a character', 'select.js'],
 ]
 
 // =====================================================================================================================
@@ -711,6 +668,31 @@ function installPage() {
       else out.add('picker/me', 'the initials of "Assign to me"', mine.querySelector('.pf-face').textContent, me.initials)
     }
     fits(out, 'picker', 'the picker', pop)
+    return out
+  }
+
+  /** "Who are you?", which the member picker asks of a browser that is nobody: a row for every member, its name, its face. */
+  W.who = (fx) => {
+    const out = findings()
+    const pop = one('member-picker')
+    const list = pop && one('member-who-list', pop)
+    if (!list || !seen(list)) return ['who: not asked']
+    for (const row of fx.rows) {
+      const where = 'who/' + row.key
+      const el = byId('member-who-row', row.member, pop)
+      if (!el) {
+        out.say(where, 'no row')
+        continue
+      }
+      const name = called(row.member)
+      const nameEl = one('member-who-name', el)
+      out.add(where, 'the name', nameEl.textContent, name)
+      whole(out, where, 'the name', nameEl, name, el)
+      out.add(where, 'the name of the row for a screen reader', one('member-who', el).getAttribute('aria-label'), name)
+      out.add(where, 'the initials', el.querySelector('.pf-face').textContent, row.initials)
+      inside(out, where, 'the row', el)
+    }
+    fits(out, 'who', 'the picker', pop)
     return out
   }
 
@@ -1560,6 +1542,24 @@ try {
     await p.waitForSelector(q('members-sheet'))
     await settled(p)
   }
+
+  await scenario('who: "Assign to me" in a browser that is nobody yet', async () => {
+    if (!p) return
+    await quiet(p, 'X11: asking "Who are you?" in the member picker of a card and going back without an answer writes nothing', async () => {
+      await d.openCard(ids.five)
+      await d.T('members-value').click()
+      await p.waitForSelector(q('member-picker'))
+      await d.T('member-mine').click()
+      await p.waitForSelector(q('member-who-row'))
+      await settled(p)
+      t.eq(await walk(p, 'who'), [], 'X11: "Who are you?": every member has its row; a name is shown as text on one line, cut with an ellipsis and whole in a title; the face shows the initials the member has everywhere')
+      await shot(p, '02-who')
+      await d.T('member-back').click()
+      await p.waitForSelector(q('member-row'))
+      t.eq(await scan(p), [], 'X11: nothing but text came of "Who are you?"')
+      await d.closeAll()
+    })
+  })
 
   await scenario('sheet: the members, the field that renames one, and "This is me"', async () => {
     if (!p) return
