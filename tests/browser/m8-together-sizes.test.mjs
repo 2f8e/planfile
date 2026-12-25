@@ -10,7 +10,8 @@
 //   2. the head of a list with a sum, a count and a limit, with and without a filter: nothing overlaps;
 //   3. every popover, picker and sheet of the extras, opened from a tile, from the card menu and from the card
 //      dialog: inside the window, nothing over its controls, scrolling inside itself where it is taller than its
-//      room, and at 360 px targets a finger can land on;
+//      room, and on the phone every control a target of 40 px or more each way (the general rule of board.css for
+//      a coarse pointer), but for the exceptions named in SMALL_BY_DESIGN below, which are asked for room instead;
 //   4. the card dialog with every extra's box and action at once: all of it reachable on a phone, in an order that
 //      reads sensibly;
 //   5. the board in lanes, by label and by member, with covers, faces and sums on its tiles: the heads of the lists,
@@ -47,18 +48,29 @@ const SHOTS = process.env.M8_SHOTS || ''
 const ONLY = process.env.M8_ONLY || ''
 const q = (name) => '[data-test="' + name + '"]'
 const html = distText()
-const FINGER = 40 // px: what board.css says a finger needs to land on
+const FINGER = 40 // px: what board.css asks for whatever a finger presses or types in (its general rule)
+const FLOOR = 24 // px: the least an exception to that rule may be
 const r1 = (v) => Math.round(v * 10) / 10
 
-// ---- what is known of other modules and left out of an assertion (each is a finding in the report) ----
-/** Controls that are smaller than a finger needs on the phone, by layer: [data-test, why it is known]. */
-const KNOWN_SMALL = {
-  listMenu: ['list-menu-limit'],
-  selMove: ['select-move-board', 'select-move-list', 'select-move-position'],
-  toast: ['toast-close'],
-  dialog: ['template-create', 'members-value', 'comments-edit', 'comments-delete', 'comments-resume', 'comments-discard', 'dialog-list', 'dialog-labels', 'dialog-desc-edit', 'dialog-check-hide', 'dialog-check-clear', 'dialog-check-tick'],
+// ---- what an assertion leaves out, by name ----
+/**
+ * The exceptions to the 40 px of a finger's target, by layer, as [data-test, why]: a control that stays smaller
+ * because of what it is. An exception is asked for two things instead: FLOOR px or more each way, and room, which
+ * is that the square of 40 px around its middle meets no other control. The list is read both ways: a control
+ * under 40 px that is not named here fails, and so does a name that is not found under 40 px any more.
+ */
+const SMALL_BY_DESIGN = {
+  dialog: [['dialog-check-tick', 'the tick box of a checklist item: the browser draws it at the size it is given, and the row it stands in is its own']],
 }
-/** Parts of a tile that lie over one another by the canvas's own design, as "a over b". */
+const LINK_LINE = 'comments.css, under "pointer: coarse": "min-height: 32px" for the .pf-dlg-link of a comment and of the note of a draft'
+/**
+ * Controls that a module's own least size keeps under 40 px against the rule, by layer, as [data-test, the line that
+ * does it]: known of another module, each a finding. When the line is gone the name can be taken off this list.
+ */
+const KNOWN_SMALL = {
+  dialog: [['comments-edit', LINK_LINE], ['comments-delete', LINK_LINE], ['comments-resume', LINK_LINE], ['comments-discard', LINK_LINE]],
+}
+/** Parts of a tile that lie over one another by the canvas's own design, as "a over b" (known of another module: each a finding). */
 const KNOWN_OVER = []
 
 // ---- the fixture: one board that carries every extra ----
@@ -430,7 +442,13 @@ function installReaders() {
         sideways: uniq(ctl.filter((c) => c.rect[0] < -0.5 || c.rect[2] > win[2] + 0.5).map((c) => c.name)),
         covered: uniq(ctl.filter((c) => c.part && c.over).map((c) => c.name + ' under ' + c.over)),
         away: ctl.filter((c) => !c.whole).length,
-        small: uniq(ctl.filter((c) => Math.min(c.w, c.h) < 40).map((c) => c.name + ' ' + c.w + ' x ' + c.h)),
+        // the controls under 40 px: how big each is, and which other controls the 40 px around its middle meet
+        tight: ctl
+          .filter((c) => Math.min(c.w, c.h) < 40)
+          .map((c) => {
+            const [x, y] = [(c.rect[0] + c.rect[2]) / 2, (c.rect[1] + c.rect[3]) / 2]
+            return { name: c.name, size: c.w + ' x ' + c.h, least: Math.min(c.w, c.h), near: uniq(ctl.filter((other) => other !== c && meet([x - 20, y - 20, x + 20, y + 20], other.rect)).map((other) => other.name)) }
+          }),
         least: ctl.length ? Math.min(...ctl.map((c) => Math.min(c.w, c.h))) : 0,
         toasts: toasts.map((r) => r.map(r1)),
         under: uniq(ctl.filter((c) => c.seen && toasts.some((toast) => meet(c.seen, toast))).map((c) => c.name)),
@@ -522,6 +540,19 @@ function installReaders() {
       return out
     },
     toasts: () => all('toast').map((el) => [el.getAttribute('data-kind'), one('toast-text', el).textContent]),
+    /**
+     * The room of every toast on show: `high`, how high it is; `needs`, how high its words and its "Undo" make it
+     * (the higher of the two and the padding of the toast); `shut`, the size of the button that closes it;
+     * `inside`, whether that button ends inside the toast; `clear`, whether it reaches neither the words nor "Undo".
+     */
+    toastRoom: () =>
+      all('toast').filter(shown).map((el) => {
+        const [text, act, shut] = [one('toast-text', el), one('toast-action', el), one('toast-close', el)]
+        const [box, words, cross, undo] = [R(el), R(text), R(shut), act ? R(act) : null]
+        const style = getComputedStyle(el)
+        const needs = Math.max(words[3] - words[1], undo ? undo[3] - undo[1] : 0) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+        return { says: text.textContent.slice(0, 24), action: !!act, high: r1(box[3] - box[1]), needs: r1(needs), shut: [r1(cross[2] - cross[0]), r1(cross[3] - cross[1])], inside: within(cross, box), clear: cross[0] >= (undo || words)[2] - 0.5 }
+      }),
     /** Whether the first element of that name on show lies wholly inside the window, and how high it is. */
     inView(name) {
       const el = all(name).find(shown)
@@ -868,10 +899,19 @@ async function look(width, height, theme, part = 'extras') {
     const seen = await X(page, 'layer', sel)
     t.eq([seen.inside, seen.sideways, seen.covered], [true, [], []], 'X11: ' + at + ': ' + WORDS[key] + ', opened from ' + from + ', lies inside the window and nothing lies over one of its ' + seen.controls + ' controls')
     if (phone) {
+      const allowed = (SMALL_BY_DESIGN[key] || []).map((entry) => entry[0])
       const known = KNOWN_SMALL[key] || []
-      const small = seen.small.filter((line) => !known.some((name) => line.startsWith(name + ' ')))
-      for (const line of seen.small.filter((entry) => !small.includes(entry))) finding(WORDS[key] + ', ' + at + ': the target ' + line + ' px is smaller than the ' + FINGER + ' px a finger needs')
-      t.eq(small, [], 'X11: ' + at + ': every control of ' + WORDS[key] + ' (from ' + from + ') is a target of ' + FINGER + ' px or more' + (known.length ? ', but for ' + known.join(', ') + ' (a finding)' : ''))
+      const uniq = (list) => Array.from(new Set(list))
+      for (const c of seen.tight) for (const entry of known) if (entry[0] === c.name) finding(WORDS[key] + ', ' + at + ': the target ' + c.name + ' ' + c.size + ' px is smaller than the ' + FINGER + ' px a finger needs: ' + entry[1] + ', stands against the general rule of board.css')
+      t.eq(
+        uniq(seen.tight.filter((c) => !allowed.includes(c.name) && !known.some((entry) => entry[0] === c.name)).map((c) => c.name + ' ' + c.size)),
+        [],
+        'X11: ' + at + ': every control of ' + WORDS[key] + ' (from ' + from + ') is a target of ' + FINGER + ' px or more each way' + (allowed.length ? ', but for ' + allowed.join(', ') + ' (an exception by design)' : '') + (known.length ? (allowed.length ? ' and' : ', but') + ' for ' + known.map((entry) => entry[0]).join(', ') + ' (a finding)' : ''),
+      )
+      for (const name of allowed) {
+        const those = seen.tight.filter((c) => c.name === name)
+        t.eq([those.length > 0, uniq(those.filter((c) => c.least < FLOOR).map((c) => c.size)), uniq(those.flatMap((c) => c.near))], [true, [], []], 'X11: ' + at + ': ' + WORDS[key] + ' (from ' + from + '): the exception ' + name + ' is there and under ' + FINGER + ' px, it is ' + FLOOR + ' px or more each way, and the ' + FINGER + ' px around its middle meet no other control')
+      }
     }
     if (picture) await pic(picture)
     return seen
@@ -1387,6 +1427,12 @@ async function look(width, height, theme, part = 'extras') {
   await X(page, 'frames', 2)
 
   // ---- claim 2: the heads of the lists, without a filter and with one ----
+  /** On the phone the board itself is held to the rule of the targets as its layers are: its bar, the heads of its lists, its tiles. */
+  const ground = async (state) => {
+    const seen = await X(page, 'layer', q('board-screen'))
+    t.eq([seen.controls > 30, Array.from(new Set(seen.tight.map((c) => c.name + ' ' + c.size)))], [true, []], 'X11: ' + at + ': ' + state + ', every control of the board itself (its bar, the heads of its lists, its tiles and what they carry) is a target of ' + FINGER + ' px or more each way')
+  }
+  if (phone) await ground('with no filter')
   const open0 = await heads('no filter')
   t.eq([open0.bad, open0.out.doing.parts, [open0.out.doing.sum, open0.out.doing.count, open0.out.doing.limit], [open0.out.waiting.sum, open0.out.waiting.count]], [[], ['name', 'sum', 'count', 'collapse', 'menu'], ['14.5', '6/2', 'true'], ['52', '6/4']], 'X11: ' + at + ': in the head of a list with a limit and a sum, the name, the sum, the count over its limit and the two buttons lie side by side: none over another, none outside the head')
   if (phone) await press(T('filter-open'))
@@ -1397,6 +1443,7 @@ async function look(width, height, theme, part = 'extras') {
   const filtered = await heads('the filter "' + WORD + '"')
   t.eq([filtered.bad, [filtered.out.doing.sum, filtered.out.doing.count], [filtered.out.waiting.sum, filtered.out.waiting.count], filtered.out.backlog.count], [[], ['1', '1 of 6'], ['21', '1 of 6'], '0 of 5'], 'X11: ' + at + ': under a filter the head shows the sum of the cards in view and "1 of 6", and still nothing lies over anything or leaves the head')
   for (const key of ['doing', 'waiting']) if (filtered.out[key].cut && filtered.out[key].need < 140) finding('lists.js / board.css (canvas): ' + at + ', filter "' + WORD + '": the list name "' + filtered.out[key].name + '" reads "' + filtered.out[key].shows + '" (needs ' + filtered.out[key].need + ' px, has ' + filtered.out[key].has + ') beside the sum "' + filtered.out[key].sum + '" and "' + filtered.out[key].count + '"')
+  if (phone) await ground('with the filter open and a word in it')
   await col(fx.ids.doing).scrollIntoViewIfNeeded()
   await pic('filter')
   await page.keyboard.press('Control+a')
@@ -1445,7 +1492,7 @@ async function look(width, height, theme, part = 'extras') {
   await press(col(fx.ids.doing).locator(q('list-menu')))
   await until(page, (s) => !!document.querySelector(s), LAYER.listMenu)
   await calm()
-  await check('listMenu', 'the button of the list')
+  await check('listMenu', 'the button of the list', 'list-menu')
   await press(T('list-menu-estimate-unit'))
   await check('unit', 'the list menu', 'unit')
   await escape(LAYER.unit)
@@ -1486,7 +1533,7 @@ async function look(width, height, theme, part = 'extras') {
   if (writing) t.eq(['comments-input', 'comments-post', 'comments-cancel'].filter((name) => !writing.names.includes(name)), [], at + ': the field for a new comment is open, with its two buttons')
   await press(T('comments-cancel'))
   await until(page, () => !window.__x.inView('comments-input') && !!window.__x.inView('comments-discard'))
-  const kept = await check('dialog', 'the tile, with what was written kept as a draft')
+  const kept = await check('dialog', 'the tile, with what was written kept as a draft', 'dialog-draft')
   if (kept) t.eq(['comments-resume', 'comments-discard'].filter((name) => !kept.names.includes(name)), [], at + ': the text that was left is kept, with "Keep writing" and "Discard" beside it')
   await press(T('comments-discard'))
   await until(page, () => !window.__x.inView('comments-discard'))
@@ -1542,8 +1589,23 @@ async function look(width, height, theme, part = 'extras') {
   end = await X(page, 'reach', LAYER.dialog)
   t.eq([end.toasts, end.under, end.top >= end.max - 1, end.lowest[1], end.lowest[2] <= end.lowest[3]], [1, [], true, true, true], 'X11: ' + at + ': with the toast "Comment deleted" up, the dialog scrolled to its end shows its lowest control (' + end.lowest[0] + ') whole and above the toast: nothing of the sheet that can be seen lies under it')
   await pic('dialog-toast')
+  // The general rule makes the button that closes a toast 40 px each way; a line of board.css lets it take the room
+  // of its 28 px, so that no toast is higher or narrower for it. A toast is read as soon as it is up (one without
+  // "Undo" stays for four seconds; its rise moves it and does not size it) and judged alone: one of a line without
+  // "Undo", the lowest a toast is, here; one of several lines with "Undo" further down.
+  const lean = (toasts, which) =>
+    t.eq(
+      [
+        toasts.length,
+        toasts.filter((toast) => Math.abs(toast.high - toast.needs) > 0.5).map((toast) => toast.says + ': ' + toast.high + ' px high, ' + toast.needs + ' px is what its words and its "Undo" need'),
+        toasts.filter((toast) => toast.shut[0] < FINGER || toast.shut[1] < FINGER || !toast.inside || !toast.clear).map((toast) => toast.says + ': ' + JSON.stringify(toast)),
+      ],
+      [1, [], []],
+      'X11: ' + at + ': the button that closes a toast is a target of ' + FINGER + ' px that takes no room for it: ' + which + ' is as high as its words and its "Undo" make it, the button ends inside the toast and reaches neither the words nor "Undo"',
+    )
   await press(T('toast-action').last())
   await until(page, () => window.__x.toasts().some((toast) => /^Undone/.test(toast[1])))
+  if (phone) lean((await X(page, 'toastRoom')).filter((toast) => /^Undone/.test(toast.says)), 'the toast of one line without "Undo" ("Undone: Delete comment")')
   await escape(LAYER.dialog)
 
   // the sheet "Members" from the menu of the app
@@ -1560,6 +1622,7 @@ async function look(width, height, theme, part = 'extras') {
     await press(T('card-menu-template-create'))
     await until(page, () => window.__x.toasts().some((toast) => /created from template/.test(toast[1])) && document.querySelectorAll('[data-test="card-tile"]').length === 29)
     await calm()
+    lean((await X(page, 'toastRoom')).filter((toast) => toast.action), 'the toast of several lines with "Undo" (a card made from a template)')
     await check('toast', '"Create card from template"', 'toast-template')
     await press(tile(fx.ids.plain).locator(q('card-title')))
     await until(page, (s) => !!document.querySelector(s), LAYER.dialog)

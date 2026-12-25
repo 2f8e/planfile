@@ -674,6 +674,12 @@ mount to `FEATURES` (after the built-in ones, in the order of the table) and eac
   empty or stretched there, and must also work at 1280 px and on a phone (360 px, lists snap one per screen).
 - System font stack, 14 px base, 4 px spacing grid, AA contrast in both themes, motion under 200 ms and
   disabled under `prefers-reduced-motion`.
+- A finger's target: under `pointer: coarse` every button, select and field of the screen and of the layers is
+  40 px or more each way, by one rule in `board.css`. The rule is a floor and weighs nothing (`:where`): a module
+  that gives a control of its own a greater least size keeps it, and no module writes a smaller one for a coarse
+  pointer. Tick boxes are outside the rule by design: the browser draws them at the size they are given (24 px in
+  a checklist, with room around them; 22 px for a task in a description). `m8-together-sizes` walks the phone for
+  it, the board itself and every layer of the extras, and names its exceptions.
 - The file is the product's special trait: make saving state legible at all times (a quiet "Saved" chip; a clear,
   friendly banner with one button when the page is not connected to its file yet).
 

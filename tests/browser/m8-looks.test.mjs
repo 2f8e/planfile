@@ -199,6 +199,11 @@ function installReaders() {
       return { test: el.getAttribute('data-test'), card: el.getAttribute('data-card'), role: el.getAttribute('role'), label: el.getAttribute('aria-label'), inView: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight }
     },
     settled: () => !!document.querySelector('.pf-pop') && getComputedStyle(document.querySelector('.pf-pop')).opacity === '1',
+    /** Where the open popover is: its left and top, to the pixel. */
+    popAt() {
+      const el = document.querySelector('.pf-pop')
+      return el ? [Math.round(el.getBoundingClientRect().left), Math.round(el.getBoundingClientRect().top)] : null
+    },
     /** How the popover hangs on an element: 4 px under it, or 4 px over it where there is no room underneath. */
     under(anchor, cardId) {
       const el = document.querySelector('.pf-pop')
@@ -651,10 +656,78 @@ try {
     await P(page, 'hook', ids.g)
     await see(page, 'picked', [], ['green', 'band', true, true], 'the picker is open on the card that came back, with its green band')
     await elsewhere(page, (tx, s, id) => tx.update(id, { archived: true }), ids.g)
-    await see(page, 'pop', [], null, 'X4: another tab archives the card, so its tile leaves the board: the picker that hung on it closes')
+    await see(page, 'pop', [], null, 'X4: another tab archives the card, which is off the board now, and its tile with it: the picker that hung on it closes')
     t.eq([await inPage(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement)), await P(page, 'toasts'), page.errors, await log(page)], [true, [], [], ['local:From elsewhere']], 'X4: quietly too, and the focus is in the canvas, not lost')
     await page.keyboard.press('Control+z')
     await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    await log(page)
+
+    // Only the tile leaves: a filter hides the card, which is on the board as before. The picker stays (as the pickers
+    // of the members and of the dates do): it closes on what the store says, not on what the canvas shows.
+    await T('filter-text').click()
+    await page.keyboard.type('eta')
+    await until(page, (id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.a)
+    await tileOf(ids.g).hover()
+    await tileOf(ids.g).locator(q('card-menu')).click()
+    await T('card-menu-cover').click()
+    await see(page, 'picked', [], ['green', 'band', true, true], 'the filter "eta" is on; the picker is opened from the menu of "Eta", which the filter shows')
+    await until(page, () => window.__p.settled())
+    const hungAt = await P(page, 'popAt')
+    await log(page)
+    await elsewhere(page, (tx, s, id) => tx.update(id, { title: 'Omega' }), ids.g)
+    await until(page, (id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    t.eq(
+      [await tileOf(ids.g).count(), ((await P(page, 'pop')) || {}).card, await P(page, 'popAt'), await P(page, 'picked'), await P(page, 'focus'), await P(page, 'toasts'), page.errors, await log(page)],
+      [0, ids.g, hungAt, ['green', 'band', true, true], 'cover-color:green', [], [], ['local:From elsewhere']],
+      'X4: another tab renames the card, and the filter hides it now: the card is on the board as before, so the picker stays, where it was, with the keyboard on its colour',
+    )
+    const underFilter = await cost(() => colorBtn('teal').click())
+    t.eq([underFilter, await card(page, ids.g), await P(page, 'picked'), await P(page, 'popAt'), await P(page, 'focus')], [[['local:Set cover'], 1], ['teal', null], ['teal', 'band', true, true], hungAt, 'cover-color:teal'], 'X4: and it goes on working there: a press on teal gives the card that the filter hides a teal band, in one step')
+    await log(page)
+    await elsewhere(page, (tx, s, id) => tx.update(id, { archived: true }), ids.l1)
+    await see(page, 'pop', [], null, 'X4: another tab archives the list of that card: now the card is off the board, and the picker closes')
+    t.eq([await inPage(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement)), await P(page, 'toasts'), page.errors, await log(page)], [true, [], [], ['local:From elsewhere']], 'X4: quietly, and the focus is in the canvas, not lost')
+    // back to the scene: the list, the green band and the name, one step each; then the filter is taken off
+    const stored = (id) => inPage(page, (it) => ((s) => [s.value(s.get(it), 'archived') === true, s.value(s.get(it), 'title') || s.value(s.get(it), 'name'), s.value(s.get(it), 'cover') || null])(window.planfile.store), id)
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => window.planfile.store.value(window.planfile.store.get(id), 'archived') !== true, ids.l1)
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => window.planfile.store.value(window.planfile.store.get(id), 'cover') === 'green', ids.g)
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    t.eq([(await stored(ids.l1))[0], (await stored(ids.g)).slice(1)], [false, ['Eta', 'green']], '(three steps of Ctrl+Z bring the list, the green band and the name "Eta" back, and the tile with them)')
+    // Escape there: the tile that the keyboard came from is not on the page
+    await tileOf(ids.g).hover()
+    await tileOf(ids.g).locator(q('card-menu')).click()
+    await T('card-menu-cover').click()
+    await see(page, 'picked', [], ['green', 'band', true, true], '(the picker is opened on "Eta" once more)')
+    await elsewhere(page, (tx, s, id) => tx.update(id, { title: 'Omega' }), ids.g)
+    await until(page, (id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    t.eq(((await P(page, 'pop')) || {}).card, ids.g, '(and the card is renamed elsewhere as before: the filter hides it, the picker stays)')
+    await page.keyboard.press('Escape')
+    await see(page, 'pop', [], null, 'X4: Escape closes the picker of a card that the filter hides')
+    // (the layers have no tile to give the keyboard back to; the board takes it once the picker is gone)
+    await until(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement))
+    t.eq([await inPage(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement)), await card(page, ids.g), page.errors], [true, ['green', null], []], 'X4: and the keyboard is in the canvas, not lost, though the tile it came from is not there')
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    // "Remove cover" there: the picker closes as it does after that anywhere, and again there is no tile to go back to
+    await tileOf(ids.g).hover()
+    await tileOf(ids.g).locator(q('card-menu')).click()
+    await T('card-menu-cover').click()
+    await see(page, 'picked', [], ['green', 'band', true, true], '(the picker is opened on "Eta" a third time)')
+    await elsewhere(page, (tx, s, id) => tx.update(id, { title: 'Omega' }), ids.g)
+    await until(page, (id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    const removedHidden = await cost(() => T('cover-remove').click())
+    await see(page, 'pop', [], null, 'X4: "Remove cover" on a card that the filter hides closes the picker, as it does anywhere')
+    await until(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement))
+    t.eq([removedHidden, await card(page, ids.g), await inPage(page, () => document.querySelector('[data-test="canvas"]').contains(document.activeElement)), page.errors], [[['local:Remove cover'], 1], [null, null], true, []], 'X4: the cover is gone in one step, and the keyboard is in the canvas')
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => window.planfile.store.value(window.planfile.store.get(id), 'cover') === 'green', ids.g)
+    await page.keyboard.press('Control+z')
+    await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.g)
+    await T('filter-text-clear').click()
+    await until(page, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.a)
     await log(page)
   })
 

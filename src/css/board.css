@@ -352,6 +352,15 @@ img.pf-cover { height: 96px; }
 }
 /* A finger needs 40 px to land on. */
 @media (pointer: coarse) {
+  /* The general rule: what is pressed or typed in is 40 px or more each way, whichever module it belongs to. It is
+     a floor and weighs nothing: a least height outdoes any height, so no height given elsewhere stands against it,
+     and a module that gives a control of its own a greater least size keeps that (the rows of a picker at 44 px, a
+     box to write in at 80). A module that writes a smaller least size for a coarse pointer goes against the rule,
+     and the walk of tests/browser/m8-together-sizes says so. The rule asks the pointer and not the width of the
+     window: a tablet has fingers and room, a phone on its side is 740 px wide, and a narrow window on a desk has
+     a mouse. A tick box is left out: the browser draws it at the size it is given, so it keeps its 24 px and is
+     to have room around it instead. */
+  :where(.pf-screen, .pf-layers) :where(button, select, textarea, input:not([type="checkbox"], [type="radio"])) { min-width: 40px; min-height: 40px; }
   .pf-icon-btn { width: 40px; height: 40px; }
   .pf-btn, .pf-menu-item { height: 40px; }
   .pf-list-name { min-width: 40px; min-height: 40px; padding: 10px 8px; }
@@ -363,7 +372,10 @@ img.pf-cover { height: 96px; }
   /* the file chip keeps its 28 px pill and gets a 40 px target: the 6 px around it are a see-through border */
   .pf-app .pf-top > .pf-file { min-width: 40px; height: 40px; margin: 0 -2px; justify-content: center; border: 6px solid transparent; border-radius: 20px; background-clip: padding-box; }
   .pf-toast .pf-btn { height: 40px; }
+  /* the button that closes a toast is a target of 40 px and takes the room of its 28: the toast keeps its height */
+  .pf-toast .pf-icon-btn { margin: -6px; }
   .pf-app .pf-tick:focus-visible { outline-offset: -9px; }
+  .pf-app .pf-toast .pf-icon-btn:focus-visible { outline-offset: -5px; }
   .pf-card-meta { padding-left: 28px; }
 }
 @media (hover: none) and (pointer: coarse) {

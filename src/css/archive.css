@@ -88,7 +88,7 @@
 @media (pointer: coarse) {
   .pf-arc-acts .pf-btn { height: 36px; padding: 0 12px 0 10px; }
   .pf-arc-acts .pf-icon-btn, .pf-arc-find .pf-arc-clear { width: 36px; height: 36px; }
-  .pf-arc-find .pf-arc-clear { margin-top: -18px; }
+  .pf-arc-find .pf-arc-clear { margin-top: -20px; } /* half of the 40 px that the general rule of board.css gives it */
   .pf-arc-find .pf-input { height: 40px; }
 }
 

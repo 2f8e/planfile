@@ -11,7 +11,8 @@
 // the registry's own list, never from the field: nothing a file holds becomes a class name or a style here.
 //
 // The store changes underneath an open picker (rule 2): after every paint it is brought in line with the store, and
-// it closes quietly when its card is gone. On a read-only workspace covers are shown and nothing else is offered.
+// it closes quietly when its card is gone from the board (deleted, archived, its list archived, another board shown).
+// A filter that hides the card closes nothing. On a read-only workspace covers are shown and nothing else is offered.
 import { coverOf, removeCover, setCover } from './actions-looks.js'
 import { button, h, icon } from './dom.js'
 import { menuItem } from './popover.js'
@@ -37,6 +38,15 @@ export function mountCovers(ctx) {
     return card && card.type === 'card' ? card : null
   }
   const coverOfCard = (card) => (card ? coverOf(store.value(card, 'cover')) : null)
+  /**
+   * Whether the card is on the board on screen: not archived, in a list of that board that is not archived. (A filter
+   * may hide its tile all the same.)
+   */
+  const onBoard = (card) => {
+    const board = ctx.board()
+    const list = board && !store.value(card, 'archived') ? store.get(store.value(card, 'list')) : null
+    return !!list && list.type === 'list' && !store.value(list, 'archived') && store.value(list, 'board') === board.id
+  }
 
   /** Write what a cover is on its element: its colour and size as data, and its name for a screen reader. */
   function dress(el, cover) {
@@ -122,21 +132,32 @@ export function mountCovers(ctx) {
     return { el: group, items, mark }
   }
 
+  /**
+   * Close the picker. With `refocus` the focus goes back to what the picker hung on. Without it, or when that is no
+   * longer on the page (a filter hides the tile), a keyboard that was in the picker goes to the canvas: it never
+   * falls to the page.
+   */
+  function shut(refocus) {
+    const was = view
+    view = null
+    if (!was || !was.box.isConnected) return
+    const back = refocus && was.anchor.isConnected
+    const inside = was.box.contains(document.activeElement)
+    layers.close(back)
+    if (inside && !back && !layers.modalOpen()) ctx.lists.el.focus({ preventScroll: true })
+  }
+
   /** Bring the open picker in line with the store. Called after every paint, and at once after an action of its own. */
   function refresh(painted) {
     if (!view) return
     if (!view.box.isConnected) return void (view = null) // closed since: Escape, a press outside, its dialog went
     const card = ctx.frozen() ? null : cardOf(view.cardId)
-    if (!card || !view.anchor.isConnected) {
-      // The card was deleted elsewhere, or the tile the picker hung on left the canvas (the card was archived, or
-      // a filter hides it now). A keyboard that was in here goes to the canvas.
-      const was = view
-      view = null
-      const inside = was.box.contains(document.activeElement)
-      layers.close(false)
-      if (inside && !layers.modalOpen()) ctx.lists.el.focus({ preventScroll: true })
-      return
-    }
+    const hung = view.anchor.isConnected
+    // Gone from the board, and the tile the picker hung on with it: the card was deleted or archived, its list was
+    // archived, another board is shown. The picker closes and says nothing. Over the dialog of the card it stays as
+    // long as the dialog does. And it stays when only the tile has gone: a filter hides the card, which is on the
+    // board as before (the pickers of the members and of the dates do the same).
+    if (!card || (!hung && !onBoard(card))) return shut(false)
     const cover = coverOfCard(card)
     view.colors.mark((item) => !!cover && item.getAttribute('data-color') === cover.color)
     view.sizes.mark((item) => !!cover && (item.getAttribute('data-size') === 'full') === cover.full)
@@ -146,8 +167,9 @@ export function mountCovers(ctx) {
     view.remove.hidden = !cover
     if (lost) view.colors.items.find((item) => item.tabIndex === 0).focus()
     // Under its anchor again when its height changed, and after a paint of the canvas: the tile may be elsewhere now.
+    // (A tile that a filter hides is nowhere: the picker is left where it is.)
     const height = view.box.offsetHeight
-    if ((height !== view.height || painted === true) && layers.isOpen(view.anchor)) {
+    if (hung && (height !== view.height || painted === true) && layers.isOpen(view.anchor)) {
       // A cover chosen from the card dialog puts its band across the top of the dialog, which moves what is under it
       // down: on a small screen the button the picker hangs on can leave the window, and the picker would follow it
       // out. The button comes back into view first, and the picker with it.
@@ -166,8 +188,8 @@ export function mountCovers(ctx) {
 
   function remove() {
     if (!view) return
-    const was = view
-    if (attempt('Remove cover', () => removeCover(store, was.cardId)) && was.box.isConnected) layers.close(true)
+    const { cardId } = view
+    if (attempt('Remove cover', () => removeCover(store, cardId))) shut(true)
   }
 
   /**
@@ -184,7 +206,7 @@ export function mountCovers(ctx) {
     if (layers.isOpen(anchor) && !again) layers.close(false) // another popover on this anchor (the menu that led here)
     layers.open(
       anchor,
-      (box, close) => {
+      (box) => {
         const colors = radios(
           'Colour',
           'cover-colors',
@@ -212,7 +234,7 @@ export function mountCovers(ctx) {
           all[event.shiftKey ? all.length - 1 : 0].focus()
         })
         box.append(
-          h('header', { class: 'pf-picker-head' }, h('h2', { class: 'pf-picker-title', test: 'cover-title' }, 'Cover'), button('', { class: 'pf-icon-btn', test: 'cover-close', icon: 'x', label: 'Close', onclick: () => close(true) })),
+          h('header', { class: 'pf-picker-head' }, h('h2', { class: 'pf-picker-title', test: 'cover-title' }, 'Cover'), button('', { class: 'pf-icon-btn', test: 'cover-close', icon: 'x', label: 'Close', onclick: () => shut(true) })),
           h('div', { class: 'pf-picker-pane' }, h('div', { class: 'pf-picker-field' }, h('span', { class: 'pf-picker-label' }, 'Colour'), colors.el), sizeField, h('div', { class: 'pf-picker-foot' }, removeBtn)),
         )
         view = { box, anchor, cardId, colors, sizes, sizeField, remove: removeBtn, height: 0 }
