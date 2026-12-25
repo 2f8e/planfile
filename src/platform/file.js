@@ -26,10 +26,10 @@ import { downloadName, fillData, fillFromBase, observeData, readDataText, sameSh
 import { draftKey } from './drafts.js'
 import { handleKey } from './handles.js'
 
-const SAVE_DELAY_MS = 400 // S6: a change schedules a write this much later
-const SAVE_MAX_WAIT_MS = 2000 // S6: continuous changes force a write after this long
-const SAVE_AGAIN_MS = 250 // S6: a change that arrived during a write
-const POLL_MS = 1000 // W1
+// S6 and W1, for a file on disk: a change schedules a write `save` ms later; continuous changes force one after
+// `max`; a change that arrived during a write waits `again`; `poll` between two looks at the file. A handle may
+// bring a `pace` of its own (dav.js).
+const PACE = { save: 400, max: 2000, again: 250, poll: 1000 }
 const BROKEN_MS = 10000 // W2: how long a file may stay unreadable before it is a conflict
 const RETRY_MS = [3000, 6000, 12000, 24000, 48000] // S8
 const RETRY_STEADY_MS = 60000 // S8
@@ -38,6 +38,7 @@ const SNAPSHOT_MS = 600000 // K4: at most one snapshot per ten minutes of saving
 const LOCK_WAIT_MS = 10000 // W6: after this long the task runs without the lock; S2 still guards it
 const JOURNAL_MAX = 200 // G12
 const VERIFY_POLLS = 2 // polls after a write that compare the text, not only the stamp
+const SERVER_WAIT_MS = 1500 // boot waits this long for the server the page came from, then goes on without it
 const MAX_ROUNDS = 6 // read-merge-write rounds one save task may take
 const DOCID_QUIET = 10 // looks at an untouched file after which its docId is taken as settled (see isForeign)
 const WARN_CHARS = 32 * 1024 * 1024 // F14
@@ -47,8 +48,15 @@ const missing = (x) => x === undefined || x === null
 const nothing = () => undefined
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
 const isoNow = () => new Date().toISOString()
-const stampOf = (file) => ({ m: file.lastModified, s: file.size })
-const isPermissionError = (err) => !!err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+const stampOf = (file) => ({ m: file.lastModified, s: file.size, r: file.rev })
+/** Is `file` still the one `stamp` was taken of? A file on a server names its version (`rev`); '' is "cannot tell" (dav.js). */
+function unmoved(stamp, file) {
+  if (stamp === null) return false
+  if (file.rev !== undefined) return file.rev !== '' && file.rev === stamp.r
+  return stamp.m === file.lastModified && stamp.s === file.size
+}
+const isPermissionError = (err) => !!err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.code === 'E_SERVER_AUTH')
+const isMoved = (err) => !!err && err.code === 'E_SERVER_MOVED'
 // a PlanfileError has a string code; a DOMException has a legacy numeric one, and its name says what happened
 const codeOf = (err) => (err && typeof err.code === 'string' && err.code) || (err && err.name) || 'Error'
 const describe = (err) => ({ code: codeOf(err), message: (err && err.message) || String(err) })
@@ -147,7 +155,7 @@ function pageFileName() {
  * the listeners of `planfile.on`. `journal` is the live conflict journal. Returns `{ file, start }`: the public
  * `planfile.file` and boot step 6.
  */
-export function createFile({ store, clock, page, boot, emit, journal, handleStore, drafts, snapshots, now, rand }) {
+export function createFile({ store, clock, page, boot, emit, journal, handleStore, drafts, snapshots, dav, now, rand }) {
   const readonly = boot.newer === true // boot step 3: nothing below links, saves or drafts
   const idleState = typeof window.showOpenFilePicker === 'function' ? 'unlinked' : 'unsupported'
 
@@ -194,10 +202,15 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   let storageWarned = false
   let skewReported = false
   let sizeWarned = false
+  let offer = null // 'yes' or 'auth' when the server this page came from takes writes by WebDAV (dav.js)
   let ready = nothing
   const started = new Promise((resolve) => {
     ready = resolve
   })
+
+  const pace = () => (handle !== null && handle.pace) || PACE
+  /** The linked file is on a server, and it is not the file this page was loaded from. */
+  const isRemote = () => handle !== null && !!handle.server && !handle.server.own
 
   // ---- status (10.2) ----
 
@@ -460,7 +473,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
    * then the key this same handle had before (`null\u001f<name>`) goes. No other file's key is touched.
    */
   function remember() {
-    if (handle === null || waiting) return
+    if (handle === null || waiting || handle.server) return // a file on a server is found again by its address
     const key = handleKey(store.docId, handle.name)
     if (key === rememberedKey) return
     const before = rememberedKey // not null only for this very handle: attach() forgets it when the handle changes
@@ -474,6 +487,10 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (!isHandle(target)) throw new PlanfileError('E_VALIDATION', 'link() needs a file handle; pickAndLink() asks for one')
     await started
     if (!(await usable(target))) return enqueue(() => waitForLink(target)) // P2: not without a click
+    return linkNow(target)
+  }
+
+  function linkNow(target) {
     return enqueue(async () => {
       const read = await readFrom(target)
       const disk = examine(read.text)
@@ -504,12 +521,68 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return enqueue(async () => {
       const read = await readFrom(h)
       if (bootState === null || extractDataText(read.text) !== bootState.dataText) return false
+      if (handle !== null && handle !== h) return true // another file was linked while this one was being read
       attach(h, read, { dataText: bootState.dataText, header: bootState.header, data: bootState.data, key: bootState.key })
       rememberedKey = key
       // spec 11: boot does not write. What migration or normalisation changed goes out with the first save.
-      if (!settle()) scheduleSave(SAVE_DELAY_MS)
+      if (!settle()) scheduleSave(pace().save)
       return true
     })
+  }
+
+  // ---- a file on a WebDAV server (DECISIONS 43) ----
+
+  /** Has this page still the workspace it was loaded with, and no file? Then its server's file may become its file. */
+  const isFree = () => handle === null && tenancy === 0 && bootState !== null
+
+  /**
+   * Boot: when the server this page came from takes writes by WebDAV, the file at this address is the page's file,
+   * and nothing has to be asked. Never rejects.
+   */
+  async function findServer() {
+    try {
+      const found = await dav.detect(false)
+      offer = found === 'no' ? null : found
+      if (offer === 'yes' && !dav.off && isFree()) {
+        const h = dav.own()
+        // the page is what the server holds (P1); a page out of a cache is older than that, and is merged
+        if (!(await linkRemembered(h, null)) && isFree()) await linkNow(h)
+      }
+    } catch (err) {
+      report(err)
+    }
+    if (offer !== null) emit('status', status()) // `file.server` has something to offer now
+  }
+
+  /**
+   * Save to a server. Without `address`: into the file this page was loaded from. With one: into that file, with
+   * `user` and `password` for this session only. `how`: 'link' (the file holds this workspace), 'open' (show
+   * what it holds instead) or 'create' (write this workspace there; there must be no file yet).
+   */
+  async function connectServer(options) {
+    refuseWrite()
+    const { address = '', how = 'link' } = options || {}
+    await started
+    if (!address) {
+      const found = await dav.detect(true)
+      offer = found === 'no' ? null : found
+      if (found === 'auth') throw new PlanfileError('E_SERVER_AUTH', 'the server wants a sign-in')
+      if (found === 'no') throw new PlanfileError('E_SERVER_REFUSED', 'the server of this page does not take files by WebDAV')
+    }
+    const target = address ? dav.at({ ...options, create: how === 'create' }) : dav.own()
+    if (how === 'create') await saveAs({ handle: target })
+    else if (how === 'open') await open(target)
+    else await link(target)
+    if (handle === target) {
+      if (target.server.own) dav.turn(true)
+      else dav.keep(store.docId, target.server.address)
+    }
+    return status()
+  }
+
+  /** What an interface needs to know about servers: a new object on every read, like `status`. */
+  function serverInfo() {
+    return { at: handle !== null && handle.server ? { ...handle.server } : null, offer, host: dav.host, address: dav.address(store.docId) }
   }
 
   /** P2: a handle exists but the browser wants a click first. */
@@ -589,6 +662,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return enqueue(() => {
       release()
       const key = rememberedKey
+      if (handle !== null && handle.server && handle.server.own) dav.turn(false) // or the next load would connect again
       handle = null
       waiting = false
       rememberedKey = null
@@ -611,7 +685,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function onChange() {
     announce()
     if (applying > 0) return
-    if (state === 'linked' && canSave() && !heldBack) scheduleSave(SAVE_DELAY_MS)
+    if (state === 'linked' && canSave() && !heldBack) scheduleSave(pace().save)
     else scheduleDraft()
   }
 
@@ -619,7 +693,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function scheduleSave(delay) {
     const t = Date.now()
     if (firstChangeAt === null) firstChangeAt = t
-    const due = Math.min(t + delay, firstChangeAt + SAVE_MAX_WAIT_MS)
+    const due = Math.min(t + delay, firstChangeAt + pace().max)
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => flush(true), Math.max(0, due - t))
   }
@@ -697,7 +771,13 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       const seen = await pull() // S2: immediately before the write
       if (seen === 'blocked') return hold()
       if (seen !== 'same' || plan.onto !== base.text) continue // the base moved: plan again
-      const landed = await write(plan)
+      let landed
+      try {
+        landed = await write(plan)
+      } catch (err) {
+        if (!isMoved(err)) throw err
+        continue // a server refused the write because somebody else had just saved: read, merge, plan again
+      }
       if (landed === 'ours') return 'written'
       if (landed === 'blocked') return hold()
       // W6: another writer's text landed on top of ours and has been merged: go round again
@@ -737,6 +817,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       back = null // the write itself succeeded; the next poll reads the file
     }
     const ours = back !== null && extractDataText(back.text) === plan.dataText
+    if (handle.server && back !== null && !ours && back.text === plan.onto) {
+      throw new PlanfileError('E_SERVER_REFUSED', 'the server accepted the file but did not store it')
+    }
     unblock()
     base = { text: ours ? back.text : plan.text, stamp: ours ? stampOf(back.file) : null, dataText: plan.dataText, header: plan.header, data: plan.data, key: plan.key }
     store.setBookkeeping(plan.bookkeeping)
@@ -771,7 +854,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     const allSaved = settle()
     if (allSaved) dropOwnDraft() // K2
     remember() // P1: the docId may have been minted since linking
-    if (!allSaved && state === 'linked') scheduleSave(SAVE_AGAIN_MS) // S6: a change arrived during the write
+    if (!allSaved && state === 'linked') scheduleSave(pace().again) // S6: a change arrived during the write
     announce()
   }
 
@@ -797,7 +880,6 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   // ---- 10.5: outside changes ----
 
-  const sameStamp = (file) => base.stamp !== null && base.stamp.m === file.lastModified && base.stamp.s === file.size
   const watching = () => handle !== null && !waiting && (state === 'linked' || state === 'conflict')
 
   /** W1: the next poll, one second after the last one finished. */
@@ -807,7 +889,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       pollTimer = null
       const done = document.visibilityState === 'visible' ? poll() : Promise.resolve()
       done.then(watch, watch)
-    }, POLL_MS)
+    }, pace().poll)
   }
 
   function poll() {
@@ -862,16 +944,16 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     const file = await handle.getFile()
     const verify = verifyLeft > 0
     if (verify) verifyLeft--
-    if (!verify && sameStamp(file)) {
+    if (!verify && unmoved(base.stamp, file)) {
       settleDocId()
       return 'same'
     }
-    if (blocked !== null && blocked.stamp !== null && blocked.stamp.m === file.lastModified && blocked.stamp.s === file.size) return stillBlocked()
+    if (blocked !== null && unmoved(blocked.stamp, file)) return stillBlocked()
     let text
     try {
       text = await file.text()
     } catch (err) {
-      if (isPermissionError(err)) throw err
+      if (isPermissionError(err) || handle.server) throw err // a server that does not answer is not a damaged file
       return unreadable(null, err) // the file changed under the read: someone is writing it (W2)
     }
     return absorb(text, stampOf(file))
@@ -907,7 +989,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       mergeDisk(disk, text, stamp) // W5
       outcome = 'merged'
     }
-    if (appChanged) {
+    if (appChanged && !isRemote()) { // this page does not run the app of a remote file
       const parts = extractParts(text)
       emit('app-changed', { build: parts ? parts.build : null })
     }
@@ -1013,14 +1095,17 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (handle === null || waiting || state === 'needs-permission') throw new PlanfileError('E_STATE', 'no file is linked')
     return enqueue(() =>
       locked(async () => {
-        await keepUnreadable()
-        try {
-          await write(planSave(canonical))
-          saveDone('written')
-        } catch (err) {
-          saveFailed(err)
+        for (let round = 1; ; round++) {
+          await keepUnreadable()
+          try {
+            await write(planSave(canonical))
+            saveDone('written')
+          } catch (err) {
+            if (isMoved(err) && round < MAX_ROUNDS) continue // it changed once more: that text is kept as well
+            saveFailed(err)
+          }
+          return status()
         }
-        return status()
       }),
     )
   }
@@ -1478,6 +1563,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     const force = !!(options && options.force)
     await started
     if (!canSave() || state === 'conflict') throw new PlanfileError('E_STATE', 'updateApp() needs a linked, readable file')
+    if (isRemote()) throw new PlanfileError('E_STATE', 'the file on the server is updated from its own address')
     // step 1: both code blocks, a build id, a schema at least as new as the data, and not an older build
     const parts = base.text === null ? null : extractParts(base.text)
     const currentBuild = parts ? parts.build : page.build
@@ -1544,7 +1630,13 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     }
   }
 
-  /** Boot step 6: look for a draft (K3) and a remembered handle (P1). Never rejects. */
+  /** The network is back: a save that failed for want of it does not wait for its retry. */
+  function onOnline() {
+    if (handle !== null && handle.server && state === 'error') runSave()
+    else poll()
+  }
+
+  /** Boot step 6: look for a draft (K3), a remembered handle (P1) and a server (DECISIONS 43). Never rejects. */
   async function start() {
     try {
       if (!readonly) {
@@ -1557,6 +1649,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         }
         await findDraft()
         await findHandle()
+        if (handle === null) await Promise.race([findServer(), new Promise((resolve) => setTimeout(resolve, SERVER_WAIT_MS))])
       }
     } catch (err) {
       report(err)
@@ -1570,6 +1663,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     window.addEventListener('beforeunload', onBeforeUnload)
     window.addEventListener('pagehide', leaving)
     window.addEventListener('focus', poll) // W1
+    window.addEventListener('online', onOnline)
     document.addEventListener('visibilitychange', onVisibility)
   }
 
@@ -1580,8 +1674,12 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     get draft() {
       return pendingDraft === null ? null : { at: pendingDraft.at, baseMatches: pendingDraft.baseMatches }
     },
+    get server() {
+      return serverInfo()
+    },
     link,
     pickAndLink,
+    connectServer,
     reconnect,
     unlink,
     open,

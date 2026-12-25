@@ -79,7 +79,7 @@ package.json           "type": "module", no dependencies; scripts: build, test
 LICENSE                the MIT licence
 src/core/              pure logic, runs in Node and in the browser: stamps, ids, ordering keys, the registry
                        of record types, the file format, loading, the store, merge, migrations
-src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles
+src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles, WebDAV
 src/app/               boot (main.js) and the workbench (workbench.js), the Diagnostics screen
 src/app/board/         the board: one module per part of the interface, and the actions each of them writes with
 src/css/               styles, joined in the order given by order.txt
@@ -109,9 +109,17 @@ dist/                  build output, not committed
 
 ## Browser support
 
-Chrome and Edge on desktop save in place. Other browsers can open a workspace, edit into a draft, and download a copy.
+Chrome and Edge on desktop save in place. Other browsers can open a workspace, edit into a draft, and download a copy. From a WebDAV server every browser is meant to save in place (next section).
 
 Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those two have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+
+## Saving to a WebDAV server
+
+**Open the file from the server.** Put `planfile.html` on a WebDAV server (Apache `mod_dav`, rclone `serve webdav` and the like) and open its address. Planfile asks the server whether it takes writes; if so, every change is saved back to that address, and changes made on other devices appear within a few seconds. Two devices that change things at the same time are merged. The browser handles the sign-in; Planfile never sees that password.
+
+**Or connect by address.** In the file menu choose "Save to a WebDAV server…" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile.
+
+A page opened from your disk sends nothing over the network unless you connect it to an address.
 
 ## What the tests do not prove
 
@@ -120,7 +128,8 @@ The suite drives the built file in headless Chromium, and stands in for the brow
 - real Chrome or Edge on Windows with the real file picker (`docs/MANUAL-TEST.md`);
 - a real phone or tablet: touch is tested with touches that the test makes, in a desktop browser of a phone's size;
 - a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
-- Firefox and Safari: the draft-and-download path is tested in Chromium with the file API taken away.
+- Firefox and Safari: the draft-and-download path, and saving to a server without the file API, are tested in Chromium with that API taken away;
+- WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks.
 
 ## Known risks
 

@@ -477,7 +477,7 @@ Every method that opens a file picker also has a form that takes a handle. Anyth
 | Merge | none: pick or read the file yourself | `mergeFrom(handleOrText)` |
 | Update app | none: read the file's text yourself | `updateApp(sourceText, { force })` |
 
-All `file` methods return promises, except `downloadCopy()`, which is synchronous; `status` and `draft` are plain properties. Methods that use a file wait for boot to finish, and everything that reads or writes the linked file runs on one queue, so calls never overlap (S1).
+All `file` methods return promises, except `downloadCopy()`, which is synchronous; `status`, `draft` and `server` are plain properties. Methods that use a file wait for boot to finish, and everything that reads or writes the linked file runs on one queue, so calls never overlap (S1).
 
 In the examples, `handle` is a handle for the file the page was opened from, `otherHandle` for a file that holds a different workspace, `notesHandle` for an HTML file that is not a workspace, `appHandle` for a Planfile file with a newer app, and `newHandle` for a file that does not exist yet. `lockedHandle` is a handle the browser has not granted yet, for a file that holds what the page was loaded from: its `queryPermission` answers `'prompt'` until `requestPermission` has been called.
 
@@ -571,6 +571,17 @@ const status = await planfile.file.reconnect()   // in a real page: from a click
 status.state                              // → 'linked'
 status.dirty                              // → false
 ```
+
+**A file on a WebDAV server** (`docs/DECISIONS.md` 43). When the page was loaded over http(s) from a server that takes writes by WebDAV, boot links the file at the page's own address; the state is then `linked` without a click, in any browser. `file.server` says what an interface needs to know, as a new object on every read:
+
+| Field | Value |
+| --- | --- |
+| `at` | `{ host, address, own }` while the linked file is on a server, else `null`. `own`: it is the file this page was loaded from. |
+| `offer` | `'yes'` when the server of this page takes writes, `'auth'` when it may after a sign-in, else `null`. |
+| `host` | The server this page came from. |
+| `address` | The address this workspace was connected to last, or `''`. |
+
+**`file.connectServer({ address, user, password, how })`** links to a file on a server and resolves with the status. Without `address` it is the page's own file. `how` is `'link'` (the default: the file holds this workspace), `'open'` (show what the file holds instead, as `open` does) or `'create'` (write this workspace to an address that has no file yet). It rejects as `link`, `open` and `saveAs` do, with `E_VALIDATION` for an address that cannot be used, and with the server codes of [section 8](#8-errors). `file.unlink()` lets go of a server too; the page's own server is then not linked at boot until `connectServer()` is called again. In `needs-permission`, `file.reconnect()` from a click lets the browser ask for the sign-in of the page's own server; for another address call `connectServer` with a new password.
 
 ### 5.3 Saving
 
@@ -958,6 +969,12 @@ Every error the engine raises on purpose is a `PlanfileError`: an `Error` whose 
 | `E_ORDER` | `core.keyBetween` given keys that are out of order or not of its scheme. The store handles this itself by rebalancing. |
 | `E_SERIALIZE` | The engine's own check of the text it was about to write failed (S3). Nothing was written and the draft is kept. Appears in `status.error` and the `error` event for a save and for `file.overwrite`; `file.saveAs` and `file.newWorkspace` reject with it and `file.downloadCopy` throws it. It means a bug in the engine, or a page from a hand-made file whose styles or script spell the data block's marker. |
 | `E_OLDER_BUILD` | `file.updateApp` with a source whose build is older than the file's, without `force`. |
+| `E_SERVER_AUTH` | A server wants a sign-in, or did not accept it. In `status.error` the state is `needs-permission`. |
+| `E_SERVER_REFUSED` | A server does not allow the request, does not speak WebDAV, or accepted a file and did not store it. |
+| `E_SERVER_GONE` | There is no file at the address. |
+| `E_SERVER_MOVED` | The file changed during the write. A save deals with it itself; `connectServer` with `how: 'create'` rejects with it when there is a file already. |
+| `E_SERVER_FULL`, `E_SERVER_DOWN` | No room on the server; no answer, or a server that cannot answer now. |
+| `E_SERVER_TAG` | A server at a typed address does not show the page a strong ETag. |
 | `E_USAGE`, `E_IO` | The command-line tool only (`docs/AGENTS.md`): a wrong command line; a disk failure the operating system gave no code for. |
 
 Errors that are not `PlanfileError`s also reach the interface, from the browser. They have a `name` and no string `code`: `AbortError` when the user closes a picker (not a failure; ignore it), `NotAllowedError` and `SecurityError` for refused permission (`file.saveAs` and `file.newWorkspace` reject with it when their handle is not granted; `link` and `open` answer `needs-permission` instead), `NotFoundError` for a file that was moved or deleted, `QuotaExceededError` for a full disk. In `status.error` and in the `error` event, `code` holds that name. To handle both kinds:

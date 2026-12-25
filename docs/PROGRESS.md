@@ -4,7 +4,7 @@ One box per rule in `docs/SPEC.md`. A box is ticked when a test proves the rule;
 
 Every box was ticked from the logs of a full `node tools/test.mjs` run (45 files, 6,144 assertions, 0 failures, three runs in a row): each named file has passing assertions whose names carry the rule id. Rules of sections 10 (P, S, W, K, N) are ticked only against browser tests, which run the built file in Chromium.
 
-The last boxes (M8, and X11 under "Board extras") were ticked from the two commands as they are written, with no options: `node tools/build.mjs --check` and `node tools/test.mjs`, twice in a row on the finished tree, each time 98 files, 17,576 assertions and 0 failures, the slowest file 67 s of the 120 s the runner gives one. What no test proves (a real file picker in Chrome or Edge, a real phone, a screen reader, other browsers) is listed in the README.
+The boxes of M8 (and X11 under "Board extras") were ticked from the two commands as they are written, with no options: `node tools/build.mjs --check` and `node tools/test.mjs`, twice in a row on the finished tree, each time 98 files, 17,576 assertions and 0 failures, the slowest file 67 s of the 120 s the runner gives one. What no test proves (a real file picker in Chrome or Edge, a real phone, a screen reader, other browsers) is listed in the README.
 
 ## Milestones
 
@@ -17,6 +17,7 @@ The last boxes (M8, and X11 under "Board extras") were ticked from the two comma
 - [x] M6 persistence
 - [x] M7 replacing the app, workbench, scale, documents
 - [x] M8 board interface (`docs/BOARD.md`): every box under "Board interface" and "Board extras" below
+- [x] M9 saving to a WebDAV server (`docs/DECISIONS.md` 43): the page's own server, an address, merging, sign-in, servers with quirks — `tests/browser/m9-dav.test.mjs`, `tests/browser/m9-dav-servers.test.mjs`, `tests/browser/m9-dav-address.test.mjs`, `tests/unit/m9-dav.test.mjs`
 
 ## Build (section 5)
 

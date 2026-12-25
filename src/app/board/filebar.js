@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { asToast, chipWords, count, errorWords, fitNotices, notices, saveKeyDoes, saveKeyWords } from './filewords.js'
+import { asToast, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveKeyDoes, saveKeyWords } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -24,7 +24,8 @@ const BARS = new WeakMap() // board context → what its file bar offers the fil
  *                   reload, details, dismiss; `name` is the notice a dismiss puts away)
  *   watch(fn)       call fn() whenever anything a notice or the menu shows may have changed
  *   buttons         key → the label of that button
- *   openers         { journal }: set by the file menu, so that a toast of the bar can open the journal
+ *   openers         { journal, server }: set by the file menu: a toast of the bar can open the journal, and the
+ *                   sign-in for a server the form it stands in
  *   journalShown(on) the conflict journal opened or closed: while it is open no toast points at it
  *   appInFile(b)    remember that the app in the file is now the build `b`
  */
@@ -43,7 +44,7 @@ export function mountFilebar(ctx) {
   const drawn = new Map() // banner name → { el, sig }
   const put = new Set() // the notices put away for this visit
   const watchers = []
-  const openers = { journal: null }
+  const openers = { journal: null, server: null }
   let reload = null // why a reload is asked for: 'app-updated', 'newer-schema' or 'app-changed'
   let storageOff = false
   let skew = null // { stamp, at, time } of the last clock-skew event
@@ -67,6 +68,7 @@ export function mountFilebar(ctx) {
 
   function env() {
     const st = file.status
+    const server = file.server
     if (store.version !== countedAt) {
       countedAt = store.version
       bad = store.problems.length
@@ -78,7 +80,8 @@ export function mountFilebar(ctx) {
       state: st.state,
       dirty: st.dirty,
       saving: st.saving,
-      fileName: st.fileName,
+      fileName: placeName(st.fileName, server),
+      server,
       lastSavedAt: st.lastSavedAt,
       error: st.error,
       frozen: store.readonly === true,
@@ -110,8 +113,30 @@ export function mountFilebar(ctx) {
 
   const RUN = {
     connect: () => ctx.act('Connect file', () => file.pickAndLink(), explain('connect')),
-    allow: () =>
+    // The browser asks for the sign-in of the server this page came from. For another server this page asks, in the menu.
+    signin: () => {
+      const { at } = file.server
+      if (at && !at.own && openers.server) return openers.server()
+      return ctx.act(
+        'Sign in',
+        async () => {
+          const st = await file.reconnect()
+          if (st && st.state === 'needs-permission') ctx.layers.toast('The server still wants a sign-in. Your changes are kept in this browser: reload this page to sign in, and Planfile offers them again.', { kind: 'error', key: 'file-allow' })
+        },
+        explain('signin'),
+      )
+    },
+    server: () =>
       ctx.act(
+        'Save to the server',
+        async () => {
+          const st = await file.connectServer()
+          if (st.state === 'linked') ctx.layers.toast('Every change is now saved into ' + fileWords(placeName(st.fileName, file.server)), { key: 'file-done' })
+        },
+        explain('signin'),
+      ),
+    allow: () =>
+      file.server.at ? RUN.signin() : ctx.act(
         'Allow saving',
         async () => {
           const st = await file.reconnect()
@@ -153,6 +178,8 @@ export function mountFilebar(ctx) {
   const BUTTONS = {
     connect: ['file-connect', 'Connect file'],
     allow: ['file-allow', 'Allow saving'],
+    signin: ['file-signin', 'Sign in\u2026'],
+    server: ['file-server', 'Save to the server'],
     retry: ['file-retry', 'Try again'],
     download: ['file-download', 'Download a copy'],
     restore: ['draft-restore', 'Restore'],

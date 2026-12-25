@@ -1,5 +1,6 @@
 // Test server (spec 16.1): http://127.0.0.1 on a random free port, serving an in-memory map of
-// path → text. GET (and HEAD) read an entry, PUT replaces one, anything unknown is 404.
+// path → text. GET (and HEAD) read an entry, PUT replaces one, OPTIONS answers without a DAV header,
+// anything unknown is 404.
 import http from 'node:http'
 
 const DEFAULT_TYPE = 'text/html; charset=utf-8'
@@ -46,6 +47,11 @@ export async function startServer() {
       const entry = entries.get(key)
       if (!entry) return send(404, 'not found: ' + key + '\n', 'text/plain; charset=utf-8')
       return send(200, entry.body, entry.type)
+    }
+    if (req.method === 'OPTIONS') {
+      // A page loaded over http asks its server whether it speaks WebDAV. This one does not (tests/lib/dav.mjs does).
+      res.writeHead(204, { Allow: 'GET, HEAD, PUT, OPTIONS', 'Cache-Control': 'no-store' })
+      return res.end()
     }
     if (req.method === 'PUT') {
       const chunks = []

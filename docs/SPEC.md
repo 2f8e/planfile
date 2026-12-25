@@ -67,7 +67,7 @@ The intended way to use two devices is to let an ordinary file-sync tool (Syncth
 
 - The product interface (boards with drag and drop, card dialog, filters). Only the workbench in section 14.
 - Attachments, images and any binary data.
-- Network sync built into the app (cloud drives, WebDAV, peer to peer).
+- Network sync built into the app (cloud drives, peer to peer). WebDAV was on this list and has been added since: `docs/DECISIONS.md` 43.
 - Mobile apps, plugins, encryption or passwords, translations, an activity log, notifications.
 - Rich documents. Card descriptions are stored as Markdown text and that is all.
 

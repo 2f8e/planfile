@@ -269,14 +269,14 @@ const broken = (() => {
 
 /** The file menu's rows in each state (src/app/board/filewords.js, menuRows): a dimmed row ends in "-". */
 const ROWS = {
-  unlinked: 'connect save-as open create download merge snapshots import update- journal problems',
-  linked: 'save save-as open create download merge snapshots import update journal problems',
-  permission: 'allow connect save-as open create download merge snapshots import update- journal problems',
-  error: 'save save-as open create download merge snapshots import update journal problems',
-  conflict: 'connect save-as open create download overwrite merge snapshots import update- journal problems',
-  stale: 'reload save-as- open- create- download merge snapshots import update- journal problems',
-  frozen: 'connect- save-as- open- create- download- merge- snapshots import- update- journal problems',
-  unsupported: 'connect- save-as- open- create download merge snapshots import update- journal problems',
+  unlinked: 'connect save-as open create server download merge snapshots import update- journal problems',
+  linked: 'save save-as open create server download merge snapshots import update journal problems',
+  permission: 'allow connect save-as open create server download merge snapshots import update- journal problems',
+  error: 'save save-as open create server download merge snapshots import update journal problems',
+  conflict: 'connect save-as open create server download overwrite merge snapshots import update- journal problems',
+  stale: 'reload save-as- open- create- server- download merge snapshots import update- journal problems',
+  frozen: 'connect- save-as- open- create- server- download- merge- snapshots import- update- journal problems',
+  unsupported: 'connect- save-as- open- create server download merge snapshots import update- journal problems',
 }
 
 // Init scripts. A fake handle as the page's file; pickers that hand back what the test says.

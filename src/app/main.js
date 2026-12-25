@@ -9,6 +9,7 @@ import { keyBetween } from '../core/order.js'
 import { createStore } from '../core/store.js'
 import { APP_VERSION, SCHEMA } from '../core/version.js'
 import { fillData, readDataText } from '../platform/disk.js'
+import { createDav } from '../platform/dav.js'
 import { createDrafts } from '../platform/drafts.js'
 import { createFile } from '../platform/file.js'
 import { createHandleStore } from '../platform/handles.js'
@@ -142,6 +143,7 @@ function boot() {
     handleStore: createHandleStore(),
     drafts: createDrafts(),
     snapshots,
+    dav: createDav(),
     now: realNow,
     rand: realRand,
   })

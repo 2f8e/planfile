@@ -12,7 +12,7 @@ import { button, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
 import { mountImport } from './fileimport.js'
 import { mountSheets } from './filesheets.js'
-import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, statusWords, unsavedFate } from './filewords.js'
+import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, placeName, statusWords, unsavedFate } from './filewords.js'
 import { menuLabel } from './popover.js'
 import { fieldDef } from '../../core/registry.js'
 
@@ -39,7 +39,7 @@ export function mountFileMenu(ctx) {
   const file = planfile.file
   const sheets = mountSheets(ctx, bar)
   let menu = null // { box, close, watcher } while the menu is open
-  let view = 'rows' // or the step that is open: 'save-as', 'open', 'create', 'overwrite'
+  let view = 'rows' // or the step that is open: 'save-as', 'open', 'create', 'server', 'overwrite'
   let step = null // { el, refresh(env), focus } of the open step
   let whyId = null // the dimmed row that was pressed: its reason is shown under it
   let offEscape = null
@@ -126,6 +126,15 @@ export function mountFileMenu(ctx) {
     'save-as': () => enter('save-as'),
     open: () => (unsavedFate(bar.env()) === 'park' ? enter('open') : openOther()),
     create: () => enter('create'),
+    server: () => enter('server'),
+    leave: () => {
+      saveFirst(bar.env())
+      shut(true)
+      ctx.act('Stop saving to the server', async () => {
+        await file.unlink()
+        say('This page no longer saves to the server. The file there stays as it is.')
+      })
+    },
     download: () => {
       shut(true)
       ctx.act(
@@ -238,6 +247,90 @@ export function mountFileMenu(ctx) {
         focus: name,
         allowed: (now) => !now.frozen && now.state !== 'readonly-newer',
       }
+    },
+    server() {
+      let busy = false
+      let more = '' // what else can be done after a refusal: 'open' or 'create'
+      const caret = (event) => {
+        if (event.key === 'Home' || event.key === 'End') event.stopPropagation() // the caret's keys, not the menu's
+      }
+      const edited = () => told('', '') // what was said was about what stood here before
+      const info = file.server
+      const address = h('input', { type: 'url', class: 'pf-input', test: 'fm-server-address', placeholder: 'https://cloud.example/plans/planfile.html', autocomplete: 'off', spellcheck: 'false', value: (info.at && !info.at.own && info.at.address) || info.address, onkeydown: caret, oninput: edited })
+      const user = h('input', { type: 'text', class: 'pf-input', test: 'fm-server-user', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false', onkeydown: caret, oninput: edited })
+      const password = h('input', { type: 'password', class: 'pf-input', test: 'fm-server-password', autocomplete: 'current-password', onkeydown: caret, oninput: edited })
+      const labelled = (label, input) => h('label', { class: 'pf-fm-field' }, h('span', null, label), input)
+      const failed = h('p', { class: 'pf-fm-fine pf-fm-failed', test: 'fm-server-error', role: 'alert', hidden: true })
+      const left = fine('', 'fm-left-behind')
+      const go = h('button', { type: 'submit', class: 'pf-btn pf-primary', test: 'fm-server-go' }, 'Connect')
+      const other = button('Open that workspace instead', { class: 'pf-btn', test: 'fm-server-open', onclick: () => connect('open') })
+      const make = button('Put this workspace there', { class: 'pf-btn', test: 'fm-server-create', onclick: () => connect('create') })
+      const own = h(
+        'div',
+        { class: 'pf-fm-own', test: 'fm-server-own' },
+        fine('This page came from ' + info.host + ', which can store it. Every change then goes into the file there.'),
+        button('Save to ' + info.host, { class: 'pf-btn pf-primary', test: 'fm-server-own-go', onclick: () => {
+          shut(true)
+          bar.run('server')
+        } }),
+      )
+
+      function told(text, next) {
+        more = next
+        failed.hidden = !text
+        failed.textContent = text
+        show(bar.env())
+        layers.place()
+      }
+      function show(now) {
+        own.hidden = !now.server.offer || !!(now.server.at && now.server.at.own)
+        other.hidden = more !== 'open'
+        make.hidden = more !== 'create'
+        const behind = more === 'open' ? leftBehind(now) : ''
+        left.hidden = !behind
+        if (left.textContent !== behind) left.textContent = behind
+        for (const el of [go, other, make]) el.disabled = busy
+        go.textContent = busy ? 'Connecting\u2026' : 'Connect'
+      }
+
+      async function connect(how) {
+        if (busy) return
+        busy = true
+        told('', '')
+        try {
+          if (how === 'open') saveFirst(bar.env())
+          const st = await file.connectServer({ address: address.value, user: user.value, password: password.value, how })
+          busy = false
+          password.value = ''
+          if (st.state !== 'linked') return told(errorWords(st.error, 'server') || 'The server did not take the file.', '')
+          if (el.isConnected) shut(true)
+          say((how === 'open' ? 'Opened ' : 'Every change is now saved into ') + fileWords(placeName(st.fileName, file.server)) + (how === 'open' ? '. This page now shows what it holds.' : ''))
+        } catch (err) {
+          busy = false
+          told(errorWords(err, 'server') || (err && err.message) || 'That did not work.', err && err.code === 'E_DIFFERENT_DOC' ? 'open' : err && err.code === 'E_SERVER_GONE' && how === 'link' ? 'create' : '')
+        }
+      }
+
+      const form = h(
+        'form',
+        {
+          class: 'pf-fm-form',
+          novalidate: true,
+          onsubmit: (event) => {
+            event.preventDefault()
+            connect('link')
+          },
+        },
+        fine('Give the address of a Planfile file on a WebDAV server. The user name and the password are used until this page is closed and are not kept anywhere.'),
+        labelled('Address of the file', address),
+        labelled('User name, if the server asks for one', user),
+        labelled('Password', password),
+        failed,
+        left,
+        h('div', { class: 'pf-fm-actions' }, go, other, make),
+      )
+      const el = stepFrame('server', 'Save to a WebDAV server\u2026', [own, form])
+      return { el, refresh: show, focus: info.offer && !info.at ? own.querySelector('button') : address, allowed: (now) => !now.frozen && now.state !== 'readonly-newer' }
     },
     overwrite() {
       const what = fine('')
@@ -438,6 +531,10 @@ export function mountFileMenu(ctx) {
   planfile.on('change', draw)
   planfile.on('conflict', draw)
   bar.openers.journal = () => sheets.journal()
+  bar.openers.server = () => {
+    if (!menu) openMenu()
+    if (menu) enter('server')
+  }
   ctx.hooks.openFileMenu = openMenu
   mountImport(ctx)
 }

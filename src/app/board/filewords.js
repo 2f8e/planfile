@@ -9,6 +9,8 @@
 //   draft         planfile.file.draft, or null
 //   canPick       the browser has showOpenFilePicker; canSavePick: it has showSaveFilePicker
 //   reload        why a reload is asked for: 'newer-schema', 'app-updated', 'app-changed', or null
+//   server        planfile.file.server: { at: { host, address, own } while the connected file is on a WebDAV server, else
+//                 null; offer: whether the server this page came from takes writes; host: that server; address }
 //   storageOff    the engine said `storage-unavailable`: some of the browser's storage failed (it does not say which)
 //   skew          the payload of `clock-skew`, or null
 //   problems, orphans, journal   how many quarantine entries, orphan records and journal entries there are
@@ -45,6 +47,16 @@ const words = (table) => Object.freeze(Object.assign(Object.create(null), table)
 export function asToast(text) {
   const said = String(text || '')
   return /[.!?]\s/.test(said) ? said : said.replace(/\.$/, '')
+}
+
+/** Is the connected file on a server, and not the file this page was loaded from? Reloading this page then does not reload it. */
+const isAway = (env) => !!(env.server && env.server.at && !env.server.at.own)
+/** Does the server this page came from offer to store it, while the page is connected to nothing? */
+const isOffered = (env) => !!(env.server && env.server.offer && !env.server.at) && !env.frozen && (env.state === 'unlinked' || env.state === 'unsupported')
+
+/** The name of the connected file as every sentence says it: on a server, with the server's name. */
+export function placeName(name, server) {
+  return name && server && server.at ? closedName(name) + ' on ' + server.at.host : name
 }
 
 /** A file's name inside a toast: in curly quotes, as every name is there; `fallback` (unquoted) when it has none. */
@@ -151,6 +163,7 @@ export function chipWords(st, now) {
       if (st.dirty) return ['dot', 'Unsaved changes', 'Changes are about to be saved into ' + name]
       return ['saved', 'Saved', 'Everything is saved in ' + name + (st.lastSavedAt ? ' (last saved ' + moment(st.lastSavedAt, now) + ')' : '')]
     case 'needs-permission':
+      if (st.server && st.server.at) return ['lock', 'Saving paused', 'The server wants you to sign in before it takes ' + name]
       return ['lock', 'Saving paused', 'The browser needs your permission to save into ' + name]
     case 'error':
       return ['warn', 'Could not save', 'The last save into ' + name + ' failed']
@@ -189,6 +202,13 @@ const BY_CODE = {
   NotReadableError: 'The file could not be read. Another program may have it open.',
   QuotaExceededError: 'There is no room left to write the file: the disk is full.',
   NoModificationAllowedError: 'The file cannot be changed: it is write-protected, or another program has it locked.',
+  E_SERVER_AUTH: 'The server wants you to sign in, or did not accept the user name and password.',
+  E_SERVER_REFUSED: 'The server does not allow this page to store the file there. Its WebDAV settings decide that.',
+  E_SERVER_GONE: 'The server has no file at that address: it was moved, renamed or deleted, or the address is mistyped.',
+  E_SERVER_MOVED: 'The file on the server was changed by somebody else at that very moment. Try again.',
+  E_SERVER_FULL: 'The server has no room left for the file, or does not take files of this size.',
+  E_SERVER_DOWN: 'The server could not be reached, or cannot do that right now.',
+  E_SERVER_TAG: 'The server does not tell this page which version of the file it has, so saving there would not be safe. Its CORS settings have to expose a strong ETag.',
   InvalidStateError: 'The file changed while Planfile was working with it. Try again.',
   InvalidModificationError: 'The file changed while Planfile was working with it. Try again.',
 }
@@ -210,6 +230,15 @@ const BY_OP = {
     E_NOT_PLANFILE: 'The file no longer holds a Planfile workspace. Use \u201cConnect file\u2026\u201d to pick the right one, or \u201cSave as\u2026\u201d to write a new one.',
     E_NEWER_SCHEMA: 'A newer Planfile has saved into the file in the meantime. Reload this page to carry on.',
     E_STATE: 'No file is waiting for permission any more.',
+  },
+  server: {
+    E_DIFFERENT_DOC: 'The file at that address holds a different workspace.',
+    E_NOT_PLANFILE: 'The address answers, but not with a Planfile file.',
+    E_NEWER_SCHEMA: 'That file was saved by a newer Planfile than this page runs. Open its address itself to work on it.',
+    E_VALIDATION: (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) + '.' : 'That address cannot be used.'),
+    E_SERVER_GONE: 'There is no file at that address yet.',
+    E_SERVER_MOVED: 'There is a file at that address already, so nothing was written.',
+    E_SERVER_DOWN: 'The server could not be reached. Check the address. If it is right, the server may not allow pages from elsewhere: that is its CORS setting.',
   },
   save: {
     E_READONLY: 'Nothing was saved: this page can only read the file. Reload it to carry on.',
@@ -295,10 +324,11 @@ export function saveFailure(error) {
  * What Ctrl+S does: the one step that stands between the page and a saved file, where one step is all that is
  * missing. → the key of the file bar's own action: 'retry' ("Save now": a connected file, also after a save that
  * failed), 'connect' ("Connect file": no file yet, as any program answers Save with "Save as" then), 'allow'
- * ("Allow saving": the browser wants its OK); '' where a key can do nothing, and saveKeyWords() says why.
+ * ("Allow saving": the browser wants its OK), 'server' ("Save to the server": the page came from one that takes it); '' where a key can do nothing, and saveKeyWords() says why.
  */
 export function saveKeyDoes(env) {
   if (env.frozen) return ''
+  if (isOffered(env)) return 'server'
   switch (env.state) {
     case 'linked':
     case 'error':
@@ -326,6 +356,8 @@ export function saveKeyWords(env) {
   }
 }
 
+const OFFERED = (env) => (env.dirty ? 'Your changes are not in a file yet. ' : 'Nothing is being saved into a file yet. ') + 'This page came from ' + env.server.host + ', which can store it: with \u201cSave to the server\u201d every change goes into the file there.'
+
 /** The state of the file in words: { tone: 'ok' | 'busy' | 'warn' | 'bad', icon, title, text }. */
 export function statusWords(env) {
   const name = closedName(env.fileName || 'the file')
@@ -346,6 +378,7 @@ export function statusWords(env) {
         text: (env.lastSavedAt ? 'Saved ' + ago(env.lastSavedAt, env.now) + '.' : 'Everything is in this file.') + ' Every change is saved into it as you work.',
       }
     case 'needs-permission':
+      if (env.server && env.server.at) return { tone: 'warn', icon: 'lock', title: name + ': saving is paused', text: 'The server wants you to sign in before Planfile may save into this file. Choose \u201cSign in\u2026\u201d.' + kept }
       return { tone: 'warn', icon: 'lock', title: name + ': saving is paused', text: 'The browser wants your OK before Planfile may save into this file. Choose \u201cAllow saving\u201d and answer Allow.' + kept }
     case 'error': {
       const why = saveFailure(env.error)
@@ -357,10 +390,13 @@ export function statusWords(env) {
       }
       return { tone: 'bad', icon: 'warn', title: name + ' cannot be read right now', text: 'It may be half-written or damaged, so nothing is saved into it.' + kept + ' Planfile keeps looking and carries on by itself once the file is readable. Or keep working in a new file with \u201cSave as\u2026\u201d, or replace what the file holds with \u201cOverwrite\u2026\u201d.' }
     case 'readonly-newer':
+      if (isAway(env)) return { tone: 'warn', icon: 'lock', title: name + ': saving has stopped', text: 'A newer Planfile has saved into this file, and this page is too old to save after it. Open the file at its own address to carry on with the newer app: ' + env.server.at.address + (env.dirty ? '. Download a copy of this page first: your latest changes can be merged there.' : '.') }
       return { tone: 'warn', icon: 'lock', title: name + ': saving has stopped', text: 'A newer Planfile has saved into this file, and this page is too old to save after it. Reload to carry on with the newer app.' + (!env.dirty ? '' : safe ? ' Your latest changes are kept in this browser and are offered again after the reload.' : ' Download a copy before you reload: this browser may not keep your latest changes.') }
     case 'unsupported':
+      if (isOffered(env)) return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: OFFERED(env) }
       return { tone: 'warn', icon: 'warn', title: 'This browser cannot save into the file', text: (env.dirty ? (safe ? 'Your changes are kept in this browser only. ' : 'Your changes are not in a file. ') : '') + 'Use \u201cDownload a copy\u201d to get a file with everything in it, or open the file in Chrome or Edge on a computer, where every change is saved by itself.' }
     default:
+      if (isOffered(env)) return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: OFFERED(env) }
       return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: (env.dirty ? (safe ? 'Your changes are kept in this browser only, not in a file. ' : 'Your changes are not in a file. ') : 'Nothing is being saved into a file yet. ') + 'Choose \u201cConnect file\u2026\u201d and pick the file this page was opened from; from then on every change is saved into it.' }
   }
 }
@@ -388,12 +424,15 @@ export function menuRows(env) {
 
   if (env.reload || stale) row('reload', 'Reload this page', 'sync', null)
   if (st === 'linked' || st === 'error') row('save', 'Save now', 'saved', null, { hint: 'Ctrl+S' })
-  if (st === 'needs-permission') row('allow', 'Allow saving into ' + name, 'lock', null)
+  const at = env.server ? env.server.at : null
+  if (st === 'needs-permission') row('allow', at ? 'Sign in to ' + at.host + '\u2026' : 'Allow saving into ' + name, 'lock', null)
   if (st === 'unlinked' || st === 'unsupported' || frozen) row('connect', 'Connect file\u2026', 'link', frozen ? WHY_FROZEN : env.canPick ? null : WHY_NO_PICKER)
   else if (st === 'needs-permission' || st === 'conflict') row('connect', 'Connect a different file\u2026', 'link', env.canPick ? null : WHY_NO_PICKER)
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
   row('create', 'New workspace\u2026', 'plus', shut)
+  row('server', 'Save to a WebDAV server\u2026', 'cloud', shut)
+  if (at) row('leave', 'Stop saving to ' + at.host, 'x', null)
   row('download', 'Download a copy', 'download', frozen ? 'A copy cannot be made from this page. The file on your disk is the complete copy.' : null)
   if (st === 'conflict') row('overwrite', 'Overwrite ' + name + '\u2026', 'warn', null)
 
@@ -404,6 +443,7 @@ export function menuRows(env) {
   let noUpdate = null
   if (frozen) noUpdate = 'Not possible from this page, which cannot write into the file. Open this file from a Planfile file that has the newer app, and update it from there.'
   else if (stale) noUpdate = WHY_STALE
+  else if (isAway(env)) noUpdate = 'This page is not the file on the server. Open the file at its own address and update the app there.'
   else if (st === 'unsupported') noUpdate = 'This browser cannot save into the file, so it cannot put a newer app into it. Chrome and Edge on a computer can.'
   else if (st === 'conflict') noUpdate = name + ' cannot be used right now, so the app in it cannot be replaced.'
   else if (st !== 'linked' && st !== 'error') noUpdate = 'Connect the file first: the newer app is put into the file itself.'
@@ -443,7 +483,8 @@ export function notices(env, { all = false } = {}) {
   }
   // One reload notice at most: a file that became newer outranks an app that was merely replaced.
   const newer = (st === 'readonly-newer' && !frozen) || env.reload === 'newer-schema'
-  if (newer && (kept || !env.dirty)) add('reload', 'warn', 'warn', 'A newer Planfile changed this file.', kept ? 'Saving has stopped. Reload to carry on; your latest changes are kept in this browser.' : 'Saving has stopped. Reload to carry on.', ['reload'])
+  if (newer && isAway(env)) add('reload', 'warn', 'warn', 'A newer Planfile changed the file on the server.', 'Saving has stopped. Open the file at its own address to carry on.', ['download', 'options'])
+  else if (newer && (kept || !env.dirty)) add('reload', 'warn', 'warn', 'A newer Planfile changed this file.', kept ? 'Saving has stopped. Reload to carry on; your latest changes are kept in this browser.' : 'Saving has stopped. Reload to carry on.', ['reload'])
   else if (newer) add('reload', 'warn', 'warn', 'A newer Planfile changed this file.', 'Saving has stopped. Download a copy before you reload: this browser may not keep your latest changes.', ['download', 'reload'])
   if (st === 'conflict') {
     const other = env.error && env.error.code === 'E_DIFFERENT_DOC'
@@ -452,9 +493,11 @@ export function notices(env, { all = false } = {}) {
     const why = saveFailure(env.error)
     add('error', 'warn', 'warn', 'Could not save into ' + name + '.', (why ? why + ' ' : '') + (kept ? 'Your changes are kept in this browser, and Planfile keeps trying.' : 'Planfile keeps trying.'), ['retry'])
   } else if (st === 'needs-permission') {
-    add('permission', 'warn', 'lock', 'Saving is paused.', 'The browser needs your OK to save into ' + name + '.', ['allow'])
+    if (env.server && env.server.at) add('permission', 'warn', 'lock', 'Saving is paused.', 'The server wants you to sign in to save into ' + name + '.', ['signin'])
+    else add('permission', 'warn', 'lock', 'Saving is paused.', 'The browser needs your OK to save into ' + name + '.', ['allow'])
   }
   if (frozen) add('readonly', 'warn', 'lock', 'Read-only.', 'This file was saved by a newer Planfile. You can look around, but changes need the newer app.', [])
+  else if (isOffered(env)) add('connect', 'info', 'cloud', 'This page came from a server that can store it.', 'Save to ' + env.server.host + ', and every change goes into the file there.' + (kept ? ' Until then, changes stay in this browser.' : ''), env.canPick ? ['server', 'connect'] : ['server', 'download'])
   else if (st === 'unlinked') add('connect', 'info', 'file', 'Connect this page to its file.', 'Then every change is saved into it.' + (kept ? ' Until then, changes stay in this browser.' : ''), ['connect'])
   else if (st === 'unsupported') add('unsupported', 'warn', 'warn', 'This browser cannot save into the file.', 'Download a copy to keep your changes, or open the file in Chrome or Edge.', ['download'])
   if (env.storageOff) {
