@@ -96,7 +96,7 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()`, `saveNow()` |
+| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openImport()`, `saveNow()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
 `actions.js`, `markdown.js`, `import.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.

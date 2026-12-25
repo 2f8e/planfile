@@ -127,6 +127,18 @@ This step comes last and uses a copy, because the newer app changes the data to 
 3. Press F5. Expect: the board is not shown and the draft notice of step 8 appears. Click **Restore draft**. Expect: the board is back.
 4. Click **Download copy**. Expect: a download named `Planfile.html`; opened in Chrome it shows the board `From Firefox`.
 
+## 13. Dropbox and Google Drive
+
+With an app of your own at each (README, "Saving to Dropbox or Google Drive"). Do this once for each service.
+
+1. Open a copy of `planfile.html` from disk. In the file menu choose **Save to Dropbox or Google Drive…**, the service, type the keys, sign in. Expect: the list of files, empty the first time.
+2. Choose **Put this workspace there as a new file**. Expect: the chip names the file and the service, and the file is there on the service's own site.
+3. Add a card. Expect: saved within a few seconds; the file on the site has a new version.
+4. Do step 1 in another browser with the same keys, and choose **Use** at the file. Change a card in each within the same second. Expect: both changes in both browsers within half a minute.
+5. Reload. Expect: connected again without a question.
+6. Go offline, reload, add a card, go online. Expect: the notice that the file was not reached, then the card is saved.
+7. Withdraw the app's access on the service's site and add a card. Expect: "Saving is paused" with **Sign in…**, within a few hours at the latest; after signing in the card is saved.
+
 ## Results
 
 Browser and version: ____________  Windows version: ____________  Build id: ____________  Date: ____________

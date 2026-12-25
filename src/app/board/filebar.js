@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { asToast, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveKeyDoes, saveKeyWords } from './filewords.js'
+import { asToast, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveFailure, saveKeyDoes, saveKeyWords } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -44,7 +44,7 @@ export function mountFilebar(ctx) {
   const drawn = new Map() // banner name → { el, sig }
   const put = new Set() // the notices put away for this visit
   const watchers = []
-  const openers = { journal: null, server: null }
+  const openers = { journal: null, server: null, cloud: null }
   let reload = null // why a reload is asked for: 'app-updated', 'newer-schema' or 'app-changed'
   let storageOff = false
   let skew = null // { stamp, at, time } of the last clock-skew event
@@ -107,7 +107,7 @@ export function mountFilebar(ctx) {
   /** After a click that asked the engine to save: a save that failed again is said, since nothing else changes. */
   function afterSave(st) {
     if (!st || st.state !== 'error') return
-    const why = errorWords(st.error, 'status') || (st.error && st.error.message) || ''
+    const why = saveFailure(st.error, file.server) || (st.error && st.error.message) || ''
     ctx.layers.toast(asToast('That did not work either' + (why ? ': ' + why : '.') + (storageOff ? '' : ' Your changes are still kept in this browser.')), { kind: 'error', key: 'file-save' })
   }
 
@@ -116,6 +116,7 @@ export function mountFilebar(ctx) {
     // The browser asks for the sign-in of the server this page came from. For another server this page asks, in the menu.
     signin: () => {
       const { at } = file.server
+      if (at && at.cloud && openers.cloud) return openers.cloud()
       if (at && !at.own && openers.server) return openers.server()
       return ctx.act(
         'Sign in',
@@ -126,6 +127,13 @@ export function mountFilebar(ctx) {
         explain('signin'),
       )
     },
+    again: () =>
+      ctx.act('Reach the file in the cloud', async () => {
+        const st = await file.retryCloud()
+        const { waits } = file.server
+        if (waits) ctx.layers.toast(asToast('That did not work either: ' + (errorWords(waits, 'cloud') || waits.message)), { kind: 'error', key: 'file-save' })
+        else if (st.state === 'linked') ctx.layers.toast('Every change is now saved into ' + fileWords(placeName(st.fileName, file.server)), { key: 'file-done' })
+      }),
     server: () =>
       ctx.act(
         'Save to the server',
@@ -180,6 +188,7 @@ export function mountFilebar(ctx) {
     allow: ['file-allow', 'Allow saving'],
     signin: ['file-signin', 'Sign in\u2026'],
     server: ['file-server', 'Save to the server'],
+    again: ['file-again', 'Try again'],
     retry: ['file-retry', 'Try again'],
     download: ['file-download', 'Download a copy'],
     restore: ['draft-restore', 'Restore'],

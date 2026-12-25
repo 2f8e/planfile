@@ -576,12 +576,18 @@ status.dirty                              // → false
 
 | Field | Value |
 | --- | --- |
-| `at` | `{ host, address, own }` while the linked file is on a server, else `null`. `own`: it is the file this page was loaded from. |
+| `at` | `{ host, address, own, cloud }` while the linked file is on a server, else `null`. `own`: it is the file this page was loaded from. |
 | `offer` | `'yes'` when the server of this page takes writes, `'auth'` when it may after a sign-in, else `null`. |
 | `host` | The server this page came from. |
 | `address` | The address this workspace was connected to last, or `''`. |
 
 **`file.connectServer({ address, user, password, how })`** links to a file on a server and resolves with the status. Without `address` it is the page's own file. `how` is `'link'` (the default: the file holds this workspace), `'open'` (show what the file holds instead, as `open` does) or `'create'` (write this workspace to an address that has no file yet). It rejects as `link`, `open` and `saveAs` do, with `E_VALIDATION` for an address that cannot be used, and with the server codes of [section 8](#8-errors). `file.unlink()` lets go of a server too; the page's own server is then not linked at boot until `connectServer()` is called again. In `needs-permission`, `file.reconnect()` from a click lets the browser ask for the sign-in of the page's own server; for another address call `connectServer` with a new password.
+
+**A file in Dropbox or Google Drive** (`docs/DECISIONS.md` 44) is linked in the same way; `file.server.at` then has `cloud: 'dropbox'` or `'drive'`, and `address` is `''`. `file.server.waits` is `null`, or `{ code, message, service }` when the page could not reach the file it belongs to at load; `file.retryCloud()` tries again.
+
+`file.cloud` is the sign-in: `services` (`[{ id, name, fields }]`), `info(id)` (`{ ready, signedIn }`), `begin(id, { key, secret })` (resolves with `{ url, code, show(), finish(code, signal) }`: `show()` opens the page of the service and needs a click; `finish()` ends the sign-in, with the code the person pasted when `code` is `''`), `list(id)` (`[{ id, name, modified, … }]`) and `signOut(id)`.
+
+**`file.connectCloud({ service, how, file, name })`** links to a file there and resolves with the status. `how` is `'link'` or `'open'` with `file` out of `list()`, or `'create'` with the `name` of a new file. `file.unlink()` also makes the page forget it.
 
 ### 5.3 Saving
 

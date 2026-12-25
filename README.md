@@ -87,7 +87,7 @@ tools/build.mjs        the build
 tools/test.mjs         the test runner
 tools/planfile.mjs     the command-line tool
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
-tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board)
+tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
 docs/                  the documents below
 dist/                  build output, not committed
@@ -119,7 +119,16 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 
 **Or connect by address.** In the file menu choose "Save to a WebDAV server…" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile.
 
-A page opened from your disk sends nothing over the network unless you connect it to an address.
+## Saving to Dropbox or Google Drive
+
+In the file menu choose "Save to Dropbox or Google Drive…". This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
+
+- **Dropbox** (dropbox.com/developers/apps): Create app, Scoped access, App folder. On the Permissions tab turn on `files.metadata.read`, `files.content.read` and `files.content.write`. You need the App key.
+- **Google Drive** (console.cloud.google.com): a project with the Google Drive API enabled, a consent screen, and an OAuth client of the type "TVs and Limited Input devices". You need the client ID and secret. While the consent screen is in testing, Google ends the sign-in after 7 days.
+
+Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop saving to…".
+
+A page opened from your disk sends nothing over the network until you connect it to a server or a service.
 
 ## What the tests do not prove
 
@@ -129,7 +138,8 @@ The suite drives the built file in headless Chromium, and stands in for the brow
 - a real phone or tablet: touch is tested with touches that the test makes, in a desktop browser of a phone's size;
 - a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
 - Firefox and Safari: the draft-and-download path, and saving to a server without the file API, are tested in Chromium with that API taken away;
-- WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks.
+- WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks;
+- the real Dropbox and Google Drive: the suite answers for them (`tests/lib/cloud.mjs`) as their documentation says they answer. `docs/MANUAL-TEST.md` 13 has the steps for the real ones.
 
 ## Known risks
 

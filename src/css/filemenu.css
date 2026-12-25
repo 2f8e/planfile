@@ -48,6 +48,7 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fm-field { display: block; margin: 0 0 8px; }
 .pf-fm-field > span { display: block; margin: 0 0 4px; font-weight: 500; }
 .pf-fm-failed { margin-top: 8px; padding: 8px 10px; border-radius: var(--pf-r-ctl); background: var(--pf-danger-soft); }
+.pf-fm-code { margin: 0 0 8px; padding: 10px 12px; border-radius: 8px; background: var(--pf-hover); font: 700 22px/28px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.06em; text-align: center; user-select: all; }
 .pf-fm-step .pf-input { margin: 0 0 4px; }
 .pf-fm-step .pf-fm-actions { margin-top: 12px; }
 .pf-btn.pf-fm-danger, .pf-btn.pf-fm-danger:hover { background: var(--pf-danger); color: var(--pf-surface); }

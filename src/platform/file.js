@@ -155,7 +155,7 @@ function pageFileName() {
  * the listeners of `planfile.on`. `journal` is the live conflict journal. Returns `{ file, start }`: the public
  * `planfile.file` and boot step 6.
  */
-export function createFile({ store, clock, page, boot, emit, journal, handleStore, drafts, snapshots, dav, now, rand }) {
+export function createFile({ store, clock, page, boot, emit, journal, handleStore, drafts, snapshots, dav, cloud, now, rand }) {
   const readonly = boot.newer === true // boot step 3: nothing below links, saves or drafts
   const idleState = typeof window.showOpenFilePicker === 'function' ? 'unlinked' : 'unsupported'
 
@@ -211,6 +211,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   const pace = () => (handle !== null && handle.pace) || PACE
   /** The linked file is on a server, and it is not the file this page was loaded from. */
   const isRemote = () => handle !== null && !!handle.server && !handle.server.own
+  const isCloud = (h) => h !== null && !!h.server && !!h.server.cloud
+  /** What this page is remembered by: the workspace it was loaded with; an empty one has no id yet, so its place. */
+  const home = store.docId || 'at:' + window.location.pathname
 
   // ---- status (10.2) ----
 
@@ -476,6 +479,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (handle === null || waiting || handle.server) return // a file on a server is found again by its address
     const key = handleKey(store.docId, handle.name)
     if (key === rememberedKey) return
+    leaveCloud(false)
     const before = rememberedKey // not null only for this very handle: attach() forgets it when the handle changes
     rememberedKey = key
     softHandle(handleStore.put(key, handle))
@@ -580,9 +584,74 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return status()
   }
 
+  // ---- a file in Dropbox or Google Drive (DECISIONS 44) ----
+
+  let cloudWaits = null // the error that kept this page from its file in the cloud at boot
+
+  /** Boot: the file in the cloud this page was connected to when it was open last. Never rejects. */
+  async function findCloud(kept) {
+    const free = () => handle === null && tenancy === 0
+    const h = cloud.at(kept.cloud, { file: kept })
+    try {
+      if (!free()) return
+      if (!(await usable(h))) {
+        if (free()) await enqueue(() => (free() ? waitForLink(h) : undefined))
+        return
+      }
+      try {
+        await linkNow(h)
+      } catch (err) {
+        // An empty page, or one that had opened another workspace: it goes back to that one, unless it holds work.
+        if (err.code !== 'E_DIFFERENT_DOC' || !free() || pendingDraft !== null || !settle()) throw err
+        await open(h)
+      }
+      cloudWaits = null
+    } catch (err) {
+      if (free() && isPermissionError(err)) await enqueue(() => (free() ? waitForLink(h) : undefined))
+      else if (free()) cloudWaits = describe(err)
+      report(err)
+    }
+    emit('status', status())
+  }
+
+  /**
+   * Save into a file in the cloud. `how`: 'link' (`file` holds this workspace), 'open' (show what it holds instead)
+   * or 'create' (a new file called `name`). `file` is an entry of cloud.list(). The sign-in comes before (cloud.begin).
+   */
+  async function connectCloud(options) {
+    refuseWrite()
+    const { service, file: chosen, name, how = 'link' } = options || {}
+    await started
+    const target = cloud.at(service, how === 'create' ? { create: name } : { file: chosen })
+    if (how === 'create') await saveAs({ handle: target })
+    else if (how === 'open') await open(target)
+    else await link(target)
+    if (handle === target && state === 'linked') {
+      cloudWaits = null
+      cloud.keep(home, target)
+      cloud.keep(store.docId, target)
+    }
+    return status()
+  }
+
+  /** This workspace is no longer saved into the cloud: the next load does not connect. `all`: whatever this page is kept for. */
+  function leaveCloud(all) {
+    const mine = cloud.kept(store.docId)
+    const kept = cloud.kept(home)
+    cloud.keep(store.docId, null)
+    if (all || (mine !== null && kept !== null && kept.id === mine.id)) cloud.keep(home, null)
+  }
+
+  /** Try again to reach the file findCloud() could not reach. */
+  async function retryCloud() {
+    const kept = cloud.kept(home)
+    if (kept !== null && handle === null) await findCloud(kept)
+    return status()
+  }
+
   /** What an interface needs to know about servers: a new object on every read, like `status`. */
   function serverInfo() {
-    return { at: handle !== null && handle.server ? { ...handle.server } : null, offer, host: dav.host, address: dav.address(store.docId) }
+    return { waits: cloudWaits === null || handle !== null ? null : { ...cloudWaits, service: (cloud.kept(home) || {}).cloud || null }, at: handle !== null && handle.server ? { ...handle.server } : null, offer, host: dav.host, address: dav.address(store.docId) }
   }
 
   /** P2: a handle exists but the browser wants a click first. */
@@ -663,6 +732,8 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       release()
       const key = rememberedKey
       if (handle !== null && handle.server && handle.server.own) dav.turn(false) // or the next load would connect again
+      if (isCloud(handle) || (handle === null && cloudWaits !== null)) leaveCloud(true)
+      cloudWaits = null
       handle = null
       waiting = false
       rememberedKey = null
@@ -1633,6 +1704,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   /** The network is back: a save that failed for want of it does not wait for its retry. */
   function onOnline() {
     if (handle !== null && handle.server && state === 'error') runSave()
+    else if (cloudWaits !== null) retryCloud()
     else poll()
   }
 
@@ -1648,8 +1720,11 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
           storageFailed(err)
         }
         await findDraft()
-        await findHandle()
-        if (handle === null) await Promise.race([findServer(), new Promise((resolve) => setTimeout(resolve, SERVER_WAIT_MS))])
+        const wait = () => new Promise((resolve) => setTimeout(resolve, SERVER_WAIT_MS))
+        const kept = cloud.kept(home)
+        if (kept !== null) await Promise.race([findCloud(kept), wait()]) // it goes on in the background
+        else await findHandle()
+        if (kept === null && handle === null) await Promise.race([findServer(), wait()])
       }
     } catch (err) {
       report(err)
@@ -1680,6 +1755,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     link,
     pickAndLink,
     connectServer,
+    connectCloud,
+    retryCloud,
+    cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, list: cloud.list, signOut: cloud.signOut },
     reconnect,
     unlink,
     open,

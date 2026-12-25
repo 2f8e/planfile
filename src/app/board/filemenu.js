@@ -10,6 +10,7 @@
 // Sets ctx.hooks.openFileMenu(anchorEl); src/app/board/fileimport.js, mounted from here, sets ctx.hooks.openImport().
 import { button, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
+import { cloudStep } from './filecloud.js'
 import { mountImport } from './fileimport.js'
 import { mountSheets } from './filesheets.js'
 import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, placeName, statusWords, unsavedFate } from './filewords.js'
@@ -39,7 +40,7 @@ export function mountFileMenu(ctx) {
   const file = planfile.file
   const sheets = mountSheets(ctx, bar)
   let menu = null // { box, close, watcher } while the menu is open
-  let view = 'rows' // or the step that is open: 'save-as', 'open', 'create', 'server', 'overwrite'
+  let view = 'rows' // or the step that is open: 'save-as', 'open', 'create', 'cloud', 'server', 'overwrite'
   let step = null // { el, refresh(env), focus } of the open step
   let whyId = null // the dimmed row that was pressed: its reason is shown under it
   let offEscape = null
@@ -126,13 +127,16 @@ export function mountFileMenu(ctx) {
     'save-as': () => enter('save-as'),
     open: () => (unsavedFate(bar.env()) === 'park' ? enter('open') : openOther()),
     create: () => enter('create'),
+    cloud: () => enter('cloud'),
     server: () => enter('server'),
     leave: () => {
-      saveFirst(bar.env())
+      const now = bar.env()
+      const where = now.server.at ? now.server.at.host : 'the file in the cloud'
+      saveFirst(now)
       shut(true)
-      ctx.act('Stop saving to the server', async () => {
+      ctx.act('Stop saving to ' + where, async () => {
         await file.unlink()
-        say('This page no longer saves to the server. The file there stays as it is.')
+        say('This page no longer saves to ' + where + '. The file there stays as it is.')
       })
     },
     download: () => {
@@ -248,6 +252,7 @@ export function mountFileMenu(ctx) {
         allowed: (now) => !now.frozen && now.state !== 'readonly-newer',
       }
     },
+    cloud: () => cloudStep(ctx, { env: bar.env, stepFrame, fine, say, shut, saveFirst, place: () => layers.place() }),
     server() {
       let busy = false
       let more = '' // what else can be done after a refusal: 'open' or 'create'
@@ -361,6 +366,7 @@ export function mountFileMenu(ctx) {
   /** Back from a step to the rows; with `refocus` the row that led into the step gets the focus. */
   function leave(refocus) {
     const from = view
+    if (step && step.leave) step.leave()
     view = 'rows'
     step = null
     if (offEscape) offEscape()
@@ -496,6 +502,7 @@ export function mountFileMenu(ctx) {
     if (!menu) return
     menu.watcher.disconnect()
     menu = null
+    if (step && step.leave) step.leave()
     clearInterval(timer)
     if (offEscape) offEscape()
     offEscape = null
@@ -534,6 +541,10 @@ export function mountFileMenu(ctx) {
   bar.openers.server = () => {
     if (!menu) openMenu()
     if (menu) enter('server')
+  }
+  bar.openers.cloud = () => {
+    if (!menu) openMenu()
+    if (menu) enter('cloud')
   }
   ctx.hooks.openFileMenu = openMenu
   mountImport(ctx)
