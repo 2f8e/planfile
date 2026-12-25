@@ -29,13 +29,23 @@
 // As in m8-canvas, the board context reaches the page through one line added to mountLists in the text of the built
 // file that is served, and the hooks openCard, cardMenu and listMenu are stand-ins: with them every tile carries its
 // quick-edit button and every list its menu button, as on the finished board.
-import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
-import { bigWorkspace } from '../lib/fixtures.mjs'
+//
+// This is the body of two test files, which hand it their name and their share of the three boards
+// (`globalThis.__m8scale`) and then import it: tests/browser/m8-scale.test.mjs (the list of 5,000 cards and the
+// workspace of 20,000) and tests/browser/m8-scale-lanes.test.mjs (the 5,000 cards in ten lanes). One file held all
+// three at first, and took 114 s of the 120 s the runner gives a file when four files run at once.
+import { suite } from './assert.mjs'
+import { launch, openApp, distText, fileWith } from './browser.mjs'
+import { bigWorkspace } from './fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 
-const t = suite('m8-scale')
+const PART = globalThis.__m8scale // { name, boards: ['long' | 'big' | 'lanes'] }
+const BOARDS = ['long', 'big', 'lanes']
+if (!PART || typeof PART.name !== 'string' || !Array.isArray(PART.boards) || !PART.boards.length || PART.boards.some((name) => !BOARDS.includes(name))) throw new Error('tests/lib/m8-scale.mjs is the body of tests/browser/m8-scale*.test.mjs: run one of those')
+const NAME = PART.name
+const mine = (name) => PART.boards.includes(name)
+const t = suite(NAME)
 const startedAt = Date.now()
 // `own` is the canvas's script in the frame that repaints one card, `made` the nodes it may make for it: a tile with
 // all ten parts showing is some 40 nodes.
@@ -833,7 +843,7 @@ try {
   // =================================================================================================================
   // A list of 5,000 cards.
   // =================================================================================================================
-  {
+  if (mine('long')) {
     const what = 'a list of 5,000 cards'
     const FILE = 'm8-scale-long.html'
     b.server.put('/' + FILE, fileWith(html, longList(5000)))
@@ -856,7 +866,7 @@ try {
   // =================================================================================================================
   // 20 boards, 200 lists, 20,000 cards.
   // =================================================================================================================
-  {
+  if (mine('big')) {
     const what = '20 boards, 200 lists, 20,000 cards'
     const FILE = 'm8-scale-big.html'
     b.server.put('/' + FILE, fileWith(html, bigWorkspace({ boards: 20, lists: 200, cards: 20000, seed: 1 })))
@@ -896,7 +906,7 @@ try {
   // =================================================================================================================
   // 5,000 cards in ten swimlanes.
   // =================================================================================================================
-  {
+  if (mine('lanes')) {
     const what = '5,000 cards in ten lanes'
     const FILE = 'm8-scale-lanes.html'
     b.server.put('/' + FILE, fileWith(html, longList(5000, 9)))
@@ -954,5 +964,5 @@ try {
   await b.close()
 }
 
-console.log('# m8-scale took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
+console.log('# ' + NAME + ' took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
 t.done()

@@ -15,17 +15,25 @@
 //
 // With M8_SHOTS=<folder> the pictures are written there; with M8_ONLY=<text> only the scenarios whose name holds
 // that text are run.
+//
+// This is the body of two test files, which hand it their name and their share of the scenarios (`globalThis.__m8shell`)
+// and then import it: tests/browser/m8-shell.test.mjs (everything but the sweep of the top bar) and
+// tests/browser/m8-shell-bar.test.mjs (that sweep, `groupWord`, which alone takes as long as the rest together).
+// One file held them at first, and took 100 s of the 120 s the runner gives a file.
 import fs from 'node:fs'
 import path from 'node:path'
-import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { suite } from './assert.mjs'
+import { launch, openApp, distText, fileWith } from './browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { COLORS } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 
-const t = suite('m8-shell')
+const PART = globalThis.__m8shell // { name, only: [scenario] } or { name, but: [scenario] }
+if (!PART || typeof PART.name !== 'string' || Array.isArray(PART.only) === Array.isArray(PART.but)) throw new Error('tests/lib/m8-shell.mjs is the body of tests/browser/m8-shell*.test.mjs: run one of those')
+const NAME = PART.name
+const t = suite(NAME)
 const startedAt = Date.now()
 const q = (name) => '[data-test="' + name + '"]'
 const SHOTS = process.env.M8_SHOTS || ''
@@ -38,7 +46,7 @@ const NOW = '2026-12-24T10:00:00' // a Thursday; the pages that count time start
 
 const ANCHOR = 'function mountLists(ctx) {'
 const built = distText()
-if (built.split(ANCHOR).length !== 2) throw new Error('m8-shell: the built file does not hold "' + ANCHOR + '" exactly once')
+if (built.split(ANCHOR).length !== 2) throw new Error(NAME + ': the built file does not hold "' + ANCHOR + '" exactly once')
 const html = built.replace(ANCHOR, ANCHOR + '\n  window.__ctx = ctx\n  if (window.__tap) window.__tap(ctx)')
 
 // Runs in the page before its scripts: the counts, and what the tests read, by data-test and data-id alone.
@@ -1813,9 +1821,14 @@ async function names() {
 
 const SCENARIOS = { paints, phoneBar, toastWidth, toastCount, toastLife, toastPlace, toastPlaceCard, toastPlaceJourney, toastPlaceDesk, toastPlaceSelect, pickers, tall, groupWord, names }
 
+const SHARE = PART.only || PART.but
+const unknown = SHARE.filter((name) => !Object.hasOwn(SCENARIOS, name))
+if (unknown.length) throw new Error(NAME + ': no such scenario: ' + unknown.join(', '))
+const mine = (name) => (PART.only ? PART.only.includes(name) : !PART.but.includes(name))
+
 try {
   for (const name of Object.keys(SCENARIOS)) {
-    if (!name.includes(ONLY)) continue
+    if (!mine(name) || !name.includes(ONLY)) continue
     try {
       await SCENARIOS[name]()
     } catch (err) {
@@ -1829,5 +1842,5 @@ try {
   await b.close()
 }
 
-console.log('# m8-shell took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
+console.log('# ' + NAME + ' took ' + Math.round((Date.now() - startedAt) / 100) / 10 + ' s')
 t.done()
