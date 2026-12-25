@@ -41,6 +41,28 @@ import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, titlesFrom
 import { menuItem, menuLabel } from './popover.js'
 import { TYPES, fieldDef } from '../../core/registry.js'
 
+/**
+ * A name out of the data as it goes into a title: the marks that turn the direction of writing (U+202E and its kin)
+ * which it opens and does not close are closed right after it. (As closedName of the words of the file does, and a
+ * toast for the names it quotes: a module imports only the shared modules, and none of those offers it.)
+ */
+function closedName(name) {
+  const text = String(name)
+  if (!/[\u202a-\u202e\u2066-\u2068]/.test(text)) return text
+  const open = [] // the closing mark each open one needs, innermost last
+  for (const ch of text) {
+    const c = ch.charCodeAt(0)
+    if (c === 0x202c) {
+      if (open[open.length - 1] === '\u202c') open.pop() // ends an embedding or an override, never an isolate
+    } else if (c === 0x2069) {
+      const at = open.lastIndexOf('\u2069') // ends the last isolate, and what was opened inside it
+      if (at >= 0) open.length = at
+    } else if (c >= 0x202a && c <= 0x202e) open.push('\u202c')
+    else if (c >= 0x2066 && c <= 0x2068) open.push('\u2069')
+  }
+  return text + open.reverse().join('')
+}
+
 // The four ways a due date is written, made when first needed. (To ask the date itself, toLocaleString with options,
 // sets a formatter up at every call, some 40 µs each: in the list of 5,000 cards of m8-scale that was a good quarter
 // of the script of a whole paint.) The canvas forgets them before it paints a whole board, so that a time zone the
@@ -202,6 +224,7 @@ export function mountLists(ctx) {
   let filterKey = '' // the filter the canvas was last painted with, as text
   let stale = false // the store changed and the canvas has not been painted since
   let wantFocus = null // the card focusCard() was asked for while the canvas was stale
+  let wantMeek = false // … and only as far as the keyboard is still with that card by then (see follow)
   let nextFlip = Infinity // the time at which the next due badge with a time of day turns overdue
   let wakeAt = 0 // the time the wake-up timer is set for
   let wakeTimer = 0
@@ -228,6 +251,47 @@ export function mountLists(ctx) {
 
   const newListEl = h('div', { class: 'pf-newlist' })
   const el = h('div', { class: 'pf-canvas', test: 'canvas', tabindex: -1 }, newListEl)
+
+  // The header of a list is one line, or two: a name that has no room beside the tools (the parts, the count, the
+  // buttons) takes the line under them. The style sheet does that alone (board.css). Swimlanes are the one place
+  // that must be told: there the headers are one row of the grid, as high as a rule says and not as their content
+  // is, so the canvas says when a header of an open list is two lines high (`data-tall`). No paint measures for
+  // it: the browser tells when the box of a name has changed, and it changes whenever a name moves to the other
+  // line. What is read then is where the name stands, which the height of the row does not change.
+  const headOf = new WeakMap()
+  const headWatch =
+    typeof ResizeObserver === 'function' &&
+    new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const col = headOf.get(entry.target)
+        if (col) col.tall = ownLine(col)
+      }
+      tallHeads()
+    })
+
+  /** Whether the name of this list stands on the line under its tools, as the page is laid out now. */
+  const ownLine = (col) => !col.shut && col.tools.offsetHeight > 0 && col.title.offsetTop >= col.tools.offsetTop + col.tools.offsetHeight / 2
+
+  /** In swimlanes the canvas says whether a header of an open list is two lines high. */
+  function tallHeads() {
+    let tall = false
+    if (laneKey !== null) for (const col of cols.values()) tall = tall || (col.tall && !col.shut)
+    if (el.hasAttribute('data-tall') !== tall) el.toggleAttribute('data-tall', tall)
+  }
+
+  // The name of a lane stands on one line and is cut with an ellipsis where it is long: the whole of it is then
+  // the title of the name (over the rest of the button the title says what a press does). Whether it is cut is the
+  // browser's to say, as above: when the box of a name has changed, and, since a name is watched anew then, when
+  // its text has. A direction mark that the name leaves open is closed in the title.
+  const nameWatch =
+    typeof ResizeObserver === 'function' &&
+    new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const name = entry.target
+        if (name.scrollWidth > name.clientWidth) name.title = closedName(name.textContent)
+        else if (name.hasAttribute('title')) name.removeAttribute('title')
+      }
+    })
 
   /** What every column is painted with: the time, the day and the filter in force; `part` is what a part is handed. */
   function scene() {
@@ -603,6 +667,8 @@ export function mountLists(ctx) {
   function startRename(listId) {
     const col = cols.get(listId)
     if (!col || ctx.frozen() || !unfold(col)) return
+    // The field takes the place the name had, beside the tools or on the line of its own: nothing moves when it opens.
+    if (ui.renaming !== listId) col.title.setAttribute('data-edit', ownLine(col) ? 'own' : 'beside')
     ui.renaming = listId
     paintHead(col)
     col.nameInput.focus()
@@ -641,6 +707,7 @@ export function mountLists(ctx) {
       return
     }
     col.nameInput = null
+    if (col.title.hasAttribute('data-edit')) col.title.removeAttribute('data-edit')
     col.nameBtn.textContent = name || 'Untitled list'
     col.nameBtn.title = col.shut ? (name || 'Untitled list') + ' (collapsed: press to expand)' : name
     // On a strip the name is the control that expands the list; on an open list it renames.
@@ -650,7 +717,7 @@ export function mountLists(ctx) {
   }
 
   function makeColumn(list) {
-    const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null, all: [], shown: [], partRec: null, partSig: '', partsShown: 0, cells: null, shape: '' }
+    const col = { id: list.id, rec: null, shut: null, composer: null, footShown: '', nameInput: null, toBottom: false, count: null, all: [], shown: [], partRec: null, partSig: '', partsShown: 0, cells: null, shape: '', tall: false }
     col.nameBtn = h('button', { type: 'button', class: 'pf-list-name', test: 'list-name', onclick: () => (col.shut ? fold(col, false) : startRename(col.id)) })
     col.title = h('h2', { class: 'pf-list-title' }, col.nameBtn)
     col.countEl = h('span', { class: 'pf-count', test: 'list-count', role: 'img' }) // read as its aria-label: "4 cards, limit 2, over the limit"
@@ -663,7 +730,14 @@ export function mountLists(ctx) {
     // Where the parts of other modules go (zones `head` and `foot`): next to the count, and next to "Add a card".
     col.headParts = h('div', { class: 'pf-list-parts', test: 'list-head-parts', hidden: true })
     col.footParts = h('div', { class: 'pf-list-parts', test: 'list-foot-parts', hidden: true })
-    col.head = h('header', { class: 'pf-list-head', onclick: onStrip }, col.title, h('span', { class: 'pf-list-open', 'aria-hidden': 'true' }, icon('expand')), col.headParts, col.countEl, col.foldBtn, col.menuBtn)
+    // The tools of the header stand in one box, at the right of the first line; on a strip the box is not there and
+    // they are laid out one by one (board.css).
+    col.tools = h('div', { class: 'pf-list-tools' }, h('span', { class: 'pf-list-open', 'aria-hidden': 'true' }, icon('expand')), col.headParts, col.countEl, col.foldBtn, col.menuBtn)
+    col.head = h('header', { class: 'pf-list-head', onclick: onStrip }, col.title, col.tools)
+    if (headWatch) {
+      headOf.set(col.title, col)
+      headWatch.observe(col.title)
+    }
     col.box = h('div', { class: 'pf-cards', test: 'list-cards' })
     col.note = h('p', { class: 'pf-list-note', test: 'list-note', hidden: true }, 'No matching cards')
     col.foot = h('footer', { class: 'pf-list-foot' })
@@ -951,13 +1025,17 @@ export function mountLists(ctx) {
     const key = lanes ? lanes.key : null
     if (key !== laneKey) {
       // Another grouping, or none: nothing of the old rows is kept, and the canvas starts at its top.
-      for (const one of laneEls.values()) one.el.remove()
+      for (const one of laneEls.values()) {
+        one.el.remove()
+        if (nameWatch) nameWatch.unobserve(one.name)
+      }
       laneEls.clear()
       if (key === null) el.removeAttribute('data-lanes')
       else el.setAttribute('data-lanes', key)
       if (laneKey !== null) el.scrollTop = 0
       laneKey = key
     }
+    tallHeads()
     const rows = lanes ? lanes.list.length : 0
     const columns = lanes ? listCount + 1 : 0
     if (rows !== laneRows) {
@@ -973,6 +1051,7 @@ export function mountLists(ctx) {
     for (const [id, one] of laneEls) {
       if (lanes.at.has(id)) continue
       one.el.remove()
+      if (nameWatch) nameWatch.unobserve(one.name)
       laneEls.delete(id)
     }
     let at = el.firstElementChild
@@ -985,6 +1064,10 @@ export function mountLists(ctx) {
       if (one.title !== lane.title) {
         one.title = lane.title
         one.name.textContent = lane.title
+        if (nameWatch) {
+          nameWatch.unobserve(one.name) // watched anew: the browser then says once more whether the name is cut
+          nameWatch.observe(one.name)
+        }
       }
       if (one.color !== lane.color) {
         one.color = lane.color
@@ -1055,6 +1138,9 @@ export function mountLists(ctx) {
       key: now.key,
       ids: now.list.map((one) => one.id),
       folded: (id) => now.folded.has(id),
+      // (Whether a lane is still there: the part is asked at that moment. The canvas is not repainted while a card
+      // is in flight, and may still draw a lane that went meanwhile.)
+      has: (id) => (cleanLanes(ask(now.part, 'lanes')) || []).some((one) => one.id === id),
       of: (card) => (lanes === now ? laneOf(card) : now.last),
       put: (t, cardId, laneId) => now.part.put(t, cardId, laneId),
       shown: (listId) => (lanes === now ? shownIn(listId, scene()) : []),
@@ -1093,7 +1179,7 @@ export function mountLists(ctx) {
     return ctx
       .act('Move card', () => moveCards(store, [cardId], dy ? from : listId, before, { now: ctx.now, each: lanePut(store, [cardId], lane, { of: laneOf, put: (t, id, to) => part.put(t, id, to) }) }).length > 0)
       .then((ok) => {
-        if (ok) ctx.hooks.focusCard(cardId) // the card may be out of sight now, in a lane further up or down
+        if (ok) follow(cardId) // the card may be out of sight now, in a lane further up or down
         return ok
       })
   }
@@ -1392,8 +1478,11 @@ export function mountLists(ctx) {
     }, Math.max(0, at - now) + WAKE_SLACK_MS)
   }
 
-  /** Scroll a card into view, in its list and on the canvas, and focus its tile (see mountLists). */
-  function reveal(cardId) {
+  /**
+   * Scroll a card into view, in its list and on the canvas, and focus its tile (see mountLists). With `still` the
+   * keyboard is left where it is, on a control of that tile: the card is brought into view and that is all.
+   */
+  function reveal(cardId, still) {
     const card = store.get(cardId)
     const col = card ? cols.get(store.value(card, 'list')) : null
     const entry = cards.get(cardId)
@@ -1401,14 +1490,14 @@ export function mountLists(ctx) {
     if (col.shut) {
       if (lanes) whole(col.el)
       else col.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      col.nameBtn.focus({ preventScroll: true })
+      if (!still) col.nameBtn.focus({ preventScroll: true })
       return
     }
     if (!entry || !entry.el.isConnected) {
       // In a folded lane the card has no tile: the focus goes to the header of its lane, which unfolds it.
       const away = lanes ? hidden.get(cardId) : null
       const one = away ? laneEls.get(away.lane) : null
-      if (one) one.btn.focus()
+      if (one && !still) one.btn.focus()
       return
     }
     const show = () => {
@@ -1418,22 +1507,52 @@ export function mountLists(ctx) {
       entry.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
     show()
-    entry.el.focus({ preventScroll: true })
+    if (!still) entry.el.focus({ preventScroll: true })
     // Far down a long list the way there was measured on estimated heights: look again once the tiles are drawn.
     // Not when somebody has scrolled since: the frame can be long in coming on a busy machine, and a hand on the
     // wheel, or a press that follows, is faster; the card must not be pulled back under it.
     const box = entry.el.parentNode
     const left = [el.scrollLeft, el.scrollTop, box.scrollTop]
     requestAnimationFrame(() => {
-      if (entry.el.isConnected && document.activeElement === entry.el && el.scrollLeft === left[0] && el.scrollTop === left[1] && box.scrollTop === left[2]) show()
+      const at = document.activeElement
+      if (entry.el.isConnected && (still ? entry.el.contains(at) : at === entry.el) && el.scrollLeft === left[0] && el.scrollTop === left[1] && box.scrollTop === left[2]) show()
     })
   }
 
   ctx.hooks.focusCard = (cardId) => {
+    wantMeek = false
     if (stale) {
       wantFocus = cardId // the card may not have its tile, or its place, yet: after the repaint
       askPaint()
     } else reveal(cardId)
+  }
+
+  /**
+   * How near the keyboard is to that card: 2 on its tile, or on nothing at all (a paint may have taken a tile
+   * away); 1 on a control inside its tile; 0 anywhere else.
+   */
+  function nearCard(cardId) {
+    const at = document.activeElement
+    if (!at || at === document.body || at === document.documentElement || at === el || !at.isConnected) return 2
+    const tile = at.closest('.pf-card')
+    if (!tile || tile.getAttribute('data-id') !== cardId) return 0
+    return tile === at ? 2 : 1
+  }
+
+  /**
+   * focusCard for a card that a key has just moved: the card is brought into view, and it has the keyboard if the
+   * keyboard is still on its tile. Somebody who has pressed Tab since (the paint comes a frame after the key) is
+   * left where Tab took them: on a control of that tile the card still comes into view, anywhere else nothing is
+   * done at all.
+   */
+  function follow(cardId) {
+    const near = nearCard(cardId)
+    if (!near) return
+    if (stale) {
+      wantFocus = cardId
+      wantMeek = true
+      askPaint()
+    } else reveal(cardId, near === 1)
   }
 
   /** What takes the focus of a control whose list is gone: the like control of the list now in its place. */
@@ -1535,6 +1654,7 @@ export function mountLists(ctx) {
       drafts.delete(col.id)
       col.el.remove()
       cols.delete(col.id)
+      if (headWatch) headWatch.unobserve(col.title)
     }
     let at = paintLanes()
     tallying = !!lanes
@@ -1583,6 +1703,7 @@ export function mountLists(ctx) {
       touched.clear()
       stale = false
       wantFocus = null
+      wantMeek = false
       paintGroup()
       return
     }
@@ -1646,8 +1767,10 @@ export function mountLists(ctx) {
       stale = false
       if (wantFocus) {
         const id = wantFocus
+        const near = wantMeek ? nearCard(id) : 2
         wantFocus = null
-        reveal(id)
+        wantMeek = false
+        if (near) reveal(id, near === 1)
       }
       arm(view.now)
     } finally {

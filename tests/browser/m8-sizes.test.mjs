@@ -26,6 +26,11 @@
 // scroll, the names of the lanes stay in view while the board is scrolled sideways, and every text and every focus
 // ring of the lanes is measured as on the plain board.
 //
+// The headers of the lists (docs/BOARD.md, "The header of a list"): at the same three sizes a board of its own is
+// opened whose lists carry what crowds a header: a sum of estimates (the real part of estimates.js), a card limit
+// ("9/6"), and under a filter "1 of 6". The widths are read from the page: what a name needs as one line, what it
+// has beside the tools and on the line under them. Plain and in lanes, and both again in forced colours.
+//
 // With M8_SHOTS=<folder> a screenshot of every state is written there; with M8_ONLY=<text> only the sizes whose
 // name ("1280x800-dark") holds that text are run.
 import fs from 'node:fs'
@@ -514,11 +519,143 @@ function lanesLook() {
     counts: all('lane-count').map((el) => el.textContent),
     titlesIn: titles.every((box) => box.left >= -0.5 && box.right <= window.innerWidth + 0.5 && box.width > 60),
     heads: heads.map((box) => Math.round(box.top)),
+    high: Array.from(new Set(heads.map((box) => Math.round(box.height)))),
     firstBar: lanes.length ? Math.round(r(lanes[0]).top) : null,
+    tall: canvas.hasAttribute('data-tall'),
     // a strip goes through all the lanes; on a phone its bar lies on top with the headers of the lists
     strips: shut.map((el) => [r(el).top <= heads[0].top + 0.6, r(el).bottom >= last - 0.6, Math.round(r(el.querySelector('.pf-list-head')).height)]),
     scroll: [canvas.scrollTop, canvas.scrollHeight - canvas.clientHeight, canvas.scrollLeft, canvas.scrollWidth - canvas.clientWidth],
   }
+}
+
+// ---- the headers of the lists: a board of its own ----
+const NAMES = ['To do', 'In progress', 'Waiting for the customer', 'Later this year, or whenever there is time for the things nobody asked for, and then some more words', 'Done']
+
+/** Five open lists and a collapsed one. All but "Done" carry estimates; the first card of every list has the label. */
+function headsFixture() {
+  let ms = Date.now() - 3600000
+  let seed = 5
+  const now = () => (ms += 1000)
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm8hd' }), now, rand })
+  const ids = store.tx('fixture', (tx) => {
+    const board = tx.create('board', { name: 'Heads' })
+    const hot = tx.create('label', { name: 'Hot', color: 'red' })
+    const list = (name, estimates, extra = {}) => {
+      const id = tx.create('list', { board, name, ...extra })
+      estimates.forEach((estimate, i) => tx.create('card', { list: id, title: 'Card ' + (i + 1), ...(estimate === null ? {} : { estimate }), ...(i === 0 ? { labels: [hot] } : {}) }))
+      return id
+    }
+    const lists = [
+      list(NAMES[0], [2, 3, 2, 3, 2, 3]),
+      list(NAMES[1], [3.75, 4, 3.5, 4.5, 3, 4, 4, 4, 4], { wip: 6 }),
+      list(NAMES[2], [5.75, 6, 6, 6, 6, 5]),
+      list(NAMES[3], [5.75, 6, 6, 6, 6, 5]),
+      list(NAMES[4], [null, null], { doneRule: true }),
+    ]
+    list('Parked', [1, 2], { collapsed: true })
+    return { board, hot, lists }
+  })
+  return { ids, text: fileWith(html, serializeData(store.data())) }
+}
+const hx = headsFixture()
+
+/**
+ * The headers of the open lists, as they are laid out now. For each: what the name needs as one line (its text,
+ * measured as text whether it is cut or not, and the padding of its button), what it has beside the tools and what
+ * a line of the header is, on which line it stands, whether it is cut. `bad` is everything that breaks the rule.
+ */
+function headsLook() {
+  const r = (el) => el.getBoundingClientRect()
+  const seen = (el) => !!el && el.getClientRects().length > 0
+  const canvas = document.querySelector('[data-test="canvas"]')
+  const bad = []
+  const rows = []
+  const open = Array.from(document.querySelectorAll('[data-test="list-column"]')).filter((col) => !col.hasAttribute('data-collapsed'))
+  for (const col of open) {
+    const q = (name) => col.querySelector('[data-test="' + name + '"]')
+    const head = col.querySelector('.pf-list-head')
+    const field = q('list-name-input')
+    const name = field || q('list-name')
+    const text = field ? field.value : name.textContent
+    const say = (what) => bad.push('"' + text.slice(0, 24) + '": ' + what)
+    const [hb, nb, cs] = [r(head), r(name), getComputedStyle(head)]
+    // a line of the header: what its padding leaves (an edge that is drawn inside it takes nothing)
+    const left = hb.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)
+    const right = hb.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
+    const top = hb.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop)
+    const gap = parseFloat(cs.columnGap)
+    let needs = null
+    if (!field) {
+      const range = document.createRange()
+      range.selectNodeContents(name)
+      const ns = getComputedStyle(name)
+      needs = range.getBoundingClientRect().width + parseFloat(ns.paddingLeft) + parseFloat(ns.paddingRight)
+    }
+    const tools = ['list-head-parts', 'list-count', 'list-collapse', 'list-menu'].map(q).filter(seen)
+    const tb = tools.map(r)
+    const line = Math.max(...tb.map((box) => box.height)) // the buttons: 32 px, 40 px for a finger
+    const start = Math.min(...tb.map((box) => box.left))
+    const has = start - gap - left
+    // the tools: on the first line, in their order and apart, ending where the line ends
+    if (tb.some((box) => box.top < top - 0.6 || box.bottom > top + line + 0.6)) say('a tool is not on the first line')
+    if (tb.some((box, i) => i > 0 && box.left < tb[i - 1].right - 0.6)) say('two tools lie over each other')
+    if (Math.abs(tb[tb.length - 1].right - right) > 0.6) say('the tools do not end at the right end of the line')
+    const part = q('list-head-parts')
+    if (seen(part) && part.scrollWidth > part.clientWidth + 1) say('a part is cut')
+    // the name: beside the tools or on the line under them, from the left edge
+    const under = nb.top >= top + line - 0.6
+    const beside = nb.bottom <= top + line + 0.6 && nb.right <= start - gap + 0.6
+    if (!under && !beside) say('the name lies over the tools')
+    if (Math.abs(nb.left - left) > 0.6 || nb.right > right + 0.6 || nb.bottom > hb.bottom + 0.6) say('the name does not start at the left edge, or leaves the header')
+    if (nb.height > line + 0.6) say('the name is more than one line')
+    const cut = !field && name.scrollWidth > name.clientWidth
+    if (needs !== null) {
+      // (a name within a pixel of its room may stand on either line: the widths of letters are not whole pixels)
+      if (Math.abs(needs - has) >= 1 && needs < has === under) say(under ? 'the name fits beside the tools (' + needs + ' of ' + has + ' px) and is not there' : 'the name does not fit beside the tools (' + needs + ' of ' + has + ' px) and is there')
+      if (Math.abs(needs - (right - left)) >= 1 && cut !== needs > right - left) say(cut ? 'the name is cut though the line has room for it (' + needs + ' of ' + (right - left) + ' px)' : 'the name is longer than the line and not cut')
+      if (cut && getComputedStyle(name).textOverflow !== 'ellipsis') say('the name is cut without an ellipsis')
+      if (name.title !== text) say('the title of the name is not the whole name')
+    }
+    const next = col.querySelector('[data-test="list-cards"]')
+    if (next && r(next).top < hb.bottom - 0.6) say('the header lies over the cards')
+    const one = (n) => Math.round(n * 10) / 10
+    rows.push({ name: text, needs: needs === null ? null : one(needs), has: one(has), line: one(right - left), lines: under ? 2 : 1, cut, head: one(hb.height), tools: one(tb[0].top - hb.top), field: !!field, box: [one(nb.left - left), one(right - nb.right)], count: q('list-count').textContent, sum: seen(part) ? part.textContent : null })
+  }
+  const lane = document.querySelector('[data-test="lane"]')
+  let lanes = null
+  if (lane) {
+    const title = lane.querySelector('.pf-lane-title').getBoundingClientRect()
+    const at = document.elementFromPoint(title.left + title.width / 2, title.top + title.height / 2)
+    const heads = open.map((col) => r(col.querySelector('.pf-list-head')))
+    lanes = { tall: canvas.hasAttribute('data-tall'), heads: Array.from(new Set(heads.map((box) => Math.round(box.height)))), clear: Math.round(r(lane).top - Math.max(...heads.map((box) => box.bottom))), onTop: !!at && !!at.closest('[data-test="lane"]') }
+  }
+  return { bad, rows, lanes, width: open.length ? Math.round(r(open[0]).width) : 0 }
+}
+
+/**
+ * The tick of every card in view: whether its card is done, how much of the colour of its mark is there (0: the
+ * mark is not drawn), whether its icon draws a ring of its own (a shadow, in a colour of the theme), and how wide
+ * its edge is where that is a line in the colour of text all around (0: no such edge).
+ */
+function ticksLook() {
+  const probe = document.createElement('span')
+  probe.style.color = 'CanvasText'
+  document.body.append(probe)
+  const ink = getComputedStyle(probe).color
+  probe.remove()
+  const alpha = (color) => {
+    const m = /^rgba?\(([^)]*)\)$/.exec(color)
+    const parts = m ? m[1].split(/[\s,/]+/).filter(Boolean).map(Number) : null
+    return !parts ? null : parts.length > 3 ? parts[3] : 1
+  }
+  return Array.from(document.querySelectorAll('[data-test="card-done"]'))
+    .filter((el) => el.getClientRects().length > 0)
+    .map((el) => {
+      const cs = getComputedStyle(el)
+      const edged = ['Top', 'Right', 'Bottom', 'Left'].every((side) => cs['border' + side + 'Style'] === 'solid' && cs['border' + side + 'Color'] === ink && cs['border' + side + 'Width'] === cs.borderTopWidth)
+      return { id: el.closest('[data-test="card-tile"]').getAttribute('data-id'), done: el.getAttribute('aria-pressed') === 'true', mark: alpha(getComputedStyle(el.querySelector('svg')).color), ring: getComputedStyle(el.querySelector('svg')).boxShadow !== 'none', edge: edged ? parseFloat(cs.borderTopWidth) : 0, hover: el.matches(':hover') }
+    })
 }
 
 // ---- the pages ----
@@ -661,6 +798,8 @@ async function look(width, height, theme) {
   }
   if (plain) await lookParts(width, height, theme, plain)
   if (plain) await lookLanes(width, height, theme)
+  if (plain) await lookHeads(width, height, theme)
+  if (width === 1280) await lookTicks(width, height, theme)
 }
 
 const twoFrames = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -781,7 +920,9 @@ async function lookLanes(width, height, theme) {
   t.eq([l.lanes, l.cells, l.cards, l.counts], [10, 40, 27, ['2', '1', '0', '2', '2', '1', '0', '0', '1', '21']], at + ': ten lanes, a cell for each in every open list, every card of the open lists in one of them, and every header with the number of its cards (those of the collapsed lists among them)')
   t.eq([l.slim, l.titlesIn], [3, true], at + ': the three lanes without a card are slim, and the name of every lane lies inside the window')
   t.eq(l.strips.map((strip) => strip.slice(0, 2)), [[true, true], [true, true]], at + ': a collapsed list stays a strip through all the lanes' + (phone ? ' (on a phone: its column, with its bar on top)' : ''))
-  if (phone) t.ok(l.strips.every((strip) => strip[2] >= 40 && strip[2] <= 56), at + ': the bar of a collapsed list is as high as the headers of the lists', JSON.stringify(l.strips))
+  // (a list of this board has a name that takes the line under its tools: the headers are a row of two lines)
+  t.eq([l.high, l.tall], [[width < 1000 ? 88 : 76], true], at + ': the headers of the lists are one row, as high as the one with a name on its second line')
+  if (phone) t.ok(l.strips.every((strip) => strip[2] === l.high[0]), at + ': the bar of a collapsed list is as high as the headers of the lists', JSON.stringify([l.strips, l.high]))
   t.ok(l.scroll[1] > 100, at + ': the board is taller than the window: it scrolls up and down inside the canvas', JSON.stringify(l.scroll))
 
   // ---- scrolled: the list headers stay, the names of the lanes stay ----
@@ -862,6 +1003,209 @@ async function lookLanes(width, height, theme) {
   t.eq([c2.bad, f2.bad], [[], []], at + ': the composer in a cell reaches AA and shows its focus ring whole')
   await shot(page, tag + '-lanes-composer')
   await page.keyboard.press('Escape')
+}
+
+/** The headers of the lists: the name keeps its room first, the tools stay on the first line. Plain, under a filter, in lanes; in forced colours too. */
+/**
+ * Forced colours (the contrast themes of Windows; the emulation m8-a11y uses): the system paints every colour
+ * itself, the see-through one of a check mark too, so every card looked ticked. The tick of a card that is not done
+ * reads as empty there (a circle in the colour of text and nothing in it), under the pointer as well, and as
+ * marked only when the card is done. What is drawn is asked of the picture: that of a tick with no mark is the
+ * picture of the same tick with the lines of its icon taken out of sight.
+ */
+async function lookTicks(width, height, theme) {
+  const at = width + ' x ' + height + ' ' + theme + ' with forced colours'
+  const tag = width + 'x' + height + '-' + theme
+  const url = '/m8-sizes-' + tag + '-ticks.html'
+  b.server.put(url, hx.text)
+  const page = await open(await b.newContext({ viewport: { width, height }, colorScheme: theme, forcedColors: 'active' }), url, HOOKS)
+  await until(page, () => document.querySelectorAll('[data-test="list-column"]').length === 6 && document.querySelectorAll('[data-test="card-tile"]').length >= 29)
+  await twoFrames(page)
+  const tick = page.locator(q('list-column') + '[data-id="' + hx.ids.lists[0] + '"] ' + q('card-done')).first()
+  const id = await tick.evaluate((el) => el.closest('[data-test="card-tile"]').getAttribute('data-id'))
+  const mine = async () => (await page.evaluate(ticksLook)).find((one) => one.id === id)
+  const lab = await page.context().newPage() // an empty page of the same browser: it reads the pictures
+  /**
+   * The picture of that tick as it is, and with the lines of its icon out of sight (the circle alone): the two are
+   * compared dot by dot. A dot counts when it differs by more than a shade: the engine draws the dots of a curved
+   * edge a shade differently from one frame to the next (1 of 255), and a mark is whole dots. Taken when no colour
+   * of the page is on its way any more.
+   */
+  const pictures = async () => {
+    await until(page, () => document.getAnimations().length === 0)
+    await twoFrames(page)
+    const r = await tick.boundingBox()
+    const clip = { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) }
+    const take = async () => (await page.screenshot({ clip })).toString('base64')
+    const whole = await take()
+    await tick.evaluate((el) => Array.from(el.querySelector('svg').children, (line) => (line.style.visibility = 'hidden')))
+    const bare = await take()
+    await tick.evaluate((el) => Array.from(el.querySelector('svg').children, (line) => line.removeAttribute('style')))
+    const dots = await lab.evaluate(async (pair) => {
+      const [a, b] = await Promise.all(
+        pair.map(async (png) => {
+          const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (ch) => ch.charCodeAt(0))], { type: 'image/png' }))
+          const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+          pen.drawImage(bitmap, 0, 0)
+          return pen.getImageData(0, 0, bitmap.width, bitmap.height).data
+        }),
+      )
+      if (a.length !== b.length || !a.length) return -1
+      let n = 0
+      for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(a[i + k] - b[i + k]) > 40)) n++
+      return n
+    }, [whole, bare])
+    return dots === 0 ? 'the circle alone' : dots >= 8 ? 'a mark' : 'unclear: ' + dots + ' dots differ'
+  }
+  const all = await page.evaluate(ticksLook)
+  t.eq([await page.evaluate(() => matchMedia('(forced-colors: active)').matches), all.length, all.filter((one) => one.done).length, all.filter((one) => one.mark !== 0).length, all.filter((one) => one.ring).length, all.filter((one) => one.edge !== 1).length], [true, 29, 0, 0, 0, 0], at + ': the check mark is drawn in the tick of none of the 29 cards that are not done (its colour is still see-through); every tick is one circle, an edge of 1 px in the colour of text all around, with no ring in a colour of the theme inside it')
+  t.eq(await pictures(), 'the circle alone', at + ': the picture of the tick of a card that is not done is the picture of its circle alone')
+  const c = await tick.boundingBox()
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2)
+  await until(page, (cardId) => document.querySelector('[data-test="card-tile"][data-id="' + cardId + '"] [data-test="card-done"]').matches(':hover'), id)
+  t.eq([(await mine()).hover, (await mine()).mark, (await mine()).ring, await pictures()], [true, 0, false, 'the circle alone'], at + ': with the pointer over it the tick of a card that is not done still shows no mark and no ring')
+  await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2)
+  await until(page, (cardId) => document.querySelector('[data-test="card-tile"][data-id="' + cardId + '"] [data-test="card-done"]').getAttribute('aria-pressed') === 'true', id)
+  const done = await mine()
+  t.eq([done.done, done.mark > 0, done.edge, await pictures(), (await page.evaluate(ticksLook)).filter((one) => one.mark !== 0).map((one) => one.id)], [true, true, 3, 'a mark', [id]], at + ': a real press marks the card done: its tick, and no other, shows the mark, inside an edge of 3 px')
+  await shot(page, tag + '-ticks-forced')
+  await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2)
+  await until(page, (cardId) => document.querySelector('[data-test="card-tile"][data-id="' + cardId + '"] [data-test="card-done"]').getAttribute('aria-pressed') === 'false', id)
+  const again = await mine()
+  t.eq([again.done, again.mark, again.edge, await pictures()], [false, 0, 1, 'the circle alone'], at + ': a second press: the card is not done and its tick is empty again')
+  await lab.close()
+}
+
+async function lookHeads(width, height, theme) {
+  const at = width + ' x ' + height + ' ' + theme + ', list headers'
+  const tag = width + 'x' + height + '-' + theme
+  const phone = width <= PHONE
+  const [one, two] = width < 1000 ? [48, 88] : [44, 76] // a header of one line and of two; a finger has lines of 40 px
+  const url = '/m8-sizes-' + tag + '-heads.html'
+  b.server.put(url, hx.text)
+  const page = await open(await b.newContext({ viewport: { width, height }, colorScheme: theme, hasTouch: width < 1000 }), url, HOOKS)
+  const T = (name) => page.locator(q(name))
+  const col = (i) => page.locator(q('list-column') + '[data-id="' + hx.ids.lists[i] + '"]')
+  await until(page, () => document.querySelectorAll('[data-test="list-column"]').length === 6 && document.querySelectorAll('[data-test="list-estimate"]').length === 5)
+  await twoFrames(page)
+  const by = (h) => Object.fromEntries(h.rows.map((row) => [NAMES.indexOf(row.name), row]))
+  const RULE = 'in every open list the tools (the sum of the estimates, the count, the two buttons) stand on the first line, apart, ending at its right end; a name that fits beside them stands there, one that does not has the line under them from the left edge; only a name longer than that line is cut, with an ellipsis; every name is its own title; no header lies over its cards'
+  const heights = (h) => h.rows.every((row) => row.head === (row.lines === 2 ? two : one)) && new Set(h.rows.map((row) => row.tools)).size === 1
+  const group = async (to) => {
+    if (phone) {
+      await T('app-menu').click()
+      await until(page, () => document.querySelector('[data-test="app-menu-list"]').getAnimations().every((a) => a.playState === 'finished'))
+      await T('menu-lanes-' + to).click()
+    } else {
+      await T('lanes-button').click()
+      await T('lanes-by-' + to).click()
+    }
+    await until(page, (n) => document.querySelectorAll('[data-test="lane"]').length === n, to === 'none' ? 0 : 2)
+    await twoFrames(page)
+  }
+  // (a picture of a phone shows one list: the one with the name of 24 characters)
+  const show = async (name) => {
+    if (!SHOTS) return
+    if (phone) {
+      await col(2).evaluate((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))
+      await until(page, (id) => Math.abs(document.querySelector('[data-test="list-column"][data-id="' + id + '"]').getBoundingClientRect().left - 20) < 1, hx.ids.lists[2])
+    }
+    await shot(page, name)
+  }
+
+  // ---- as the board opens: a sum and a count beside every name, "9/6" in the list with a limit ----
+  const h = await page.evaluate(headsLook)
+  const r = by(h)
+  t.eq([h.bad, h.rows.length, h.width], [[], 5, phone ? width - 40 : 272], at + ': ' + RULE + ' (lists of ' + h.width + ' px, a line of ' + h.rows[0].line + ' px)')
+  t.eq([r[0].lines, r[0].cut, r[4].lines, r[4].cut, [r[0].sum, r[0].count], [r[1].sum, r[1].count]], [1, false, 1, false, ['15', '6'], ['34.75', '9/6']], at + ': "To do" stands beside "15" and "6", "Done" beside its count: one line')
+  if (!phone) t.eq([r[1].lines, r[1].cut, r[1].needs > r[1].has], [2, false, true], at + ': "In progress" does not fit beside "34.75" and "9/6" in a list of 272 px (it needs ' + r[1].needs + ' px and has ' + r[1].has + '): it stands whole on the line under them')
+  else t.eq([r[1].cut, r[1].needs <= r[1].line], [false, true], at + ': "In progress" is whole beside "34.75" and "9/6" or under them (it needs ' + r[1].needs + ' px and has ' + r[1].has + ' beside them)')
+  t.eq([r[2].lines, r[2].cut, r[2].name.length, r[2].needs <= r[2].line], [2, false, 24, true], at + ': a name of 24 characters ("' + r[2].name + '", ' + r[2].needs + ' px) is whole on the line under "34.75", "6" and the two buttons (' + r[2].line + ' px; beside them it had ' + r[2].has + ')')
+  t.eq([r[3].lines, r[3].cut, r[3].box[1] < 0.6, r[3].name.length], [2, true, true, NAMES[3].length], at + ': a name of ' + NAMES[3].length + ' characters has the whole second line and is cut at its end; it is not broken into a third')
+  t.ok(heights(h), at + ': a header of one line is ' + one + ' px high and one of two lines ' + two + ' px, and the tools stand at the same height in all of them', JSON.stringify(h.rows.map((row) => [row.lines, row.head, row.tools])))
+  await show(tag + '-heads')
+
+  // ---- under a filter: "1 of 6" beside the sum of the cards in view ----
+  await page.evaluate((label) => window.__ctx.state.set({ filter: { labels: [label] } }), hx.ids.hot)
+  await until(page, () => Array.from(document.querySelectorAll('[data-test="list-count"]')).every((el) => el.textContent.includes(' of ')))
+  await twoFrames(page)
+  const f = await page.evaluate(headsLook)
+  const fr = by(f)
+  t.eq(f.bad, [], at + ', under a filter: ' + RULE)
+  t.eq([[fr[2].sum, fr[2].count], fr[2].lines, fr[2].cut, fr[2].needs <= fr[2].line, fr[2].has < r[2].has], [['5.75', '1 of 6'], 2, false, true, true], at + ', under a filter: the name of 24 characters is whole beside a sum ("5.75"), "1 of 6" and the two buttons: it needs ' + fr[2].needs + ' px, has ' + fr[2].has + ' beside them and ' + fr[2].line + ' on the line under them')
+  if (!phone) t.eq([[fr[1].sum, fr[1].count], fr[1].lines, fr[1].cut], [['3.75', '1 of 9'], 2, false], at + ', under a filter: "In progress" (' + fr[1].needs + ' px, with ' + fr[1].has + ' beside "3.75" and "1 of 9") is whole on the line under them')
+  t.ok(heights(f) && fr[0].lines === 1 && fr[4].lines === 1, at + ', under a filter: the headers are ' + one + ' or ' + two + ' px high as before, "To do" and "Done" still of one line', JSON.stringify(f.rows.map((row) => [row.lines, row.head, row.tools, row.needs, row.has])))
+  await show(tag + '-heads-filter')
+
+  // ---- the nearest miss: "In progress" beside a sum of one figure and "1 of 6" (it was cut to "In prog…" there) ----
+  const rename = async (to) => {
+    await col(0).locator(q('list-name')).click()
+    await until(page, () => document.activeElement && document.activeElement.getAttribute('data-test') === 'list-name-input')
+    await page.keyboard.type(to)
+    await page.keyboard.press('Enter')
+    await until(page, ([id, want]) => document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-name"]').textContent === want && !document.querySelector('[data-test="list-name-input"]'), [hx.ids.lists[0], to])
+    await twoFrames(page)
+    return page.evaluate(headsLook)
+  }
+  const nh = await rename(NAMES[1])
+  const near = nh.rows[0]
+  if (!phone) t.eq([nh.bad, near.name, [near.sum, near.count], near.lines, near.cut, near.needs > near.has && near.needs - near.has < 24], [[], NAMES[1], ['2', '1 of 6'], 2, false, true], at + ', under a filter: "In progress" beside "2" and "1 of 6" misses its room by a little (it needs ' + near.needs + ' px and has ' + near.has + '): it is whole on the line under them, not cut to "In prog…"')
+  else t.eq([nh.bad, near.name, [near.sum, near.count], near.cut, near.lines === (near.needs > near.has ? 2 : 1)], [[], NAMES[1], ['2', '1 of 6'], false, true], at + ', under a filter: "In progress" beside "2" and "1 of 6" is whole (it needs ' + near.needs + ' px and has ' + near.has + ' beside them)')
+  const back = await rename(NAMES[0])
+  t.eq(back.rows.map((row) => [row.name, row.lines, row.cut, row.head]), f.rows.map((row) => [row.name, row.lines, row.cut, row.head]), at + ', under a filter: named "To do" again, every header is as it was')
+
+  // ---- renaming: the field takes the place the name had ----
+  for (const [i, lines] of [[2, 2], [0, 1]]) {
+    await col(i).locator(q('list-name')).click()
+    await until(page, () => document.activeElement && document.activeElement.getAttribute('data-test') === 'list-name-input')
+    await twoFrames(page)
+    const e = by(await page.evaluate(headsLook))[i]
+    if (lines === 2) {
+      t.eq([e.field, e.lines, e.head, e.box[0] < 0.6 && e.box[1] < 0.6], [true, 2, two, true], at + ': a name on the line under the tools is renamed there: the field has that whole line and the header keeps its height')
+      await show(tag + '-heads-rename')
+    } else t.eq([e.field, e.lines, e.head, e.box[0] < 0.6, e.box[1] > 100], [true, 1, one, true, true], at + ': a name beside the tools is renamed there: the header keeps its one line')
+    await page.keyboard.press('Escape')
+    await until(page, () => !document.querySelector('[data-test="list-name-input"]'))
+  }
+  t.eq((await page.evaluate(headsLook)).rows.map((row) => [row.lines, row.head]), f.rows.map((row) => [row.lines, row.head]), at + ': after Escape every header is as it was')
+
+  // ---- in lanes: the headers are one row, as high as the highest; the first lane starts under it ----
+  await group('label')
+  const l = await page.evaluate(headsLook)
+  t.eq(l.bad, [], at + ', in lanes under a filter: ' + RULE)
+  t.eq([l.lanes.tall, l.lanes.heads, l.lanes.clear >= 8, l.lanes.onTop, l.rows.map((row) => row.lines), new Set(l.rows.map((row) => row.tools)).size], [true, [two], true, true, f.rows.map((row) => row.lines), 1], at + ', in lanes: every header is as high as one of two lines (' + two + ' px), with its tools on the first line; the header of the first lane lies ' + l.lanes.clear + ' px under them, and no header covers it')
+  t.eq([by(l)[2].cut, by(l)[2].lines, by(l)[2].count], [false, 2, '1 of 6'], at + ', in lanes: the name of 24 characters is whole there too, beside "5.75" and "1 of 6"')
+  await show(tag + '-heads-lanes')
+
+  // ---- forced colours: every edge is a line, and the lines take no room from the names ----
+  await page.emulateMedia({ forcedColors: 'active' })
+  await until(page, () => matchMedia('(forced-colors: active)').matches)
+  await twoFrames(page)
+  const fl = await page.evaluate(headsLook)
+  const edges = () => {
+    const edged = (el) => {
+      const cs = getComputedStyle(el)
+      return ['Top', 'Right', 'Bottom', 'Left'].every((side) => cs['border' + side + 'Style'] !== 'none' && parseFloat(cs['border' + side + 'Width']) >= 1) || (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 1)
+    }
+    const lanes = document.querySelector('[data-test="canvas"]').hasAttribute('data-lanes')
+    const open = Array.from(document.querySelectorAll('[data-test="list-column"]:not([data-collapsed])'))
+    return [open.every((el) => edged(lanes ? el.querySelector('.pf-list-head') : el)), Array.from(document.querySelectorAll('[data-test="list-foot-parts"]')).filter((el) => el.getClientRects().length).every((el) => !lanes || edged(el.parentNode))]
+  }
+  t.eq([fl.bad, fl.lanes.tall, fl.lanes.heads, fl.lanes.clear >= 8, fl.lanes.onTop, fl.rows.map((row) => [row.lines, row.cut, row.line])], [[], true, [two], true, true, l.rows.map((row) => [row.lines, row.cut, row.line])], at + ', in lanes in forced colours: the same headers, each name with the same room on the same line: ' + RULE)
+  t.eq(await page.evaluate(edges), [true, true], at + ', in lanes in forced colours: every header has an edge, and so has the bar under the last lane')
+  await show(tag + '-heads-lanes-forced')
+  await group('none')
+  const fp = await page.evaluate(headsLook)
+  t.eq([fp.bad, fp.lanes, fp.rows.map((row) => [row.lines, row.cut, row.head])], [[], null, f.rows.map((row) => [row.lines, row.cut, row.head])], at + ', in forced colours without lanes: the same headers as in the theme: ' + RULE)
+  await show(tag + '-heads-forced')
+  await page.emulateMedia({ forcedColors: null })
+
+  // ---- without the filter, in lanes ----
+  await page.evaluate(() => window.__ctx.state.set({ filter: null }))
+  await until(page, () => Array.from(document.querySelectorAll('[data-test="list-count"]')).every((el) => !el.textContent.includes(' of ')))
+  await group('label')
+  const pl = await page.evaluate(headsLook)
+  t.eq([pl.bad, pl.lanes.tall, pl.lanes.heads, pl.lanes.clear >= 8, pl.lanes.onTop, pl.rows.map((row) => [row.lines, row.cut])], [[], true, [two], true, true, h.rows.map((row) => [row.lines, row.cut])], at + ', in lanes without a filter: ' + RULE + '; the headers are one row of ' + two + ' px and the first lane starts under it')
 }
 
 try {

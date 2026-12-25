@@ -24,7 +24,10 @@
 // there also puts the card into that lane, in the same transaction (moveCards with lanePut). A lane that is folded has no
 // cells: its header takes the card (it is marked, and the gap is out of sight); so does the strip of a collapsed
 // list, at the height of the lane the pointer is in. The canvas scrolls up and down under the pointer there, and
-// a list is picked up as its header alone.
+// a list is picked up as its header alone. A lane can go while a card is in flight (its label or its member is
+// deleted elsewhere), and is still drawn then, since the canvas is not repainted during a drag: a drop into it is
+// a drag given up. Nothing is written, a note says why, and the repaint that follows the drop shows the lanes
+// that are left, the card where it was.
 import { laneDrop, lanePut } from './actions-canvas.js'
 import { moveCard, moveCards, moveList } from './actions.js'
 import { h, place } from './dom.js'
@@ -489,6 +492,10 @@ export function mountDrag(ctx, lists) {
   function dropInLane(was) {
     const at = was.at
     if (!at || at.lane === null) return
+    if (typeof was.rows.has === 'function' && !was.rows.has(at.lane)) {
+      ctx.layers.toast('That lane is gone.', { kind: 'note', key: 'drag-lane' }) // (see the head of this file)
+      return
+    }
     if (at.box && atHome(was) && was.ids.length === 1) return // let go where it was picked up: nothing happened
     const listId = at.listEl.getAttribute('data-id')
     if (!listId || !alive('list', listId)) return

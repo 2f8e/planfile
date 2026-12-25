@@ -111,8 +111,23 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
 /* ---- canvas and lists ---- */
 .pf-canvas { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--pf-scroll-board) transparent; user-select: none; -webkit-user-select: none; }
 .pf-list { flex: 0 0 var(--pf-list-w); width: var(--pf-list-w); max-height: 100%; display: flex; flex-direction: column; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); color: var(--pf-text); scroll-margin: 0 16px; }
-.pf-list-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 8px 2px 4px; cursor: grab; user-select: none; -webkit-user-select: none; }
-.pf-list-title { flex: 1; display: flex; min-width: 0; margin: 0; font: inherit; }
+/* The header of a list: its name, and at the right its tools (the parts of other modules, the count, the two
+   buttons). The name keeps its room first. Where it does not fit beside the tools it takes the line under them, the
+   whole width of the list, and only what does not fit there is cut (the whole name is its title). The tools stay
+   where they are in every list: on the first line, at the right. That is two lines at most, and a rule of the style
+   sheet alone: the header wraps upwards, so the name, which comes first for a reader and for the Tab key, is the
+   lower line. (A name broken into the narrow room beside the tools would be cut far sooner: under a filter that room
+   is 57 px in a list of 272, and "In progress" needs 90.) The lines are 32 px each and start at the top: 44 px for
+   one, 76 px for two. */
+.pf-list-head { flex: none; display: flex; flex-wrap: wrap-reverse; align-content: flex-end; align-items: center; gap: 0 4px; min-height: 44px; padding: 8px 8px 4px 4px; cursor: grab; user-select: none; -webkit-user-select: none; }
+@media (pointer: coarse) {
+  .pf-list-head { padding-top: 6px; padding-bottom: 2px; } /* (lines of 40 px there: 48 px for one, 88 px for two) */
+}
+.pf-list-title { flex: 1 1 auto; display: flex; min-width: 0; max-width: 100%; margin: 0; font: inherit; }
+/* the field a list is renamed in takes the place the name had: beside the tools, or the line of its own */
+.pf-list-title[data-edit] { flex-basis: 0; }
+.pf-list-title[data-edit="own"] { flex-basis: 100%; }
+.pf-list-tools { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; margin-left: auto; }
 .pf-list-name { max-width: 100%; padding: 6px 8px; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 600 14px/20px var(--pf-font); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .pf-list-name:hover { background: var(--pf-hover); }
 .pf-list-name-input { height: 32px; padding: 0 8px; font-weight: 600; }
@@ -129,6 +144,8 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
    is not there at all, and the foot is laid out as it always was. */
 .pf-list-parts { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 50%; height: 20px; overflow: hidden; color: var(--pf-muted); font: 500 12px/20px var(--pf-font); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pf-list-parts > * { flex: none; }
+/* in the header of an open list the parts have what the first line has left, and give way before the count and the buttons do */
+.pf-list:not([data-collapsed]) > .pf-list-head .pf-list-parts { flex: 0 1 auto; max-width: none; }
 .pf-list-foot:has(> .pf-list-parts:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .pf-list-foot:has(> .pf-list-parts:not([hidden])) > .pf-btn { flex: 1 1 0; width: auto; min-width: 0; }
 .pf-list-foot:has(> .pf-list-parts:not([hidden])) > .pf-composer { flex: 1 1 100%; min-width: 0; }
@@ -144,7 +161,9 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
    it lands at its end. ---- */
 .pf-list[data-collapsed] { cursor: pointer; transition: background-color 0.12s ease, box-shadow 0.12s ease; }
 .pf-list[data-collapsed] > .pf-cards, .pf-list[data-collapsed] > .pf-list-foot, .pf-list[data-collapsed] .pf-list-fold { display: none; }
-.pf-list[data-collapsed] > .pf-list-head { flex: 1 1 auto; min-height: 0; cursor: pointer; }
+.pf-list[data-collapsed] > .pf-list-head { flex: 1 1 auto; flex-wrap: nowrap; min-height: 0; cursor: pointer; }
+.pf-list[data-collapsed] .pf-list-title { flex: 1 1 0; }
+.pf-list[data-collapsed] .pf-list-tools { display: contents; }
 .pf-list[data-collapsed] .pf-list-open { display: grid; flex: none; }
 .pf-list[data-collapsed] .pf-count { margin: 0; }
 .pf-list[data-collapsed] .pf-list-parts { max-width: 100%; }
@@ -246,6 +265,10 @@ img.pf-cover { height: 96px; }
 .pf-canvas[data-lanes] > .pf-list::before { content: ""; grid-area: 1 / 1 / -1 / 2; align-self: start; position: sticky; top: 0; z-index: 2; height: calc(var(--pf-head-h) + 4px); margin-left: -12px; background: var(--pf-board); background-attachment: fixed; pointer-events: none; }
 .pf-canvas[data-lanes] > .pf-list:first-of-type::before { margin-left: -16px; }
 .pf-canvas[data-lanes] > .pf-list > .pf-list-head { grid-area: 1 / 1 / -1 / 2; align-self: start; position: sticky; top: 0; z-index: 3; height: var(--pf-head-h); border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
+/* A header of two lines (a name on the line under the tools): the row of the headers is as high as a rule says, so
+   the canvas is told when one of its open lists has such a header (data-tall, lists.js), and every header is that
+   high. One of a single line has it at the top, where the tools of the others are. */
+.pf-canvas[data-lanes][data-tall] { --pf-head-h: 76px; }
 .pf-canvas[data-lanes] > .pf-list > .pf-list-note { display: none; }
 .pf-canvas[data-lanes] > .pf-list > .pf-list-foot { grid-area: -2 / 1 / -1 / 2; padding: 0; }
 .pf-canvas[data-lanes] > .pf-list > .pf-list-foot:has(> .pf-list-parts:not([hidden])) { margin-top: calc(8px - var(--pf-lane-h)); padding: 6px 8px; border-radius: var(--pf-r-list); background: var(--pf-list); box-shadow: var(--pf-shadow-list); }
@@ -283,6 +306,12 @@ img.pf-cover { height: 96px; }
   .pf-canvas[data-lanes] > .pf-list[data-collapsed]::before { content: none; }
   .pf-canvas[data-lanes] > .pf-list[data-collapsed] > .pf-list-head { flex: 0 1 auto; height: auto; max-height: calc(100vh - 96px); border-radius: 0; background: none; box-shadow: none; }
   .pf-canvas[data-lanes] > .pf-list[data-collapsed] > .pf-list-head::before { content: ""; position: absolute; top: 0; right: 100%; width: 12px; height: calc(var(--pf-head-h) + 4px); background: var(--pf-board); background-attachment: fixed; pointer-events: none; }
+  /* So the header of a lane begins where the first open list does (where no list is open: at "Add another list").
+     From the left edge of the canvas its button would lie under the strips of the lists collapsed before that one,
+     and a strip would take the press meant for the lane. The style sheet finds that list itself: the one open list
+     that no open list comes before. (An engine that cannot tie one box to another leaves the header where it was.) */
+  .pf-canvas[data-lanes] > .pf-list:not([data-collapsed]):not(.pf-list:not([data-collapsed]) ~ .pf-list), .pf-canvas[data-lanes]:not(:has(> .pf-list:not([data-collapsed]))) > .pf-newlist { anchor-name: --pf-open; }
+  .pf-canvas[data-lanes] > .pf-lane { left: anchor(--pf-open left, 0px); }
 }
 .pf-canvas[data-lanes] > .pf-list[data-dragging] { border-radius: var(--pf-r-list); background: var(--pf-slot-board); }
 .pf-canvas[data-lanes] > .pf-list[data-dragging]::before { content: none; }
@@ -305,6 +334,7 @@ img.pf-cover { height: 96px; }
 }
 @media (pointer: coarse) {
   .pf-canvas[data-lanes] { --pf-head-h: 48px; --pf-lane-h: 52px; }
+  .pf-canvas[data-lanes][data-tall] { --pf-head-h: 88px; }
   .pf-lane, .pf-lane-btn { height: 40px; }
 }
 
@@ -470,10 +500,19 @@ img.pf-cover { height: 96px; }
   .pf-app .pf-btn, .pf-app .pf-input, .pf-app select, .pf-app textarea, .pf-app input[type="date"], .pf-app input[type="time"], .pf-app .pf-filter-field, .pf-app .pf-card, .pf-app .pf-list, .pf-app .pf-tick, .pf-app .pf-chip, .pf-app .pf-flag, .pf-app .pf-face, .pf-app .pf-cover, .pf-app .pf-count, .pf-app .pf-file, .pf-app .pf-banner, .pf-app .pf-pop, .pf-app .pf-sheet, .pf-app .pf-toast, .pf-app .pf-lab-swatch { border: 1px solid CanvasText; }
   .pf-app .pf-cell, .pf-app .pf-lane, .pf-app .pf-canvas[data-lanes] > .pf-list > .pf-list-head { border: 1px solid CanvasText; }
   .pf-app .pf-canvas[data-lanes] > .pf-list:not([data-collapsed]) { border: 0; } /* (in lanes a list is its header and its cells: each has its own border) */
+  .pf-app .pf-canvas[data-lanes] > .pf-list:not([data-collapsed]) > .pf-list-head { border: 0; outline: 1px solid CanvasText; outline-offset: -1px; } /* (the header is as high as a rule says there: its edge is drawn inside it and takes no room from its one line or two) */
+  .pf-app .pf-canvas[data-lanes] > .pf-list > .pf-list-foot:has(> .pf-list-parts:not([hidden])) { border: 1px solid CanvasText; } /* (the bar under the last lane) */
   .pf-app .pf-lane[data-drop] { outline: 3px solid Highlight; }
   .pf-app .pf-btn, .pf-app .pf-tick, .pf-app .pf-file, .pf-app .pf-lab-swatch { border-color: ButtonText; }
   .pf-app .pf-top > .pf-file { border-width: 1px; } /* (a finger's see-through border of 6 px would be painted whole) */
   .pf-app [aria-pressed="true"].pf-tick, .pf-app [aria-checked="true"].pf-tick, .pf-app [aria-checked="true"].pf-lab-swatch { border-width: 3px; }
+  /* The check mark of a tick that is not on is see-through by the colour the button hands down, and the system
+     paints that colour as text: every card looked ticked. The icon is given the see-through colour itself, which
+     the system leaves alone, under the pointer too, and its ring, a shadow in a colour of the theme, is left out:
+     the edge of the button is the circle, and it is empty until the card is done. That edge stands on the tile,
+     not on the face of a button: the colour of text. */
+  .pf-app .pf-tick:not([aria-pressed="true"]):not([aria-checked="true"]) .pf-i { color: transparent; box-shadow: none; }
+  .pf-app .pf-tick { border-color: CanvasText; }
   .pf-app input:focus, .pf-app select:focus, .pf-app textarea:focus { outline: 2px solid Highlight !important; outline-offset: -2px; }
   .pf-app .pf-more { height: 6px; border-style: dashed; border-color: CanvasText; border-radius: 0; }
   .pf-app .pf-more[data-edge="down"] { border-bottom-width: 4px; }

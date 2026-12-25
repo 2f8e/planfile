@@ -501,27 +501,45 @@ tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m
 - **The page.** The canvas carries `data-lanes="<key>"`. A lane has a header across the lists
   (`[data-test="lane"][data-lane]`, a child of the canvas, before the lists) with one button, `lane-fold` (the
   name, the colour as a dot; `aria-expanded`), and `lane-count`: the cards of the lane on the board ("2 of 5"
-  under a filter). Every open list has a cell for every lane that is not folded
+  under a filter). The name is one line, cut with an ellipsis where it is long; while it is cut, the whole of
+  it is the `title` of the name (`pf-lane-name`), a direction mark that it leaves open closed there (by
+  the canvas's own copy of `closedName`: rule 13 keeps the file module's out of its reach); a name that
+  fits has no title, and the button says "Fold this lane" all over. Every open
+  list has a cell for every lane that is not folded
   (`[data-test="lane-cell"][data-lane]`, `role="group"`, named after the lane) with its own `list-cards` box and
   its own "Add a card". The headers of the lists stay on top while the lanes scroll under them: in lanes the
-  canvas scrolls both ways and a list does not scroll by itself. A lane that shows no card is slim
+  canvas scrolls both ways and a list does not scroll by itself. They are one row, as high as a header of one
+  line, or of two while the canvas carries `data-tall` ("The header of a list", below); the first lane starts
+  8 px under it. A lane that shows no card is slim
   (`data-empty`) and still takes a drop. A folded lane (`data-folded`) is its header alone: its cards have no
   tile, and the header takes a drop. A collapsed list stays a strip through all the lanes (on a phone: its bar
-  on top, its column empty, and still a place the canvas comes to rest on). Tile parts, list parts, the filter,
+  on top, its column empty, and still a place the canvas comes to rest on). The headers of the lanes pass behind
+  a strip, so the header of a lane begins where the first open list does (where no list is open: at "Add
+  another list"): under the strips of the lists collapsed before that one its button could not be pressed. The
+  style sheet ties the header to that list by itself (`anchor-name` on the first open list, `anchor()` for the
+  left edge of `pf-lane`); nothing is counted or measured for it. A strip BETWEEN open lists still passes over
+  the name of a lane, which stays at the left edge while the board is scrolled sideways, for the 44 px of
+  travel the strip is wide. Tile parts, list parts, the filter,
   the counts and the card limit are what they are without lanes; "No matching cards" is not shown in lanes (the
   counts of the lanes say it). The rows are lined up by the style sheet alone, from three inline values
   that are worked out from counts (`grid-template-rows` and `grid-template-columns` on the canvas: how many lanes
   and lists there are; `grid-row-start` on headers and cells: which row): no paint measures anything.
 - **Adding.** "Add a card" of a cell makes its cards in that lane: `addCards(store, listId, titles, { now, each })`
   with the part's `put` in `each(t, id)`, one "Add card". `n` on a card opens the one of that card's cell;
-  `ctx.lists.openComposer(listId, laneId)`.
+  `ctx.lists.openComposer(listId, laneId)`. A card made from a template is NOT put (its button stands in the bar
+  under the last lane, one for each list, and names no lane): the card carries the labels and the members of its
+  template and is shown in the lane they give it.
 - **Dragging a card.** The gap stands in the cell under the pointer: the list nearest sideways, the lane whose row
   the pointer is in. A drop is ONE "Move card" (`moveCards`, with the part's `put` in `each`), so one Undo takes
   back the move and the label. In its list the card goes in front of the next card of that cell; at the end of
   the cell, right behind its last card, whatever cards of other lanes follow in the list; where the lane shows
   no card in that list (an empty cell, a folded lane, a strip), a card of that list keeps its place and one from
   another list goes to the end. Dropped where it was picked up, nothing is written. Near the upper and lower edge
-  the canvas scrolls under the pointer. A list is dragged by its header and moves through all the lanes.
+  the canvas scrolls under the pointer. A list is dragged by its header and moves through all the lanes. A lane
+  can go while a card is in flight (its label or its member is deleted elsewhere); the canvas is not repainted
+  during a drag, so the lane is still drawn. A drop into it, with a label lane and a member lane alike, is a drag
+  given up: nothing is written, the note "That lane is gone." says why, and the repaint that follows shows the
+  lanes that are left and the card where it was.
 - **Several cards as one.** When the card that is picked up is one of several that are selected, all of
   `ctx.selection.ids()` travel: the copy under the pointer carries `[data-test="drag-count"]` with their number
   (and `data-many`), the other tiles are taken out of the way (`data-away`), and they land together, in board
@@ -533,11 +551,38 @@ tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m
   lane the card goes into the next lane that is not folded (down: in front of the first card that lane shows in
   this list; up: behind its last; into an empty cell: the card keeps its place in the list), with the part's
   `put`, as one "Move card". Shift+Left and Shift+Right keep the lane, and the place in it. At the edge of the
-  board nothing happens. No new shortcut key.
+  board nothing happens. No new shortcut key. The card that moved is brought into view when the step is drawn, a
+  frame later, and has the keyboard if the keyboard is still on its tile then (or on nothing). After Tab the
+  keyboard stays where Tab took it: on a control of that card (its tick) the card still comes into view, anywhere
+  else nothing is done.
 - **For other modules.** `ctx.lists.lanes()` is null without a grouping, else
-  `{ key, ids, folded(laneId), of(card), put(t, cardId, laneId), shown(listId) }` (`shown`: the cards that list
-  shows, in order, as `[{ id, lane }]`). `ctx.lists.carry(cardId, listId, dy)` is the keyboard move above (null
-  without a grouping).
+  `{ key, ids, folded(laneId), has(laneId), of(card), put(t, cardId, laneId), shown(listId) }` (`shown`: the cards
+  that list shows, in order, as `[{ id, lane }]`; `has`: whether the part still gives that lane, asked at that
+  moment, where `ids` are the lanes of the last paint). `ctx.lists.carry(cardId, listId, dy)` is the keyboard
+  move above (null without a grouping).
+
+**The header of a list**, as built (`lists.js`, `board.css`; measured in `tests/browser/m8-sizes.test.mjs`, "list
+headers", and in the scenario "heads" of `m8-lanes`). The name keeps its room first.
+
+- The tools of a header (the parts of zone `head`, `list-count`, `list-collapse`, `list-menu`) stand in one box,
+  `pf-list-tools`, at the right end of the first line, at the same height in every list.
+- A name that fits beside them stands there: one line, 44 px (48 where a finger points: the buttons are 40 px).
+  A name that does not fit takes the line under them, from the left edge, the whole width of the list: two lines,
+  76 px (88). Only what does not fit on that line is cut, with an ellipsis; the whole name is the `title` of
+  `list-name`. A header is never more than two lines.
+- In a list of 272 px that line holds 244 px of text. As the tests measure it, "Waiting for the customer" (24
+  characters) needs 198 px: it is whole under a sum of estimates, "1 of 6" and the two buttons. Beside them a
+  name has 57 px there, which is why it is not broken into that room: two lines of it hold 113 px.
+- The field a list is renamed in takes the place the name had (`data-edit` on the `h2`: `own` for the line under
+  the tools, `beside`): nothing moves when it opens.
+- A collapsed list is laid out as before (on a strip and on the bar of a phone the box of the tools is no box:
+  `display: contents`).
+- All of it is the style sheet's: the header is a flex box that wraps upwards, so the name, first for a reader and
+  for the Tab key, is the lower line. Swimlanes alone need the script: there the headers are one row of the grid,
+  as high as a rule says (`--pf-head-h`), so the canvas carries `data-tall` while the name of an OPEN list stands
+  on its second line, and every header is then two lines high (one of a single line has it at the top). No paint
+  measures for it: a `ResizeObserver` on the names tells when one has moved to the other line.
+- In forced colours the edge of a header in lanes is an outline drawn inside it, which takes no room from its lines.
 
 **Who this browser is** (`me`) is interface state, set in the Members sheet ("This is me"), or by the name that is
 picked under "Who are you?", which the member picker of a card asks when "Assign to me" is pressed and this browser
@@ -585,7 +630,7 @@ decision; both `m8-comments` tests pin it.
   | `flag` | `card-flags` (the row of label chips) | a row that wraps, 20 px a line, 4 px apart | `pf-flag`: a pill 20 px high, 12 px bold, cut with an ellipsis at the width of the tile; `data-tone` `danger`, `warn` or `ok` |
   | `badge` | the row under the title | a row that wraps, 12 px text in the muted colour, 20 px a line | `pf-badge`, the box of the built-in badges (an `icon()` and a text) |
   | `face` | `card-faces` | the right end of the badge row; more faces than fit wrap, still at the right | `pf-face`: a circle of 24 px with one or two initials, `data-color` for a label colour; give it a `title` |
-  | `head` | `list-head-parts` | one line of 20 px between the name and the count, at most half the header: room for a number and a word. On a strip it is written top to bottom like the name (`pf-badge`, `pf-flag` and plain text turn with it), on the bar of a phone across | `pf-badge` |
+  | `head` | `list-head-parts` | one line of 20 px left of the count, on the first line of the header: room for a number and a word. It has what that line has left beside the count and the buttons and is cut beyond that; the wider it is, the sooner the name of the list takes the line under it ("The header of a list"). On a strip it is written top to bottom like the name (`pf-badge`, `pf-flag` and plain text turn with it), on the bar of a phone across | `pf-badge` |
   | `foot` | `list-foot-parts` | one line of 20 px at the right of "Add a card", at most half the foot; under the composer while that is open; alone in the foot of a read-only workspace | plain text, `pf-badge` |
 
   A part shows, it is not operated: a tile is one control (it opens the card) and the header is the handle of its

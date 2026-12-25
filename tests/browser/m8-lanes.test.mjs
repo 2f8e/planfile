@@ -7,7 +7,9 @@
 //   - the selection of cards is a stand-in of the shape docs/BOARD.md gives (the module that owns it is another
 //     owner's): it is put on the context after the canvas is mounted, as the real one is, and it notes every call;
 //   - a second lanes part ("kind") is a made-up one, mounted before the first paint through window.__parts;
-//   - "another tab" is store.tx from the page.
+//   - "another tab" is store.tx from the page;
+//   - `put` of the canvas's own label part is listened to by wrapping it in the page (scenario "template"): the
+//     canvas asks the part for it at every call.
 // The board context reaches the page through one line that this file adds to mountLists (the canvas's own entry
 // point) in the text of the built file it serves.
 import fs from 'node:fs'
@@ -205,6 +207,14 @@ function installReaders() {
     },
     count: (name) => all(name).length,
     visible: (name) => shown(one(name)),
+    /** The headers of the open lists: whether the canvas calls them tall, how high each is, how far under them the first lane starts, and whether its name can be pointed at. */
+    heads() {
+      const boxes = all('list-column').filter((el) => !el.hasAttribute('data-collapsed')).map((el) => el.querySelector('.pf-list-head').getBoundingClientRect())
+      const lane = one('lane')
+      const title = lane && lane.querySelector('.pf-lane-title').getBoundingClientRect()
+      const at = title && document.elementFromPoint(title.left + title.width / 2, title.top + title.height / 2)
+      return { tall: one('canvas').hasAttribute('data-tall'), high: boxes.map((box) => Math.round(box.height)), clear: lane ? Math.round(lane.getBoundingClientRect().top - Math.max(...boxes.map((box) => box.bottom))) : null, onTop: !!at && !!at.closest(q('lane')) }
+    },
     inView(cardId) {
       const el = document.querySelector(q('card-tile') + '[data-id="' + cardId + '"]')
       if (!el) return null
@@ -219,6 +229,19 @@ const B = (page, method, ...args) => page.evaluate(([m, a]) => window.__b[m](...
 const inPage = (page, fn, arg) => page.evaluate(fn, arg)
 const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false)
 const frames = (page, n = 2) => page.evaluate((count) => new Promise((resolve) => (function step(left) { left ? requestAnimationFrame(() => step(left - 1)) : resolve() })(count)), n)
+/** Hold back every animation frame the page asks for, until window.__go() lets them run (→ how many there were). */
+const hold = (page) =>
+  page.evaluate(() => {
+    const real = window.requestAnimationFrame
+    const held = []
+    window.requestAnimationFrame = (fn) => held.push(fn) + 1e9
+    window.__go = () => {
+      window.requestAnimationFrame = real
+      delete window.__go
+      for (const fn of held) real(fn)
+      return held.length
+    }
+  })
 
 /** Wait until __b[method](...args) gives `want`, then assert it, so that a failure says what was there instead. */
 async function see(page, method, args, want, name) {
@@ -984,6 +1007,43 @@ try {
     await d.press('Control+z', 'Control+z')
     await until(page, ([id, list]) => window.__b.where(id)[0] === list, [a5, alpha])
     await rows(page, 'undone twice, every card is back')
+
+    // Tab right after the key. The paint that follows the step comes a frame later and brings the card into view; it
+    // must leave the keyboard where Tab has taken it since: one Tab on (the tick of the same card) or three (another
+    // control altogether). The frames are held back, so that Tab is sure to come before that paint. In lanes, where
+    // the canvas moves the card, and on the plain board, where the keys module does and never did otherwise.
+    const tiles = (list) => Array.from(document.querySelectorAll('[data-test="list-column"][data-id="' + list + '"] [data-test="card-tile"]')).map((el) => el.getAttribute('data-id')).join()
+    const tabbing = async (where, times) => {
+      await d.card(a1).focus()
+      for (let i = 0; i < times; i++) await d.press('Tab')
+      const next = await B(page, 'focus')
+      await d.card(a1).focus()
+      await log(page)
+      const stood = await B(page, 'order', alpha)
+      const shown = await inPage(page, tiles, alpha)
+      await hold(page)
+      await d.press('Shift+ArrowUp')
+      for (let i = 0; i < times; i++) await d.press('Tab')
+      const early = [await B(page, 'focus'), (await B(page, 'order', alpha)).join() !== stood.join(), (await inPage(page, tiles, alpha)) === shown]
+      const held = await inPage(page, () => window.__go())
+      await until(page, ([list, was]) => Array.from(document.querySelectorAll('[data-test="list-column"][data-id="' + list + '"] [data-test="card-tile"]')).map((el) => el.getAttribute('data-id')).join() !== was, [alpha, shown])
+      await frames(page, 3)
+      t.eq(
+        [early, await B(page, 'focus'), (await inPage(page, tiles, alpha)) !== shown, await log(page), held > 0, next !== null && next.join() !== ['card-tile', a1, where === 'in lanes' ? bug : null].join()],
+        [[next, true, true], next, true, ['local:Move card'], true, true],
+        where + ', Tab pressed ' + (times === 1 ? 'once' : times + ' times') + ' before the paint that follows Shift+Up: the card has moved and is drawn in its new place, and the keyboard is still on the control Tab went to (' + (next && next[0]) + '), not back on the card',
+      )
+      await d.card(a1).focus()
+      await d.press('Control+z')
+      await until(page, ([list, want, was]) => window.__b.order(list).join() === want && Array.from(document.querySelectorAll('[data-test="list-column"][data-id="' + list + '"] [data-test="card-tile"]')).map((el) => el.getAttribute('data-id')).join() === was, [alpha, stood.join(), shown])
+    }
+    await tabbing('in lanes', 1)
+    await tabbing('in lanes', 3)
+    await rows(page, 'each of those steps is undone')
+    await group(page, null)
+    await until(page, () => !document.querySelector('[data-test="canvas"]').hasAttribute('data-lanes') && window.__b.count('lane') === 0)
+    await tabbing('on the plain board', 1)
+    await tabbing('on the plain board', 3)
     t.eq([await errors(page), page.errors], [[], []], 'no error in all of this')
   })
 
@@ -1018,6 +1078,38 @@ try {
     await d.press('Control+z', 'Control+z')
     await until(page, (id) => window.__b.labels(id).join() === 'Docs', a3)
     await rows(page, 'undone twice, the card is back in its lane')
+    // … and with Tab pressed before the steps are drawn (the frames are held back): the keyboard is on the tick of
+    // that card by then and stays there, and the card still comes into view. Here it goes from the last lane, at the
+    // foot of the board, up into the first one, which is out of sight above: seven steps.
+    const whole = await B(page, 'order', alpha)
+    await inPage(page, () => (document.querySelector('[data-test="canvas"]').scrollTop = 1e6))
+    await until(page, () => window.__b.scroll().top >= window.__b.scroll().max - 1)
+    await d.card(a4).focus()
+    await until(page, (id) => window.__b.inView(id) === true, a4)
+    await log(page)
+    await hold(page)
+    await d.press('Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Shift+ArrowUp', 'Tab')
+    const tabbed = [await B(page, 'focus'), await B(page, 'labels', a4), await B(page, 'inView', a4)]
+    const stoodAt = (await B(page, 'scroll')).top
+    await inPage(page, () => window.__go())
+    await rows(page, 'the steps are drawn once the frames run')
+    await until(page, (id) => window.__b.inView(id) === true, a4)
+    await frames(page, 3)
+    const clear = await inPage(page, () => {
+      const at = document.activeElement.getBoundingClientRect()
+      const c = document.querySelector('[data-test="canvas"]').getBoundingClientRect()
+      const bar = document.querySelector('[data-test="list-column"] .pf-list-head').getBoundingClientRect()
+      return at.top >= bar.bottom && at.bottom <= c.bottom && at.left >= c.left && at.right <= c.right
+    })
+    t.eq(
+      [tabbed, await B(page, 'focus'), await B(page, 'inView', a4), clear, (await B(page, 'scroll')).top < stoodAt, await B(page, 'order', alpha), (await log(page)).join()],
+      [[['card-done', a4, 'none'], ['Bug'], true], ['card-done', a4, bug], true, true, true, [a1, a2, a3, a5, a6, a7, a4], Array(7).fill('local:Move card').join()],
+      'Tab pressed before the steps are drawn leaves the keyboard on the tick of the card, and the card is still brought into view with it: carried from the last lane into the first, which was out of sight, the board has scrolled up and the tick is in sight, clear of the list headers',
+    )
+    await d.card(a4).focus()
+    await d.press('Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z')
+    await until(page, ([id, list, want]) => window.__b.labels(id).length === 0 && window.__b.order(list).join() === want, [a4, alpha, whole.join()])
+    await rows(page, 'undone seven times, the card is back in its lane')
     // the pointer: near the lower edge the board scrolls under a card in flight
     await inPage(page, () => (document.querySelector('[data-test="canvas"]').scrollTop = 0))
     await until(page, () => window.__b.scroll().top === 0)
@@ -1096,12 +1188,112 @@ try {
     await outside(page, (tx, list) => tx.remove(list), beta)
     await rows(page, 'a list deleted elsewhere leaves with all its cells')
     // a card is in flight when its lane is deleted
+    await log(page)
     await d.pick(a6)
     await d.carry(d.aim.cell(delta, bug))
     await outside(page, (tx, label) => tx.remove(label), bug)
     await page.mouse.up()
-    await rows(page, 'a drop into a lane that was deleted meanwhile moves the card and gives it no label: the rows hold what the store holds')
-    t.eq([await B(page, 'where', a6), await B(page, 'labels', a6).then((l) => l.filter((x) => x !== '(gone)')), await errors(page), page.errors], [[delta, 2], ['Feature'], [], []], 'the card is in the list it was dropped in, its own label untouched; no error')
+    await rows(page, 'a drop into a lane that was deleted meanwhile is a drag given up: the rows hold what the store holds')
+    t.eq(
+      [await B(page, 'where', a6), await B(page, 'labels', a6).then((l) => l.filter((x) => x !== '(gone)')), (await B(page, 'toasts')).filter((x) => x[1] === 'That lane is gone.'), (await log(page)).filter((x) => x.startsWith('local:') && x !== 'local:outside'), await errors(page), page.errors],
+      [[alpha, 4], ['Feature'], [['note', 'That lane is gone.']], [], [], []],
+      'the card is back in its list where it was, its own label untouched; a note says "That lane is gone." and nothing was written but the deletion itself (which this test makes in the page); no error',
+    )
+  })
+
+  // =================================================================================================================
+  // The headers of the lists are one row in lanes: as high as one line, or as two when a name has no room beside
+  // the tools of its list and takes the line under them. The first lane starts under that row, whichever it is.
+  // =================================================================================================================
+  await scenario('heads', async () => {
+    b.server.put('/m8-lanes-heads.html', fx.text)
+    const page = await open(await b.newContext(desk), '/m8-lanes-heads.html')
+    const d = drive(page)
+    await page.waitForSelector(q('list-column'))
+    const LONG = 'Waiting for the customer' // 24 characters: more than a header has beside its count and its two buttons
+    const name = (id) => d.list(id).locator(q('list-name'))
+    const tall = (on) => until(page, (want) => window.__b.heads().tall === want, on)
+    await d.T('lanes-button').click()
+    await page.locator(q('lanes-by-label')).click()
+    await until(page, () => window.__b.count('lane') === 5)
+    await frames(page)
+    t.eq(await B(page, 'heads'), { tall: false, high: [44, 44, 44, 44], clear: 8, onTop: true }, 'while every name fits beside its tools the headers of the lists are a row of 44 px, and the first lane starts 8 px under it')
+    await log(page)
+
+    // by the keyboard: the name of a list is made longer than the room beside its tools
+    await name(alpha).focus()
+    await d.press('Enter')
+    await until(page, () => document.activeElement && document.activeElement.getAttribute('data-test') === 'list-name-input')
+    await page.keyboard.type(LONG)
+    await d.press('Enter')
+    await tall(true)
+    await frames(page)
+    t.eq([await B(page, 'heads'), await name(alpha).textContent(), await name(alpha).evaluate((el) => [el.scrollWidth <= el.clientWidth, el.title]), await log(page)], [{ tall: true, high: [76, 76, 76, 76], clear: 8, onTop: true }, LONG, [true, LONG], ['local:Rename list']], 'a list is renamed to a name of 24 characters: it is shown whole, on the line under the tools, and the row of the headers is 76 px for every list; the first lane starts 8 px under it and no header covers its name; one transaction')
+    t.eq(await inPage(page, (id) => {
+      const col = document.querySelector('[data-test="list-column"][data-id="' + id + '"]')
+      const [head, cell, canvas] = [col.querySelector('.pf-list-head').getBoundingClientRect(), col.querySelector('[data-test="lane-cell"]').getBoundingClientRect(), document.querySelector('[data-test="canvas"]')]
+      const pad = parseFloat(getComputedStyle(canvas).scrollPaddingTop)
+      return [cell.top >= head.bottom + 40, Math.round(pad - head.height)]
+    }, alpha), [true, 44], 'the cells of the first lane start under the header of the lane, and what the canvas keeps clear when it scrolls to a card is that row and the header of a lane')
+    await d.press('Control+z')
+    await tall(false)
+    await frames(page)
+    t.eq([await B(page, 'heads'), await name(alpha).textContent(), await log(page)], [{ tall: false, high: [44, 44, 44, 44], clear: 8, onTop: true }, 'Alpha', ['undo:Rename list']], 'Undo: the name is short again and the row of the headers is 44 px again')
+
+    // from outside: another tab renames a list
+    await outside(page, (tx, [id, text]) => tx.update(id, { name: text }), [delta, LONG])
+    await tall(true)
+    await frames(page)
+    t.eq([await B(page, 'heads'), await name(delta).textContent()], [{ tall: true, high: [76, 76, 76, 76], clear: 8, onTop: true }, LONG], 'a list renamed from outside: the row of the headers follows')
+    // that list is collapsed: a strip has no header of two lines
+    await d.list(delta).locator(q('list-collapse')).click()
+    await tall(false)
+    await frames(page)
+    t.eq(await B(page, 'heads'), { tall: false, high: [44, 44, 44], clear: 8, onTop: true }, 'the list with the long name is collapsed: the headers of the open lists are a row of 44 px again')
+    await name(delta).click()
+    await tall(true)
+    await frames(page)
+    t.eq((await B(page, 'heads')).high, [76, 76, 76, 76], 'and expanded again: 76 px')
+    // without lanes every header is as high as its own lines, and the canvas says nothing
+    await d.T('lanes-button').click()
+    await page.locator(q('lanes-by-none')).click()
+    await until(page, () => window.__b.count('lane') === 0)
+    await frames(page)
+    t.eq([await B(page, 'heads'), (await B(page, 'plain')).attrs], [{ tall: false, high: [44, 44, 76, 44], clear: null, onTop: false }, ['class', 'data-can-open', 'data-test', 'tabindex']], 'without lanes a header is as high as its own lines (the long name: 76 px, the others 44), and the canvas carries no mark of it')
+    t.eq([await errors(page), page.errors], [[], []], 'nothing complained')
+  })
+
+  // =================================================================================================================
+  // A card made from a template while the board is grouped: it is not put. It carries the labels of its template
+  // and is shown where they say.
+  // =================================================================================================================
+  await scenario('template', async () => {
+    b.server.put('/m8-lanes-template.html', fx.text)
+    const page = await open(await b.newContext(tall), '/m8-lanes-template.html')
+    const d = drive(page)
+    await page.waitForSelector(q('list-column'))
+    const tpl = await outside(page, (tx, [list, labels]) => tx.create('card', { list, title: 'Release checklist', labels, template: true }), [delta, [feature, docs]])
+    await d.T('lanes-button').click()
+    await page.locator(q('lanes-by-label')).click()
+    await until(page, () => window.__b.count('lane') === 5)
+    await inPage(page, () => {
+      const part = window.__ctx.parts.lanes.find((one) => one.key === 'label')
+      const put = part.put
+      window.__puts = []
+      part.put = (t, cardId, laneId) => (window.__puts.push(laneId), put.call(part, t, cardId, laneId))
+    })
+    // (the listening works: "Add a card" in a cell puts its card)
+    await d.cell(alpha, docs).locator(q('composer-open')).click()
+    await page.keyboard.type('Typed in Docs')
+    await d.press('Enter', 'Escape')
+    await until(page, (id) => window.__b.order(id).length === 8, alpha)
+    t.eq(await inPage(page, () => window.__puts.splice(0)), [docs], '(put of the label part is listened to: "Add a card" in the cell of a lane calls it once, with that lane)')
+    await log(page)
+    await d.list(alpha).locator(q('template-open')).click()
+    await page.waitForSelector(q('template-picker'))
+    await page.locator(q('template-row') + '[data-id="' + tpl + '"] ' + q('template-pick')).click()
+    await until(page, ([list, lane]) => window.__b.grid().cells[list][lane].length === 3, [alpha, feature])
+    t.eq([await inPage(page, () => window.__puts), (await B(page, 'cards', alpha)).filter((card) => card[0] === 'Release checklist'), (await B(page, 'grid')).cells[alpha][feature].length, await log(page), await errors(page)], [[], [['Release checklist', ['Feature', 'Docs']]], 3, ['local:Create card from template'], []], 'X9: a card made from a template while the board is grouped is not put: put of the lanes part is not called, the card has the labels of its template and is shown in the lane they give it (the first of them), in the list whose button was pressed; one transaction')
   })
 
   // =================================================================================================================
@@ -1154,6 +1346,153 @@ try {
     await frames(page, 3)
     t.eq([await B(page, 'count', 'lane'), await errors(page)], [0, [['error', 'Part of the board could not be shown (kind): no lanes today']]], 'a part that throws gives no lanes: the board is drawn without grouping, and one toast names the part, once')
     t.eq(page.errors, [], 'nothing reached the console')
+  })
+
+  // =================================================================================================================
+  // A lane that goes while a card is in flight: its label, or its member, is deleted in a second tab on the same
+  // file (a real page of the same browser, which is told what to delete and to save; this tab hears it through the
+  // file). The canvas is not repainted during a drag, so the lane is still drawn: a drop into it is a drag given up.
+  // =================================================================================================================
+  await scenario('lane gone', async () => {
+    for (const [key, gone, word] of [['label', docs, 'label'], ['member', bob, 'member']]) {
+      const name = 'm8-lanes-gone-' + key + '.html'
+      b.server.put('/' + name, fx.text)
+      const ctx = await b.newContext(tall)
+      const page = await open(ctx, '/' + name)
+      await page.waitForSelector(q('list-column'))
+      await inPage(page, async (file) => {
+        await window.__t.seed(file, await (await fetch(location.href)).text())
+        await window.__t.link(file)
+        await window.__t.saved()
+      }, name)
+      const other = await open(ctx, '/' + name)
+      await inPage(other, async (file) => {
+        await window.__t.link(file)
+        await window.__t.saved()
+      }, name)
+      await page.bringToFront() // the tab under test is the one in front: a tab behind gets one frame a second
+      const d = drive(page)
+      const drawn = () => inPage(page, () => Array.from(document.querySelectorAll('[data-test="lane"]'), (el) => el.getAttribute('data-lane')))
+      const flight = () => inPage(page, () => [document.querySelectorAll('[data-test="drag-ghost"]').length, document.querySelectorAll('.pf-card[data-dragging]').length])
+      await group(page, key)
+      await until(page, ([k, id]) => document.querySelector('[data-test="canvas"]').getAttribute('data-lanes') === k && !!document.querySelector('[data-test="lane"][data-lane="' + id + '"]'), [key, gone])
+      const before = await drawn()
+      const stood = await B(page, 'order', alpha)
+      const home = await B(page, 'where', a4)
+      // both tabs hold what the file holds
+      await inPage(page, () => window.__t.saved())
+      const held = await inPage(page, () => window.planfile.store.contentKey())
+      await inPage(other, async (k) => {
+        await window.__t.until(() => window.planfile.store.contentKey() === k, 20000, 'the other tab holds what the file holds')
+        await window.__t.saved()
+      }, held)
+      await log(page)
+      // the card is picked up and held over the cell of that lane in another list
+      await d.pick(a4)
+      await d.carry(d.aim.cell(beta, gone))
+      const gap = await B(page, 'gap')
+      // the other tab deletes the label (the member) and saves; this tab looks at its file once a second
+      await inPage(other, async (id) => {
+        window.planfile.store.tx('In the other tab', (tx) => tx.remove(id))
+        await window.planfile.file.saveNow()
+      }, gone)
+      const heard = await until(page, (id) => !window.planfile.store.get(id), gone, 20000)
+      await frames(page, 3)
+      t.eq(
+        [gap.slice(0, 2), heard, await flight(), await drawn(), (await B(page, 'gap')).slice(0, 2)],
+        [[beta, gone], true, [1, 1], before, [beta, gone]],
+        'a card is in flight over a ' + word + ' lane when that ' + word + ' is deleted in a second tab: the drag goes on, and the lane is still drawn under it (the canvas is not repainted during a drag)',
+      )
+      await page.mouse.up()
+      await until(page, (id) => !document.querySelector('.pf-card[data-dragging]') && !document.querySelector('[data-test="lane"][data-lane="' + id + '"]'), gone)
+      await until(page, (id) => !!document.querySelector('[data-test="list-column"] [data-test="lane-cell"][data-lane="none"] [data-test="card-tile"][data-id="' + id + '"]'), a4)
+      const wrote = (await log(page)).filter((entry) => entry.startsWith('local:') || entry.startsWith('undo:') || entry.startsWith('redo:'))
+      const cell = await inPage(page, (id) => {
+        const tile = document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')
+        const at = tile && tile.closest('[data-test="lane-cell"]')
+        return at ? [at.closest('[data-test="list-column"]').getAttribute('data-id'), at.getAttribute('data-lane')] : null
+      }, a4)
+      t.eq(
+        [await B(page, 'toasts'), wrote, [await B(page, 'order', alpha), await B(page, 'order', beta)], await B(page, 'where', a4), cell, await drawn(), await flight(), await inPage(page, () => document.querySelectorAll('.pf-sheet, .pf-pop').length)],
+        [[['note', 'That lane is gone.']], [], [stood, [b1, b2, b3]], home, [alpha, 'none'], before.filter((id) => id !== gone), [0, 0], 0],
+        'let go over a ' + word + ' lane that is gone, the drag is given up: a note says "That lane is gone.", nothing is written, the card is back in its list where it was, the lanes that are left are drawn, and the release opens nothing',
+      )
+      t.eq([await errors(page), page.errors, other.errors], [[], [], []], 'no error in either tab (' + word + ' lane)')
+    }
+  })
+
+  // =================================================================================================================
+  // A list collapsed to a strip goes through all the lanes, and the headers of the lanes pass behind it. With the
+  // FIRST list collapsed the button of every lane lay under that strip, and the strip took the press meant for it
+  // (a finding of the sizes side). The header of a lane begins where the first open list does. A real pointer
+  // presses the arrow of a lane: with one strip before the open lists, with three, and with no list open at all.
+  // =================================================================================================================
+  await scenario('strip', async () => {
+    b.server.put('/m8-lanes-strip.html', fx.text)
+    const page = await open(await b.newContext(tall), '/m8-lanes-strip.html')
+    const d = drive(page)
+    await page.waitForSelector(q('list-column'))
+    await group(page, 'label')
+    await until(page, () => window.__b.count('lane') === 5)
+    await frames(page)
+    /**
+     * Every lane header: how far from the left edge of the list `from` (null: of "Add another list") it begins,
+     * what a pointer meets at the middle of its arrow, and how many strips lie over its button.
+     */
+    const look = (from) =>
+      inPage(page, (id) => {
+        const first = id ? document.querySelector('[data-test="list-column"][data-id="' + id + '"]') : document.querySelector('.pf-newlist')
+        const strips = Array.from(document.querySelectorAll('[data-test="list-column"][data-collapsed]'), (el) => el.getBoundingClientRect())
+        return Array.from(document.querySelectorAll('[data-test="lane"]'), (lane) => {
+          const btn = lane.querySelector('[data-test="lane-fold"]')
+          const [r, a, n] = [lane.getBoundingClientRect(), btn.querySelector('svg').getBoundingClientRect(), btn.getBoundingClientRect()]
+          const [x, y] = [a.left + a.width / 2, a.top + a.height / 2]
+          const met = document.elementFromPoint(x, y)
+          return { lane: lane.getAttribute('data-lane'), x, y, start: Math.round((r.left - first.getBoundingClientRect().left) * 10) / 10, met: met && btn.contains(met) ? 'lane-fold' : met ? met.getAttribute('data-test') || met.getAttribute('class') : null, under: strips.filter((s) => n.left < s.right && n.right > s.left).length }
+        })
+      }, from)
+    const clear = (seen) => seen.map((one) => [one.start, one.met, one.under])
+    const CLEAR = Array(5).fill([0, 'lane-fold', 0])
+    const strips = () => inPage(page, () => Array.from(document.querySelectorAll('[data-test="list-column"]'), (el) => el.hasAttribute('data-collapsed')))
+    const collapse = async (id) => {
+      await d.list(id).locator(q('list-collapse')).click()
+      await until(page, (listId) => window.__b.col(listId).collapsed, id)
+      await frames(page)
+    }
+    /** A real pointer presses the middle of the arrow of the lane, wherever that is and whatever lies there. */
+    const arrow = async (laneId, from, expanded) => {
+      const at = (await look(from)).find((one) => one.lane === laneId)
+      await page.mouse.click(at.x, at.y)
+      await until(page, ([id, want]) => window.__b.lane(id).expanded === want, [laneId, expanded])
+      await frames(page)
+      return [(await B(page, 'lane', laneId)).expanded, await B(page, 'state', 'lanesFolded'), await strips(), await log(page)]
+    }
+
+    t.eq([await strips(), clear(await look(alpha))], [[false, false, true, false, false], CLEAR], 'while the first list is open the header of every lane begins at its left edge; the strip of the third list lies over no lane button, and a pointer on an arrow meets the button')
+    await log(page)
+
+    await collapse(alpha)
+    t.eq([await strips(), clear(await look(beta)), await log(page)], [[true, false, true, false, false], CLEAR, ['local:Collapse list']], 'the first list is collapsed: the header of every lane begins at the left edge of the second list, beside the strip; the strip lies over no lane button, and a pointer on an arrow meets the button')
+    t.eq(await arrow(feature, beta, 'false'), ['false', { [board]: ['label:' + feature] }, [true, false, true, false, false], []], 'a real press on the arrow of a lane folds it: the strip of the first list does not take the press (the list stays collapsed, nothing is written)')
+    t.eq(await arrow(feature, beta, 'true'), ['true', { [board]: [] }, [true, false, true, false, false], []], 'and a second press unfolds it')
+
+    await collapse(beta)
+    t.eq([await strips(), clear(await look(delta)), await log(page)], [[true, true, true, false, false], CLEAR, ['local:Collapse list']], 'the first three lists collapsed: the header of every lane begins at the left edge of the fourth, beside the three strips')
+    t.eq([await arrow('none', delta, 'false'), await arrow('none', delta, 'true')].map((got) => [got[0], got[2], got[3]]), [['false', [true, true, true, false, false], []], ['true', [true, true, true, false, false], []]], 'a real press on the arrow of the last lane folds it there, and a second one unfolds it: no strip takes the press')
+
+    await collapse(delta)
+    await collapse(epsilon)
+    t.eq([await strips(), clear(await look(null))], [[true, true, true, true, true], CLEAR], 'every list collapsed: the header of every lane begins where "Add another list" does, beside the five strips')
+    t.eq((await arrow(bug, null, 'false')).slice(0, 3), ['false', { [board]: ['label:' + bug] }, [true, true, true, true, true]], 'and a real press on an arrow folds the lane there too')
+    await arrow(bug, null, 'true')
+    await log(page)
+
+    // a press on the strip is still what expands the list, and the headers are back at the left edge
+    await d.list(alpha).locator(q('list-name')).click()
+    await until(page, (listId) => !window.__b.col(listId).collapsed, alpha)
+    await frames(page)
+    t.eq([await strips(), clear(await look(alpha)), await log(page)], [[false, true, true, true, true], CLEAR, ['local:Expand list']], 'the first list is expanded by a press on its strip: the header of every lane begins at its left edge again')
+    t.eq([await errors(page), page.errors], [[], []], 'nothing complained')
   })
 
   // =================================================================================================================
@@ -1220,6 +1559,28 @@ try {
       return [top.scrollWidth <= top.clientWidth, document.documentElement.scrollWidth <= window.innerWidth]
     })
     t.eq(fits, [true, true], 'the top bar and the page are no wider than the screen')
+    // a lane whose name is longer than its header: cut with an ellipsis, and whole in the title of the name
+    const LONGNAME = 'A label with a name far longer than a phone is wide \u202eabc' // (a label name holds 60 characters at most)
+    const tips = () =>
+      inPage(page, (ids) => ids.map((id) => {
+        const lane = document.querySelector('[data-test="lane"][data-lane="' + id + '"]')
+        const name = lane.querySelector('.pf-lane-name')
+        return [name.scrollWidth > name.clientWidth, name.getAttribute('title'), getComputedStyle(name).textOverflow, lane.querySelector('[data-test="lane-fold"]').getAttribute('title')]
+      }), [feature, bug])
+    const titled = (id, yes) => until(page, ([lane, want]) => document.querySelector('[data-test="lane"][data-lane="' + lane + '"] .pf-lane-name').hasAttribute('title') === want, [id, yes])
+    const short = await tips()
+    await outside(page, (tx, [id, name]) => tx.update(id, { name }), [feature, LONGNAME])
+    await titled(feature, true)
+    const long = await tips()
+    await outside(page, (tx, id) => tx.update(id, { name: 'Feature' }), feature)
+    await titled(feature, false)
+    const FITS = [false, null, 'ellipsis', 'Fold this lane']
+    t.eq(
+      [short, long, await tips()],
+      [[FITS, FITS], [[true, LONGNAME + '\u202c', 'ellipsis', 'Fold this lane'], FITS], [FITS, FITS]],
+      'a lane name that is cut with an ellipsis is whole in the title of the name, with the direction mark it leaves open closed; a name that fits has no title, before and after; the button says "Fold this lane" throughout',
+    )
+    await rows(page, 'the label has its name again')
     const lefts = async () => [(await B(page, 'row', bug))[0][0], (await B(page, 'row', 'none'))[0][0], (await B(page, 'col', alpha)).left, (await B(page, 'lane', bug)).top < (await B(page, 'lane', 'none')).top]
     const start = await lefts()
     t.ok(start[0] === start[1] && start[0] === start[2] && start[3], 'X9: the lanes are stacked, each cell under the header of its list', JSON.stringify(start))
