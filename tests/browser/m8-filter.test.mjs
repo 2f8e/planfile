@@ -878,7 +878,9 @@ try {
       const stale = await open(await wide(), url, { init: parts + remembered({ filter }) })
       await see(stale, 'shown', [], ALL, 'remembered: ' + name + ': every card is shown')
       await see(stale, 'filter', [], null, name + ': what is remembered is put right (null)')
-      t.eq([await B(stale, 'control'), await B(stale, 'counts')], [OFF, ['5', '2', '1']], name + ': nothing is marked as on, and the lists count as they do without a filter')
+      // (What is remembered is put right before the first paint is over: the heads are read when they are painted.)
+      await see(stale, 'counts', [], ['5', '2', '1'], name + ': the lists count as they do without a filter')
+      t.eq(await B(stale, 'control'), OFF, name + ': and nothing is marked as on')
     }
     t.eq(await wrote(p), [[], 0], 'putting the remembered filter right changed nothing in the workspace')
   })

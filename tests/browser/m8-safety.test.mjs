@@ -723,7 +723,7 @@ function installPage() {
    * After the merge. The other copy had moved every label name and every description on by one entry, renamed the
    * workspace and the board, and made a board of its own with every entry in every field.
    */
-  W.merged = (fx, names) => {
+  W.merged = async (fx, names) => {
     const out = findings()
     const n = corpus().length
     if (store().problems.length) out.say(store().problems.length + ' problems')
@@ -748,6 +748,8 @@ function installPage() {
     out.add('merged workspace name', val('ws', 'name'), fit(at(names[0]), 200))
     out.add('merged board name', val(fx.board, 'name'), fit(at(names[1]), 200))
     out.add('merged board description', val(fx.board, 'desc'), corpus()[at(names[2])].text)
+    // (the bar and the title of the page follow with the next paint: they are read when it has come)
+    await until(() => one('brand').textContent === val('ws', 'name'), 'the bar to show the merged name', 4000).catch(() => null)
     out.add('workspace in the bar', one('brand').textContent, val('ws', 'name'))
     out.add('page title', document.querySelector('title').textContent, one('board-name').textContent + ' \u00b7 ' + val('ws', 'name'))
     return out
@@ -1076,6 +1078,8 @@ function installPage() {
       out.add(name + ', title of the file', title.text, want.toWellFormed())
       if (/[<>"]/.test(title.raw)) out.say(name + ': the title element of the file holds a raw <, > or quote')
       if (text.split('</scr' + 'ipt>').length !== 3 || text.slice(0, text.indexOf('<style')).split('<title>').length !== 2) out.say(name + ': the file has more script ends or titles than it should')
+      // (the bar and the title of the page follow with the next paint: they are read when it has come)
+      await until(() => one('brand').textContent === want, 'the bar to show the name', 4000).catch(() => null)
       out.add(name + ', page title', document.querySelector('title').textContent, val(fx.board, 'name') + ' \u00b7 ' + want)
       out.add(name + ', brand', one('brand').textContent, want)
     }

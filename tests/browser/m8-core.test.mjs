@@ -658,7 +658,8 @@ try {
     let late = null
     await drag(await center(card(moved)), await center(list(c)), async () => {
       await inPage(page, (id) => window.planfile.store.tx('Archived elsewhere', (tx) => tx.update(id, { archived: true })), moved)
-      await page.waitForTimeout(150)
+      // (the canvas takes the card away with its next paint: what is left of the drag is read then)
+      await page.waitForFunction((id) => !document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), moved)
       late = [await B(page, 'count', 'drag-ghost'), await inPage(page, () => document.querySelectorAll('[data-dragging]').length), await B(page, 'card', moved)]
     })
     await page.waitForTimeout(150)
@@ -922,7 +923,9 @@ try {
       t.eq([await B(p, 'text', 'draft-restore'), await B(p, 'text', 'draft-discard'), (await B(p, 'titles', first)).includes('Written before the reload')], ['Restore', 'Discard', false], button + ': it offers Restore and Discard, and nothing was restored unasked')
       await p.locator(q(button)).click()
       await see(p, 'banners', [], ['banner-connect'], button + ': afterwards the draft banner is gone')
-      await p.waitForTimeout(150)
+      // (a card that comes back is on the canvas with its next paint; that none comes back is seen by waiting)
+      if (kept) await until(p, (id) => window.__b.titles(id).includes('Written before the reload'), first)
+      else await p.waitForTimeout(150)
       t.eq((await B(p, 'titles', first)).includes('Written before the reload'), kept, button + (kept ? ': the card written before the reload is back' : ': the card stays away'))
     }
   })

@@ -1601,6 +1601,7 @@ try {
     await there(b2, { due: day(8) + 'T12:00', start: day(6), recur: { unit: 'day', every: 1 } })
     t.eq(await hold(b2, { estimate: 5, due: day(8) + 'T12:00', start: day(6) }), [true, true, true], 'X11: [tab] an estimate is typed here and saved, and the other tab, which has not looked at the file since, sets dates and a rule on the same card: both tabs and the file hold both')
     await seePart(A, 'dlg', [], { estimate: '5' }, 'X11: [tab] the open dialog shows the estimate')
+    await until(A, () => /Repeats daily/.test(window.__b.dlg().dates)) // (the dialog shows them with its next paint)
     t.eq(/Repeats daily/.test((await B(A, 'dlg')).dates), true, 'X11: [tab] and their dates, with the rule', (await B(A, 'dlg')).dates)
 
     // a comment here; the template flag, a cover and the members there
