@@ -831,6 +831,8 @@ try {
     await until(p, () => document.querySelector('[data-test="filter-text"]').value === '')
     t.eq([await S(p, 'value', 'filter-text'), await S(p, 'ids')], ['', [ids.l[1]]], 'Escape in the filter field takes the text off, as it does without a selection, and the selection stays; the cards that were hidden do not come back into it')
     await d.press('Escape')
+    // (the field is left once the canvas has painted what the first Escape did: `leave()` of src/app/board/filter.js)
+    await until(p, () => document.activeElement !== document.querySelector('[data-test="filter-text"]'))
     t.eq([await S(p, 'ids'), (await S(p, 'focus')) !== 'filter-text'], [[ids.l[1]], true], 'a second Escape leaves the field, and the selection stays')
 
     // a new card typed while cards are selected; Escape in its field
@@ -931,6 +933,8 @@ try {
     t.eq([await S(p, 'ids'), await S(p, 'count', 'card-dialog')], [[ids.t1, ids.t2, ids.t4], 0], 'X10: while anything is selected a tap on a card selects it and does not open it')
     await d.card(ids.t4).tap()
     t.eq(await S(p, 'ids'), [ids.t1, ids.t2], 'X10: a tap on a selected card takes it out')
+    // (measured when the bar has risen: while it still moves, a button of 40 px measures a hair less)
+    await settled(p)
     const bar = await S(p, 'rect', 'select-bar')
     const fits = await inPage(p, () => Array.from(document.querySelectorAll('[data-test="select-bar"] button')).filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect()).every((r) => r.left >= 0 && r.right <= window.innerWidth && r.height >= 40))
     t.ok(bar.left >= 0 && bar.right <= 360 && fits, 'X10: the bar and every action of it fit the width of a phone, each big enough for a finger', JSON.stringify(bar))
