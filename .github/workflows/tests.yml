@@ -46,9 +46,9 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install --with-deps chromium
       - name: Build, and check the build
         run: node tools/build.mjs --check
-      # Two at a time: some tests hold the board to a time limit, and a runner is slower than a desk computer.
+      # Two at a time, and the speed tests alone after them (tools/test.mjs).
       - name: Test
         env:
           PLANFILE_PLAYWRIGHT: ${{ runner.temp }}/pw/node_modules
-          PLANFILE_SLOWER: 2 # a shared machine with two tests at a time: the time limits of the board are doubled here
+          PLANFILE_SLOWER: 2 # a shared machine, slower than a desk computer: the time limits of the board are doubled here
         run: node tools/test.mjs --jobs 2 --timeout 300 ${{ matrix.files }}

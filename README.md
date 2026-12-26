@@ -57,7 +57,7 @@ node tools/test.mjs --upto 4        # only the files of milestones 0 to 4
 node tools/test.mjs --list          # print the matching files and stop
 ```
 
-Each test file is a standalone Node script that prints one `ok` or `FAIL` line per assertion. The runner prints a summary and the folder that holds the full logs. Other options: `--jobs n`, `--timeout s`, `--no-build`.
+Each test file is a standalone Node script that prints one `ok` or `FAIL` line per assertion. The runner prints a summary and the folder that holds the full logs. The speed tests (`…-scale`) run last, one at a time, so that nothing else slows them down. Other options: `--jobs n`, `--timeout s`, `--no-build`.
 
 Exit codes: 0 all passed, 1 failures, 2 wrong usage, 3 not ready (the build failed, or `playwright-core` or Chromium is missing; the message says which and how to fix it).
 

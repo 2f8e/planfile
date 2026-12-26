@@ -4,6 +4,7 @@
 //   node tools/test.mjs [filter…] [--upto N] [--jobs n] [--timeout s] [--list] [--no-build]
 //
 // Runs tests/unit/*.test.mjs and tests/browser/*.test.mjs, each as its own `node <file>` process.
+// The files that measure speed (ALONE below) run last, one at a time, whatever --jobs says.
 // A file passes when it exits 0, prints no line starting with `FAIL`, and prints at least one `ok` line.
 // Exit codes: 0 all passed, 1 failures, 2 usage, 3 not ready (the build, playwright-core or Chromium).
 import fs from 'node:fs'
@@ -15,12 +16,14 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = path.join(ROOT, 'dist')
 const KILL_GRACE_MS = 2000
+/** Files that hold the app to a time limit: beside other tests they would measure how busy the computer is. */
+const ALONE = /-scale(-[a-z0-9-]+)?\.test\.mjs$/
 
 const USAGE = `usage: node tools/test.mjs [filter…] [--upto N] [--jobs n] [--timeout s] [--list] [--no-build]
 
   filter       run only the files whose path (tests/unit/m1-clock.test.mjs) contains one of the filters
   --upto N     run only the files of milestones 0 to N (names starting m0- … mN-)
-  --jobs n     files run at once (default 4)
+  --jobs n     files run at once (default 4); the speed tests (…-scale…) always run last, one at a time
   --timeout s  seconds allowed per file before it is killed and counted as failed (default 120)
   --list       print the matching files and stop
   --no-build   do not run tools/build.mjs first
@@ -227,15 +230,19 @@ async function main() {
 
   const started = Date.now()
   const results = []
-  let next = 0
-  const worker = async () => {
-    while (next < selected.length && !interrupted) {
-      const result = await runFile(selected[next++], opts, logDir)
-      results.push(result)
-      report(result)
+  const runAll = async (files, jobs) => {
+    let next = 0
+    const worker = async () => {
+      while (next < files.length && !interrupted) {
+        const result = await runFile(files[next++], opts, logDir)
+        results.push(result)
+        report(result)
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, worker))
   }
-  await Promise.all(Array.from({ length: Math.min(opts.jobs, selected.length) }, worker))
+  await runAll(selected.filter((file) => !ALONE.test(file.name)), opts.jobs)
+  await runAll(selected.filter((file) => ALONE.test(file.name)), 1)
 
   const failed = results.filter((r) => !r.passed)
   const okTotal = results.reduce((sum, r) => sum + r.okCount, 0)

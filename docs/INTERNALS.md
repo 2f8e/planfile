@@ -127,7 +127,7 @@ store.tx(label, fn, { coalesce, origin })   // origin defaults to 'local'; only 
 
 ## tools/test.mjs and tests/lib
 
-Spec 16.1. Also: before running, build `dist/planfile.html` and `dist/planfile-next.html` (unless `--no-build`). Files run as child processes (`node <file>`), default 4 jobs, default timeout 120 s per file. Environment passed to tests: `PLANFILE_DIST` (absolute path of `dist/`). Only browser tests need Playwright: if none are selected, do not require it.
+Spec 16.1. Also: before running, build `dist/planfile.html` and `dist/planfile-next.html` (unless `--no-build`). Files run as child processes (`node <file>`), default 4 jobs, default timeout 120 s per file. Files named `…-scale` hold the app to time limits, so they run last and one at a time, whatever `--jobs` says; give a new speed test such a name. Environment passed to tests: `PLANFILE_DIST` (absolute path of `dist/`). Only browser tests need Playwright: if none are selected, do not require it.
 
 `tests/lib/server.mjs`:
 ```js
