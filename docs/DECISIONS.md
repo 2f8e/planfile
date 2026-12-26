@@ -93,3 +93,15 @@ Choices made where the spec was silent, and places where the build departs from 
     - *Drive's is the trash*, not the delete that is for good. S3 has none, and the form says so.
     - *A storage whose CORS setting leaves out DELETE* gives the page no answer. As it answered a moment before, the message names that setting.
     - *There is no renaming*: S3 has none, and a file that moved is gone for every other device.
+57. **A second place to save into.** Asked for as "multiple sync connectors". One more file in Dropbox, Google Drive, Nextcloud or S3, beside the main one, in `src/platform/second.js`. Details that are not obvious:
+    - *It is one more outside writer, not a second engine.* What it reads is merged into the store and reaches the main place by the ordinary way; `file.js` lends it a handful of functions and knows nothing else about it. So the state, the chip and the draft still speak of the main place alone: work that is only in the second one is not called saved.
+    - *Its base is its own.* A hand edit is told by the header of the same file (G9). Compared with the main place's base, records that are missing there would be taken for deleted.
+    - *It has a queue and a lock of its own*, so a slow or dead second place never holds up the main one.
+    - *`turn`.* The tab can change workspaces while a request is under way. Each step after a wait checks that it still belongs to the present turn; otherwise one workspace could be merged into another.
+    - *Only with a main place.* A copy that somebody only opens to look at does not connect to anything, and "Stop saving to…" ends both.
+    - *90 days.* Deletions are forgotten after `purgeDays` (R12), so a file that was away for longer may bring back what was deleted here. The main file has this limit too (README, "Known risks"), but a second place is the one nobody notices missing, so it asks (`E_STALE`), and only when there are such records. "Delete them" marks them as deleted now, instead of writing over the file: newer changes in it are kept, and other devices learn of it. A file chosen for the first time is judged by the time in its header, which says nothing about how long the two went separate ways. The other way round nothing is asked: when it is *this page* that was away, its old cards go into the second file, as they do into the main one.
+    - *Nothing it does may reach the main place.* What `file.js` calls while it saves, reads or closes catches everything, and is called after the main place's own work.
+    - *A file that was deleted is not made again*, as for the main place (56).
+    - *The two places exchange changes only while a page that is connected to both is open.* There is no server that could do it.
+    - *It is no backup against mistakes:* a card deleted by accident is deleted in both. Snapshots are for that.
+    - *Not yet:* the HTML file on disk or a WebDAV address as the second place, two accounts at one service, a third place.

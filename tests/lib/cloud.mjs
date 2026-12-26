@@ -1,18 +1,20 @@
 // Dropbox and Google Drive for the tests (docs/DECISIONS.md 44): the requests of a browser context to the hosts of
 // the two services are answered here, from memory, as their documentation says they answer. Nothing leaves the
 // computer. Any other https request is refused and listed in `strays`. What `opts` can do at any time:
-//   down          no request gets an answer
+//   down          no request gets an answer; 'dropbox' or 'drive': none to that service
 //   expire        the access tokens given out so far are no longer good (set it to true; it falls back by itself)
-//   withdrawn     the refresh token is refused
+//   withdrawn     the refresh token is refused; or the name of the service that refuses it
 //   pending       so many answers "authorization_pending" before Google's sign-in is through
 //   beforeWrite   called once, right before the next write is judged; covered: called once, between Drive's look at
 //                 the version and the write, which Drive cannot refuse
 //   full          there is no room
+//   hold          null, or { service, until, held }: requests to that service wait for the promise; `held` counts them
+//   broken        'before' or 'after': the connection of the next write breaks before, or right after, the file is stored
 const HOSTS = ['api.dropboxapi.com', 'content.dropboxapi.com', 'www.dropbox.com', 'oauth2.googleapis.com', 'www.googleapis.com', 'www.google.com']
 const KEYS = { dropbox: 'dbx-key', drive: 'g-id.apps.googleusercontent.com', secret: 'g-secret' }
 
 export async function fakeCloud(options = {}) {
-  const opts = { down: false, expire: false, withdrawn: false, pending: 1, beforeWrite: null, covered: null, full: false, ...options }
+  const opts = { down: false, expire: false, withdrawn: false, pending: 1, beforeWrite: null, covered: null, full: false, broken: '', hold: null, ...options }
   const files = new Map() // id → { id, service, name, revs: [{ rev, text, at }], trashed }
   const log = [] // { host, method, path, auth, headers, mode }
   const strays = []
@@ -32,6 +34,7 @@ export async function fakeCloud(options = {}) {
     good.add(t)
     return t
   }
+  const off = (name, host) => opts[name] === true || opts[name] === (host.includes('dropbox') ? 'dropbox' : 'drive')
   const hook = (name) => {
     const fn = opts[name]
     opts[name] = null
@@ -49,7 +52,7 @@ export async function fakeCloud(options = {}) {
     if (url.host === 'www.dropbox.com' || url.host === 'www.google.com') return { status: 200, headers: { 'content-type': 'text/html' }, body: '<title>' + url.host + '</title>' }
 
     const grant = (refresh) => json(200, { access_token: token(), expires_in: 14400, token_type: 'bearer', ...(refresh ? { refresh_token: 'refresh-1' } : {}) })
-    const renew = () => (opts.withdrawn || params.get('refresh_token') !== 'refresh-1' ? json(400, { error: 'invalid_grant', error_description: 'refresh token is revoked' }) : grant(false))
+    const renew = () => (off('withdrawn', url.host) || params.get('refresh_token') !== 'refresh-1' ? json(400, { error: 'invalid_grant', error_description: 'refresh token is revoked' }) : grant(false))
     if (url.pathname === '/oauth2/token') {
       if (params.get('client_id') !== KEYS.dropbox) return json(400, { error: 'invalid_client: Invalid client_id' })
       if (params.get('grant_type') === 'refresh_token') return renew()
@@ -143,8 +146,17 @@ export async function fakeCloud(options = {}) {
         }
         const headers = await req.allHeaders()
         log.push({ host: url.host, method: req.method(), path: url.pathname + url.search, cookie: headers.cookie || '', referer: headers.referer || '', page: req.isNavigationRequest() })
-        if (opts.down) return route.abort()
+        if (off('down', url.host)) return route.abort()
+        if (opts.hold && opts.hold.service === (url.host.includes('dropbox') ? 'dropbox' : 'drive')) {
+          opts.hold.held++
+          await opts.hold.until
+        }
+        const writes = url.pathname === '/2/files/upload' || (url.pathname.startsWith('/upload/') && req.method() === 'PATCH')
+        const broken = writes ? opts.broken : ''
+        if (broken) opts.broken = ''
+        if (broken === 'before') return route.abort()
         const res = await answer(req, url)
+        if (broken === 'after') return route.abort()
         const exposed = url.host.endsWith('dropboxapi.com') ? 'Dropbox-API-Result' : 'content-length'
         await route.fulfill({ ...res, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': exposed, ...res.headers } })
       })

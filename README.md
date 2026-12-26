@@ -204,6 +204,15 @@ Nextcloud does not let pages from elsewhere in, so somebody who runs the server 
 
 For S3 and Nextcloud the form asks whether to keep the secret in this browser. Kept, the page connects by itself the next time, but other pages opened from this computer's disk could read it. Not kept, it is asked for after every reload. It is never written into the file.
 
+## Saving to a second place
+
+Once the page saves into a file, the other services under Settings, "Connections" offer **Also save here…**: Dropbox, Google Drive, Nextcloud or S3. Every change goes into your main file first and into the second one about ten seconds later. What another device saves into either of them arrives in both.
+
+- When the second place cannot be reached, the main one is saved as usual, and the second catches up later. A notice appears when it needs you, or after a day without reaching it.
+- The two exchange changes only while a page that is connected to both is open.
+- It is a second copy, not a backup against mistakes: a card you delete is deleted in both. Earlier states are under History.
+- If the second file was out of reach for more than 90 days and holds old cards that are not on your board, Planfile asks whether to bring them back or delete them.
+
 ## New versions
 
 Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. Settings, "About and updates", fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.

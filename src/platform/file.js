@@ -22,9 +22,11 @@ import { canonRecord, valueOf } from '../core/record.js'
 import { fieldDef, normaliseValue } from '../core/registry.js'
 import { replaceApp } from '../core/upgrade.js'
 import { SCHEMA } from '../core/version.js'
+import { describe, isMoved, isPermissionError, readFrom, replaceText, selfCheck, stampOf, unmoved } from './access.js'
 import { downloadName, fillData, fillFromBase, observeData, readDataText, sameShell } from './disk.js'
 import { draftKey } from './drafts.js'
 import { handleKey } from './handles.js'
+import { createSecond } from './second.js'
 
 // S6 and W1, for a file on disk: a change schedules a write `save` ms later; continuous changes force one after
 // `max`; a change that arrived during a write waits `again`; `poll` between two looks at the file. A handle may
@@ -48,19 +50,6 @@ const missing = (x) => x === undefined || x === null
 const nothing = () => undefined
 const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 0)
 const isoNow = () => new Date().toISOString()
-const stampOf = (file) => ({ m: file.lastModified, s: file.size, r: file.rev })
-/** Is `file` still the one `stamp` was taken of? A file on a server names its version (`rev`); '' is "cannot tell" (dav.js). */
-function unmoved(stamp, file) {
-  if (stamp === null) return false
-  if (file.rev !== undefined) return file.rev !== '' && file.rev === stamp.r
-  return stamp.m === file.lastModified && stamp.s === file.size
-}
-const isPermissionError = (err) => !!err && (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.code === 'E_SERVER_AUTH')
-const isMoved = (err) => !!err && err.code === 'E_SERVER_MOVED'
-// a PlanfileError has a string code; a DOMException has a legacy numeric one, and its name says what happened
-const codeOf = (err) => (err && typeof err.code === 'string' && err.code) || (err && err.name) || 'Error'
-const describe = (err) => ({ code: codeOf(err), message: (err && err.message) || String(err) })
-
 function isHandle(x) {
   return !!x && typeof x.getFile === 'function' && typeof x.createWritable === 'function'
 }
@@ -69,40 +58,6 @@ function isHandle(x) {
 async function isGranted(handle) {
   if (typeof handle.queryPermission !== 'function') return true
   return (await handle.queryPermission({ mode: 'readwrite' })) === 'granted'
-}
-
-async function readFrom(handle) {
-  const file = await handle.getFile()
-  return { file, text: await file.text() }
-}
-
-/** S4: one write of a Blob, then close; abort on any error. Never keepExistingData. */
-async function replaceText(handle, text) {
-  const writable = await handle.createWritable()
-  try {
-    await writable.write(new Blob([text], { type: 'text/html' }))
-    await writable.close()
-  } catch (err) {
-    try {
-      await writable.abort()
-    } catch (ignored) {
-      // the old file is intact either way
-    }
-    throw err
-  }
-}
-
-/** S3: the text about to be written must hold exactly the intended data text, and that text must parse. */
-function selfCheck(text, dataText) {
-  let ok = extractDataText(text) === dataText
-  if (ok) {
-    try {
-      parseDataText(dataText)
-    } catch (err) {
-      ok = false
-    }
-  }
-  if (!ok) throw new PlanfileError('E_SERIALIZE', 'the text about to be written does not hold the intended data: nothing was written')
 }
 
 /** N1: hand a text to the browser as a download. */
@@ -238,6 +193,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   /** Emit `status` when anything in it changed. */
   function announce() {
+    second.check()
     const current = status()
     const text = JSON.stringify(current)
     if (text === announced) return
@@ -312,10 +268,11 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
    * yet is locked by its name. Correctness never depends on the lock (S2 and the read-back in written() do that),
    * so a lock that cannot be had in time is skipped.
    */
-  function locked(task) {
+  const locked = (task) => withLock('planfile:' + (missing(base.header.docId) ? 'file:' + (handle ? handle.name : '') : base.header.docId), task)
+
+  function withLock(name, task) {
     const locks = navigator.locks
     if (!locks || typeof locks.request !== 'function') return task()
-    const name = 'planfile:' + (missing(base.header.docId) ? 'file:' + (handle ? handle.name : '') : base.header.docId)
     return new Promise((resolve, reject) => {
       let begun = false
       const run = () => {
@@ -584,6 +541,31 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return status()
   }
 
+  // ---- the second place (DECISIONS 57) ----
+
+  const second = createSecond({
+    store,
+    clock,
+    cloud,
+    main: {
+      // `waiting` is true for a file on disk that waits for a click: until then it is not known to be this page's (P1)
+      stands: () => !readonly && state !== 'readonly-newer' && ((handle !== null && waiting !== true) || cloudWaits !== null),
+      isAt: (service, id) => inUse(service, { id }),
+      merge(incoming, baseline) {
+        engine(() => mergeIn(incoming, 'second', baseline || base.data, 'external'))
+        if (!settle()) {
+          if (state === 'linked' && canSave() && !heldBack) scheduleSave(pace().save)
+          else scheduleDraft()
+        }
+        announce()
+      },
+      render: (dataText, title) => canonical(dataText, title),
+      snapshot: (reason, text) => (reason === 'migration' ? snapshotOnce(reason, text, store.docId) : keepSnapshot(reason, text)),
+      lock: (name, task) => withLock(name, async () => task()),
+      say: () => emit('status', status()),
+    },
+  })
+
   // ---- a file in Dropbox or Google Drive (DECISIONS 44) ----
 
   let cloudWaits = null // the error that kept this page from its file in the cloud at boot
@@ -611,6 +593,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       else if (free()) cloudWaits = describe(err)
       report(err)
     }
+    second.check()
     emit('status', status())
   }
 
@@ -646,7 +629,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     const kept = cloud.kept(home)
     return (handle !== null && !!handle.server && handle.server.cloud === service && handle.fileId === id) || (kept !== null && kept.cloud === service && kept.id === id)
   }
-  const listCloud = async (service) => (await cloud.list(service)).map((f) => ({ ...f, used: inUse(service, f) }))
+  const listCloud = async (service) => (await cloud.list(service)).map((f) => ({ ...f, used: inUse(service, f), second: second.isAt(service, f.id) }))
 
   /** What a file there holds, for a person who thinks of deleting it. Only reads. */
   async function lookCloud(service, chosen) {
@@ -662,7 +645,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   async function removeCloud(service, chosen) {
     const { id, rev } = chosen || {}
     if (!id || !rev) throw new PlanfileError('E_VALIDATION', 'remove() needs the id of the file and the rev that look() gave')
-    if (inUse(service, { id })) throw new PlanfileError('E_STATE', 'this page saves into that file')
+    if (inUse(service, { id }) || second.isAt(service, id)) throw new PlanfileError('E_STATE', 'this page saves into that file')
     await cloud.remove(service, { id, rev })
   }
 
@@ -765,6 +748,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       const key = rememberedKey
       if (handle !== null && handle.server && handle.server.own) dav.turn(false) // or the next load would connect again
       if (isCloud(handle) || (handle === null && cloudWaits !== null)) leaveCloud(true)
+      second.stop() // there is no second place without a first
       cloudWaits = null
       handle = null
       waiting = false
@@ -787,6 +771,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   /** The store changed. Only timers are set here (T8). */
   function onChange() {
     announce()
+    second.changed()
     if (applying > 0) return
     if (state === 'linked' && canSave() && !heldBack) scheduleSave(pace().save)
     else scheduleDraft()
@@ -826,6 +811,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       return status()
     }
     await flush()
+    second.wake(true)
     return status()
   }
 
@@ -1138,7 +1124,10 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     }
     engine(() => {
       const theirs = disk.header.docId
-      if (!missing(theirs) && !missing(store.docId) && theirs !== store.docId) store.setDocId(theirs) // see isForeign
+      if (!missing(theirs) && !missing(store.docId) && theirs !== store.docId) {
+        second.moved(store.docId, theirs)
+        store.setDocId(theirs) // see isForeign
+      }
       mergeIn(incoming, 'disk', before, 'external')
     })
     base = { text, stamp, dataText: disk.dataText, header: disk.header, data: next, key: disk.key }
@@ -1700,15 +1689,21 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function leaving() {
     if (settle()) {
       if (state !== 'linked') dropOwnDraft()
-      return
+    } else {
+      writeDraft()
+      if (state === 'linked' && canSave()) flush()
     }
-    writeDraft()
-    if (state === 'linked' && canSave()) flush()
+    second.leave()
   }
 
   function onVisibility() {
     if (document.visibilityState === 'hidden') leaving()
-    else poll() // W1
+    else onFocus()
+  }
+
+  function onFocus() {
+    poll() // W1
+    second.wake(false)
   }
 
   // ---- boot step 6 ----
@@ -1741,6 +1736,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (handle !== null && handle.server && state === 'error') runSave()
     else if (cloudWaits !== null) retryCloud()
     else poll()
+    second.wake(true)
   }
 
   /** Boot step 6: look for a draft (K3), a remembered handle (P1) and a server (DECISIONS 43). Never rejects. */
@@ -1772,7 +1768,8 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     store.subscribe(onChange)
     window.addEventListener('beforeunload', onBeforeUnload)
     window.addEventListener('pagehide', leaving)
-    window.addEventListener('focus', poll) // W1
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('storage', () => second.agree())
     window.addEventListener('online', onOnline)
     document.addEventListener('visibilitychange', onVisibility)
   }
@@ -1792,6 +1789,17 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     connectServer,
     connectCloud,
     retryCloud,
+    /** The second place: null, or where it is and how it stands. */
+    get second() {
+      return second.info()
+    },
+    async connectSecond(options) {
+      refuseWrite()
+      await started
+      return second.take(options || {})
+    },
+    retrySecond: (options) => second.retry(options && options.old),
+    leaveSecond: () => second.stop(),
     cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, visit: cloud.visit, list: listCloud, look: lookCloud, remove: removeCloud, signOut: cloud.signOut, forget: cloud.forget },
     reconnect,
     unlink,

@@ -89,7 +89,7 @@ function latestStamp(rec, max) {
 }
 
 /** `ws.settings` with the defaults filled in (spec 7.5). A setting that is not a number of 0 or more counts as unset. */
-function settingsOf(ws) {
+export function settingsOf(ws) {
   const held = ws ? valueOf(ws, 'settings') : null
   const out = {}
   for (const k of Object.keys(SETTINGS_DEFAULTS)) {

@@ -20,6 +20,7 @@ const SIMPLE_MAX = 5 * 1024 * 1024 // Drive takes more than this in a resumable 
 const APP_KEY = 'planfile:cloud-app:'
 const AUTH_KEY = 'planfile:cloud-auth:'
 const FILE_KEY = 'planfile:cloud-file:'
+const SECOND_KEY = 'planfile:cloud-second:'
 
 const str = (x) => (typeof x === 'string' ? x : '')
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
@@ -334,6 +335,8 @@ function drive(ask) {
  *   remove(id, ref)  delete it (in Drive: into the trash), if it still is the version `ref.rev`
  *   at(id, options)  the handle of the file `{ file: { id, name } }`, or of a new one: `{ create: name }`
  *   kept(docId), keep(docId, handle | null)   the file a workspace was connected to last
+ *   second(docId), keepSecond(docId, place | null)   the file it is saved into as well (second.js), and when that was last done;
+ *                                            keepSecond says whether the browser kept it
  */
 export function createCloud() {
   const renewing = new Map()
@@ -556,6 +559,11 @@ export function createCloud() {
       const kept = readKey(FILE_KEY + docId)
       return kept && services[kept.cloud] && str(kept.id) ? { cloud: kept.cloud, id: kept.id, name: str(kept.name) } : null
     },
+    second(docId) {
+      const kept = readKey(SECOND_KEY + docId)
+      return kept && services[kept.cloud] && str(kept.id) ? { cloud: kept.cloud, id: kept.id, name: str(kept.name), at: str(kept.at) || null } : null
+    },
+    keepSecond: (docId, place) => writeKey(SECOND_KEY + docId, place),
     keep: (docId, handle) => void writeKey(FILE_KEY + docId, handle === null ? null : { cloud: handle.server.cloud, id: handle.fileId, name: handle.name }),
   }
 }

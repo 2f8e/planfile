@@ -11,7 +11,7 @@ import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -85,7 +85,7 @@ function open(data = smallWorkspace(3)) {
 
 // ---- errors: a sentence for every code a person can meet ----
 {
-  const CODES = ['E_NOT_PLANFILE', 'E_NEWER_SCHEMA', 'E_MIGRATION', 'E_DIFFERENT_DOC', 'E_VALIDATION', 'E_NOT_FOUND', 'E_REQUIRED', 'E_REF', 'E_EXISTS', 'E_READONLY', 'E_STATE', 'E_ORDER', 'E_SERIALIZE', 'E_OLDER_BUILD', 'E_SERVER_AUTH', 'E_SERVER_REFUSED', 'E_SERVER_GONE', 'E_SERVER_MOVED', 'E_SERVER_FULL', 'E_SERVER_DOWN', 'E_SERVER_CARELESS', 'E_SERVER_TAG']
+  const CODES = ['E_NOT_PLANFILE', 'E_NEWER_SCHEMA', 'E_MIGRATION', 'E_DIFFERENT_DOC', 'E_VALIDATION', 'E_NOT_FOUND', 'E_REQUIRED', 'E_REF', 'E_EXISTS', 'E_READONLY', 'E_STATE', 'E_ORDER', 'E_SERIALIZE', 'E_OLDER_BUILD', 'E_SERVER_AUTH', 'E_SERVER_REFUSED', 'E_SERVER_GONE', 'E_SERVER_MOVED', 'E_SERVER_FULL', 'E_SERVER_DOWN', 'E_SERVER_CARELESS', 'E_SERVER_TAG', 'E_STALE']
   const NAMES = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'NotReadableError', 'QuotaExceededError', 'NoModificationAllowedError', 'InvalidStateError']
   const OPS = ['connect', 'allow', 'save', 'saveAs', 'open', 'create', 'download', 'overwrite', 'merge', 'snapshot', 'update', 'draft', 'bring', 'status', 'cloud', 'release', 'anything else']
   const api = fs.readFileSync(path.join(ROOT, 'docs/API.md'), 'utf8')
@@ -406,6 +406,27 @@ function open(data = smallWorkspace(3)) {
   t.eq([bringBack(store, ids.inSpare, 'card'), !!store.get(ids.spare), !!store.get(ids.inSpare), fresh()], [[ids.spare, ids.inSpare], true, true, ['local:Bring back card']], 'a card in a deleted list brings its list back too, in the same transaction, so that it has a place to show in')
   store.undo()
   t.eq([store.get(ids.inSpare), store.get(ids.spare)], [undefined, undefined], 'and one undo takes both away again')
+}
+
+// ---- the second place (DECISIONS 57) ----
+{
+  const at = (over) => ({ cloud: 'drive', host: 'Google Drive', id: 'x', name: 'plan.html', state: 'saved', savedAt: iso(2 * MIN), error: null, ...over })
+  const find = (second, over) => notices(env({ second: at(second), ...over })).filter((n) => n.name === 'second')
+  t.eq(secondName(at()), 'plan.html on Google Drive', 'secondName: the file and where it is')
+  t.eq(secondWords(at(), NOW), 'Also saved here, 2 minutes ago', 'secondWords: saved, and when')
+  const said = ['saved', 'behind', 'saving', 'signin', 'paused', 'error'].map((state) => secondWords(at({ state }), NOW))
+  t.eq([new Set(said).size, said.filter((x) => /\.$|undefined|null/.test(x)).length], [5, 0], 'secondWords: every state has words of its own (behind and saving are one), without a full stop')
+  t.ok(!secondWords(at({ savedAt: null, state: 'error' }), NOW).includes('Up to date'), 'secondWords: never saved, no time')
+  t.eq([find({}), find({ state: 'behind' }), find({ state: 'error', error: { code: 'E_SERVER_DOWN', message: 'x' } })], [[], [], []], 'no notice while it works, or when it was out of reach for minutes')
+  t.eq(find({ state: 'error', savedAt: iso(2 * DAY), error: { code: 'E_SERVER_DOWN', message: 'x' } }).length, 1, 'a notice after a day without reaching it')
+  const signin = find({ state: 'signin', error: { code: 'E_SERVER_AUTH', message: 'x' } })[0]
+  t.ok(signin.text.includes('sign in again') && signin.text.includes('saved as usual'), 'a sign-in is asked for, and the main file is said to be fine', signin.text)
+  t.ok(!find({ state: 'signin', error: { code: 'E_SERVER_AUTH', message: 'x' } }, { state: 'error', error: { code: 'E_SERVER_DOWN', message: 'x' } })[0].text.includes('as usual'), 'which is not said when it is not')
+  const paused = ['E_DIFFERENT_DOC', 'E_NOT_PLANFILE', 'E_MIGRATION', 'E_NEWER_SCHEMA', 'E_SERVER_GONE', 'E_SERVER_CARELESS'].map((code) => find({ state: 'paused', error: { code, message: 'raw' } })[0].text)
+  t.eq([new Set(paused).size >= 5, paused.filter((x) => x.includes('raw') || x.includes('E_')).length], [true, 0], 'every reason to pause is said in plain words', paused)
+  t.ok(find({ state: 'paused', error: { code: 'E_STALE', message: 'x', info: { cards: 3, entries: 4 } } })[0].text.includes('3 cards in that file are not here'), 'a file that was away for long: how many cards')
+  t.ok(staleWords({ cards: 1, entries: 2 }).startsWith('1 card in that file is not here') && staleWords({ cards: 0, entries: 2 }).startsWith('2 entries'), 'one card, or entries that are no cards')
+  t.eq(find({ state: 'signin', error: { code: 'E_SERVER_AUTH', message: 'x' } }, { frozen: true }), [], 'a page that can only show says nothing about it')
 }
 
 t.done()

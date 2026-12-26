@@ -84,6 +84,7 @@ export function mountFilebar(ctx) {
       saving: st.saving,
       fileName: placeName(st.fileName, server),
       server,
+      second: file.second,
       lastSavedAt: st.lastSavedAt,
       error: st.error,
       frozen: store.readonly === true,
@@ -177,6 +178,10 @@ export function mountFilebar(ctx) {
       if (openers.update) openers.update()
     },
     options: openMenu,
+    second: () => {
+      const { second } = file
+      if (second) ctx.hooks.openStore(second.cloud)
+    },
     details: () => {
       ctx.showDiagnostics(true)
     },
@@ -202,6 +207,7 @@ export function mountFilebar(ctx) {
     reload: ['reload-now', 'Reload'],
     update: ['file-update', 'Update\u2026'],
     options: ['banner-options', 'Other ways out'],
+    second: ['second-open', 'Connections\u2026'],
     details: ['banner-details', 'Show details'],
     dismiss: ['banner-dismiss', 'Got it'],
   }

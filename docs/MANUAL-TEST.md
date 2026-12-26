@@ -140,6 +140,7 @@ With an app of your own at each (README, "Saving to Dropbox or Google Drive"). D
 7. Withdraw the app's access on the service's site and add a card. Expect: "Saving is paused" with **Sign in…**, within a few hours at the latest; after signing in the card is saved.
 8. In the list of files choose **Put this workspace there as a new file** under another name, then delete the first file with the bin beside it. Expect: what the file holds is shown first; afterwards it is among the deleted files on the service's site.
 9. Google Drive only: follow the six steps in the form with a new project. Expect: every link opens the page the step is about, the buttons have the names the step gives them, "Publish app" asks for no review, and the sign-in shows no warning about an unverified app. After 8 days, reload. Expect: still connected.
+10. **A second place.** With the page saving into one service, choose **Also save here…** at another one and **Also save into a new file there**. Expect: both rows in Connections say what they are. Add a card; expect it in the second file on that service's site within half a minute. Go offline for a minute, add a card, go online. Expect: both files have it. Open the second file's workspace in another browser (**Use**), change a card there, and expect the change in the first browser within a minute.
 
 ## Results
 

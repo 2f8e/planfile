@@ -5,11 +5,12 @@
 //   code       the sign-in: Dropbox shows a code to paste here; Google wants the code shown here
 //   files      the files Planfile may see: go on in one of them, or put this workspace there as a new file
 //   discard    one of them, about to be deleted: what it holds, and the question
+//   standing   the second place (docs/DECISIONS.md 57): how it stands, and what can be done about it
 //
 // connections.js opens it, on the page "Connections" of Settings, and gives it its frame. `file.cloud` is the engine's side (src/platform/cloud.js).
 import { button, h } from './dom.js'
 import { fileBar } from './filebar.js'
-import { ago, closedName, errorWords, fileWords, leftBehind, placeName } from './filewords.js'
+import { ago, closedName, errorWords, fileWords, leftBehind, placeName, secondName, secondWords, staleWords } from './filewords.js'
 import { clip } from './text.js'
 
 // `lines` are the directions. A line that is done on a page of its own is [what to do there, that page for cloud.visit(), the details].
@@ -53,15 +54,19 @@ const FATE = {
 }
 
 /**
- * The form for the service `id`; `form` is what connections.js gives every form, and says what it wants back.
+ * The form for the service `id`; `form` is what connections.js gives every form, and says what it wants back. `second`:
+ * the file is to be the second place, beside the one the page saves into.
  */
-export function cloudStep(ctx, form, id) {
+export function cloudStep(ctx, form, id, second) {
   const file = ctx.planfile.file
+  const isSecond = () => !!file.second && file.second.cloud === id
+  const beside = second || isSecond()
   const fine = (text, test) => h('p', { class: 'pf-fm-fine', test }, text)
   const body = h('div', { class: 'pf-fm-form' })
   const service = file.cloud.services.find((s) => s.id === id)
-  const el = form.frame('cloud', service.name, [body])
+  const el = form.frame('cloud', beside ? service.name + ', the second place' : service.name, [body])
   let turn = null // ends whatever the page before this one was still waiting for
+  let shows = '' // what the page `standing` says now; '' while another page is up
 
   /** Where the caret goes: the first page of the directions, the first field that is still empty, else the first control. */
   const start = () => body.querySelector('.pf-fm-steps button') || [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input:not([data-test="fm-cloud-name"]), button') // a name that is filled in does not call up the keyboard
@@ -70,6 +75,7 @@ export function cloudStep(ctx, form, id) {
   function page(...kids) {
     if (turn) turn.abort()
     turn = new AbortController()
+    shows = ''
     body.replaceChildren(...kids.filter(Boolean))
     if (el.isConnected) {
       const first = start()
@@ -219,6 +225,10 @@ export function cloudStep(ctx, form, id) {
 
   /** Signed in. A file that was waiting for it goes on; else the person picks one. */
   async function arrived() {
+    if (isSecond()) {
+      await file.retrySecond()
+      return file.second.state === 'saved' ? doneSecond() : standing()
+    }
     const { at } = file.server
     if (!at || at.cloud !== id || file.status.state !== 'needs-permission') return files()
     try {
@@ -236,6 +246,44 @@ export function cloudStep(ctx, form, id) {
     form.say(words + fileWords(placeName(file.status.fileName, file.server)) + (more || ''))
   }
 
+  function doneSecond() {
+    if (el.isConnected) form.leave()
+    form.say('Every change is now also saved into ' + fileWords(secondName(file.second)))
+  }
+
+  // ---- the second place ----
+
+  const why = (error) => (error.code === 'E_STALE' ? { message: staleWords(error.info) } : error)
+  const OLD = { merge: ['fm-second-merge', 'Bring them back'], delete: ['fm-second-delete', 'Delete them'] }
+  const oldFate = '\u201cBring them back\u201d puts them on the board again. \u201cDelete them\u201d removes them from the file and from every device that saves into it. Either way everything else in the file is merged, and what it holds now is kept under History, in the snapshots.'
+
+  /** It is connected already: how it stands. Drawn again when that changes, and only then: a button keeps its focus. */
+  function standing() {
+    const now = file.second
+    const failed = failure()
+    const stale = !!now.error && now.error.code === 'E_STALE'
+    let working = false
+    const again = async (old) => {
+      if (working) return
+      working = true
+      await file.retrySecond({ old })
+      if (signal.aborted || !isSecond()) return
+      if (file.second.state === 'saved') doneSecond()
+      else standing()
+    }
+    const signal = page(
+      fine(fileWords(secondName(now)) + ': ' + secondWords(now, ctx.now()) + '.', 'fm-second-state'),
+      failed,
+      stale ? fine(oldFate) : null,
+      actions(
+        stale ? Object.keys(OLD).map((old) => button(OLD[old][1], { class: 'pf-btn', test: OLD[old][0], onclick: () => again(old) })) : button(now.error ? 'Try again' : 'Save there now', { class: 'pf-btn pf-primary', test: 'fm-second-again', onclick: () => again() }),
+        button('Use another file\u2026', { class: 'pf-btn', test: 'fm-second-other', onclick: () => files() }),
+      ),
+    )
+    shows = now.state + (now.error ? now.error.code : '')
+    if (now.error) tell(failed, why(now.error))
+  }
+
   // ---- the files ----
 
   async function files(err) {
@@ -246,7 +294,7 @@ export function cloudStep(ctx, form, id) {
       if (e.key === 'Enter' && !e.isComposing) connect({ how: 'create' })
     } })
     const named = field('Name for a new file', name)
-    const make = button('Put this workspace there as a new file', { class: 'pf-btn pf-primary', test: 'fm-cloud-create', onclick: () => connect({ how: 'create' }) })
+    const make = button(beside ? 'Also save into a new file there' : 'Put this workspace there as a new file', { class: 'pf-btn pf-primary', test: 'fm-cloud-create', onclick: () => connect({ how: 'create' }) })
     const out = button('Sign out', { class: 'pf-btn', test: 'fm-cloud-signout', onclick: () => {
       file.cloud.signOut(id)
       form.leave()
@@ -265,14 +313,18 @@ export function cloudStep(ctx, form, id) {
       list.hidden = on || !list.firstChild
       ;(on ? anyway : make).focus()
     }
-    let chosen = null // what was tried last, for the two buttons that try it in another way
+    const stale = fine(oldFate)
+    const olds = Object.keys(OLD).map((old) => button(OLD[old][1], { class: 'pf-btn', test: OLD[old][0], hidden: true, onclick: () => connect({ ...chosen, old }) }))
+    stale.hidden = true
+    let chosen = null // what was tried last, for the buttons that try it in another way
     let working = false
 
-    async function connect({ how, file: picked, anyway: sure }) {
+    async function connect({ how, file: picked, anyway: sure, old }) {
       if (working) return
       working = true
       chosen = { how, file: picked }
-      other.hidden = left.hidden = true
+      other.hidden = left.hidden = stale.hidden = true
+      olds.forEach((el) => (el.hidden = true))
       tell(failed, null)
       try {
         if (how === 'open') form.saveFirst()
@@ -281,6 +333,10 @@ export function cloudStep(ctx, form, id) {
           working = false
           return name.focus()
         }
+        if (beside) {
+          await file.connectSecond({ service: id, how, file: picked, name: wanted, anyway: sure, old })
+          return doneSecond()
+        }
         const st = await file.connectCloud({ service: id, how, file: picked, name: wanted, anyway: sure })
         if (st.state === 'linked') done(how === 'open' ? 'Opened ' : 'Every change is now saved into ', how === 'open' ? '. This page now shows what it holds.' : '')
         else {
@@ -288,7 +344,7 @@ export function cloudStep(ctx, form, id) {
           tell(failed, st.error || { message: 'The file was not taken.' })
         }
       } catch (error) {
-        if (error && error.code === 'E_DIFFERENT_DOC') {
+        if (error && error.code === 'E_DIFFERENT_DOC' && !beside) {
           left.textContent = leftBehind(fileBar(ctx).env())
           left.hidden = !left.textContent
           other.hidden = false
@@ -296,7 +352,11 @@ export function cloudStep(ctx, form, id) {
         const careless = !!error && error.code === 'E_SERVER_CARELESS'
         if (careless) chosen = { how: how === 'create' ? 'link' : how, file: error.info.file } // the new file is there already
         ask(careless)
-        tell(failed, error)
+        if (error && error.code === 'E_STALE') {
+          stale.hidden = false
+          olds.forEach((el) => (el.hidden = false))
+          tell(failed, why(error))
+        } else tell(failed, error)
       }
       working = false
     }
@@ -312,27 +372,27 @@ export function cloudStep(ctx, form, id) {
       return null
     }
 
-    const signal = page(what, list, named, failed, left, risk, actions(anyway, make, other, out))
+    const signal = page(what, list, named, failed, left, risk, stale, actions(anyway, olds, make, other, out))
     if (err) tell(failed, err)
     try {
       const found = await file.cloud.list(id)
       if (signal.aborted) return
-      const mine = found.find((f) => f.used)
-      const here = mine && file.status.state === 'linked' ? mine : null
+      const mine = found.find((f) => (beside ? f.second : f.used))
+      const here = mine && (beside || file.status.state === 'linked') ? mine : null
       if (name.value === baseName()) name.value = freeName(found)
-      what.textContent = here ? 'This page saves into \u201c' + clip(closedName(here.name), 120) + '\u201d. Under another name this workspace becomes a second file, and the page saves into that one from then on; the first stays as it is.' : found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
+      what.textContent = beside ? 'Choose the file of this workspace there, or make a new one. Every change still goes into ' + fileWords(placeName(file.status.fileName, file.server)) + ' first, and a little later into this one too.' : here ? 'This page saves into \u201c' + clip(closedName(here.name), 120) + '\u201d. Under another name this workspace becomes a second file, and the page saves into that one from then on; the first stays as it is.' : found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
       list.hidden = found.length === 0
       list.replaceChildren(...found.map((f) => {
         const title = clip(closedName(f.name), 120)
         return h(
           'li',
           { class: 'pf-fs-item' },
-          h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, title), h('div', { class: 'pf-fs-item-sub' }, f === here ? 'This page saves into it' : f.modified ? 'Changed ' + ago(new Date(f.modified).toISOString(), ctx.now()) : '')),
+          h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, title), h('div', { class: 'pf-fs-item-sub' }, f === here ? 'This page saves into it' + (beside ? ' as well' : '') : f.modified ? 'Changed ' + ago(new Date(f.modified).toISOString(), ctx.now()) : '')),
           h(
             'div',
             { class: 'pf-set-buttons' },
-            f !== here && button('Use', { class: 'pf-btn', test: 'fm-cloud-use', label: 'Use ' + title, onclick: () => connect({ how: 'link', file: { id: f.id, name: f.name } }) }),
-            !f.used && button('', { class: 'pf-icon-btn', test: 'fm-cloud-delete', icon: 'trash', label: 'Delete ' + title + '\u2026', onclick: () => working || discard(f) }),
+            f !== here && !(beside && f.used) && button('Use', { class: 'pf-btn', test: 'fm-cloud-use', label: 'Use ' + title, onclick: () => connect({ how: 'link', file: { id: f.id, name: f.name } }) }),
+            !f.used && !f.second && button('', { class: 'pf-icon-btn', test: 'fm-cloud-delete', icon: 'trash', label: 'Delete ' + title + '\u2026', onclick: () => working || discard(f) }),
           ),
         )
       }))
@@ -394,7 +454,13 @@ export function cloudStep(ctx, form, id) {
     }
   }
 
-  if (file.cloud.info(id).signedIn) files()
-  else keys()
-  return { el, refresh() {}, focus: start(), allowed: (now) => !now.frozen && now.state !== 'readonly-newer', leave: () => turn.abort() }
+  if (!file.cloud.info(id).signedIn) keys()
+  else if (!isSecond()) files()
+  else if (file.second.state === 'signin') keys(file.second.error)
+  else standing()
+  function refresh() {
+    const now = file.second
+    if (shows && now && now.state !== 'saving' && shows !== now.state + (now.error ? now.error.code : '')) standing()
+  }
+  return { el, refresh, focus: start(), allowed: (now) => !now.frozen && now.state !== 'readonly-newer', leave: () => turn.abort() }
 }

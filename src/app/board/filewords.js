@@ -12,6 +12,7 @@
 //   server        planfile.file.server: { at: { host, address, own, cloud } while the connected file is on a server, else
 //                 null; offer: whether the server this page came from takes writes; host: that server; address;
 //                 waits: why this page could not reach its file in the cloud when it was loaded, or null }
+//   second        planfile.file.second: the second place the page saves into, or null
 //   storageOff    the engine said `storage-unavailable`: some of the browser's storage failed (it does not say which)
 //   update        planfile.updates.info: { version, newer, put, … }, or missing
 //   skew          the payload of `clock-skew`, or null
@@ -33,6 +34,7 @@ export function closedName(name) {
   return closed(String(name))
 }
 
+const DAY_MS = 86400000
 const quote = (s) => '\u201c' + closedName(s) + '\u201d'
 /** `s` in at most `max` characters, the mark that it was cut included, cut between two characters as a reader sees them (text.js). */
 function clip(s, max) {
@@ -62,6 +64,11 @@ const isOffered = (env) => !!(env.server && env.server.offer && !env.server.at) 
 /** The name of the connected file as every sentence says it: on a server, with the server's name. */
 export function placeName(name, server) {
   return name && server && server.at ? closedName(name) + ' on ' + server.at.host : name
+}
+
+/** The file of the second place (planfile.file.second), in the same words. */
+export function secondName(second) {
+  return closedName(second.name) + ' on ' + second.host
 }
 
 /** A file's name inside a toast: in curly quotes, as every name is there; `fallback` (unquoted) when it has none. */
@@ -183,6 +190,31 @@ export function chipWords(st, now) {
   }
 }
 
+/** How the second place stands, for its row in Settings. */
+export function secondWords(second, now) {
+  const when = second.savedAt ? ago(second.savedAt, now) : ''
+  switch (second.state) {
+    case 'saved':
+      return 'Also saved here' + (when ? ', ' + when : '')
+    case 'signin':
+      return 'Also saved here, but it wants you to sign in again' + (when ? '. Up to date ' + when : '')
+    case 'paused':
+      return 'Not saved here right now: it needs you' + (when ? '. Up to date ' + when : '')
+    case 'error':
+      return 'Also saved here, but it could not be reached' + (when ? '. Up to date ' + when : '') + '. Planfile keeps trying'
+    default:
+      return 'Also saved here. The latest changes follow in a moment'
+  }
+}
+
+/** E_STALE: what the file holds that is not here any more. `info`: { entries, cards } of the error. */
+export function staleWords(info) {
+  const { cards = 0, entries = 0 } = info || {}
+  const one = (cards || entries) === 1
+  const what = cards ? count(cards, 'card') : count(entries, 'entry', 'entries')
+  return what + ' in that file ' + (one ? 'is' : 'are') + ' not here. ' + (one ? 'It is' : 'They are') + ' old, and the file was away for so long that Planfile cannot tell whether ' + (one ? 'it was' : 'they were') + ' deleted here in the meantime.'
+}
+
 // ---- errors ----
 
 /** What an error means whatever was being done. A function gets the error's own message. */
@@ -191,6 +223,7 @@ const BY_CODE = {
   E_NEWER_SCHEMA: 'That file was saved by a newer Planfile than this page runs.',
   E_MIGRATION: 'That file was saved by a Planfile too old for this page to read.',
   E_DIFFERENT_DOC: 'That file holds a different workspace.',
+  E_STALE: 'That file was away for so long that it may hold cards which were deleted here since.',
   E_VALIDATION: (m) => 'Planfile could not accept that' + (m ? ': ' + m + '.' : '.'),
   E_NOT_FOUND: 'That is no longer there: it was deleted or changed in the meantime.',
   E_REQUIRED: (m) => 'Something that is needed was left empty' + (m ? ' (' + m + ').' : '.'),
@@ -495,6 +528,7 @@ export function menuRows(env) {
  * [{ name, kind: 'warn' | 'info', icon, title, text, actions: [key] }]. The order:
  *   1 reload      a newer Planfile saved into the file: saving has stopped
  *   2 conflict, error, permission   the connected file is not being saved into
+ *     second      the second place needs the person, or was out of reach for a day
  *   3 readonly    the page can only show the workspace
  *   4 connect, unsupported   there is no file to save into
  *   5 storage     the browser keeps no safety copies
@@ -530,6 +564,14 @@ export function notices(env, { all = false } = {}) {
   } else if (st === 'needs-permission') {
     if (env.server && env.server.at) add('permission', 'warn', 'lock', 'Saving is paused.', 'The server wants you to sign in to save into ' + name + '.', ['signin'])
     else add('permission', 'warn', 'lock', 'Saving is paused.', 'The browser needs your OK to save into ' + name + '.', ['allow'])
+  }
+  const two = frozen ? null : env.second
+  if (two) {
+    const fine = st === 'linked' ? ' The main file is saved as usual.' : ''
+    const long = two.savedAt && env.now - Date.parse(two.savedAt) > DAY_MS
+    if (two.state === 'signin') add('second', 'warn', 'lock', 'The second place is paused.', two.host + ' wants you to sign in again to save into ' + closedName(two.name) + '.' + fine, ['second', 'dismiss'])
+    else if (two.state === 'paused') add('second', 'warn', 'warn', 'The second place is paused.', (two.error.code === 'E_STALE' ? staleWords(two.error.info) : errorWords(two.error, 'cloud') || two.error.message) + fine, ['second', 'dismiss'])
+    else if (two.state === 'error' && long) add('second', 'warn', 'cloud', secondName(two) + ' was last reached ' + ago(two.savedAt, env.now) + '.', 'Planfile keeps trying.' + fine, ['second', 'dismiss'])
   }
   if (frozen) add('readonly', 'warn', 'lock', 'Read-only.', 'This file was saved by a newer Planfile. You can look around, but changes need the newer app.', [])
   else if (isWaiting(env)) add('connect', 'warn', 'cloud', 'The file in the cloud was not reached.', waitWords(env), ['again', 'options'])
@@ -664,8 +706,8 @@ export function mergeWords(events, result) {
 // ---- the conflict journal ----
 
 const FIELD_WORDS = words({ title: 'title', name: 'name', desc: 'description', due: 'due date', start: 'start date', done: 'done mark', doneAt: 'completion time', labels: 'labels', assignees: 'people', list: 'list', board: 'board', card: 'card', wip: 'card limit', doneRule: '\u201ccompletes its cards\u201d setting', collapsed: 'folded state', archived: 'archive mark', archivedAt: 'archive time', color: 'colour', text: 'text', body: 'text', settings: 'settings', estimate: 'estimate', num: 'number', cover: 'cover', sprint: 'sprint', end: 'end date', state: 'state', kind: 'kind', config: 'settings', keyPrefix: 'key prefix', template: 'template mark', recur: 'repeat rule', author: 'author', from: 'first card', to: 'second card' })
-const FROM = words({ disk: 'from the file', link: 'from the file you connected', draft: 'from the unsaved changes you restored', merge: 'from the merged file' })
-const IN = words({ disk: 'in the file', link: 'in the file you connected', draft: 'in the unsaved changes you restored', merge: 'in the merged file' })
+const FROM = words({ disk: 'from the file', link: 'from the file you connected', second: 'from the second place', draft: 'from the unsaved changes you restored', merge: 'from the merged file' })
+const IN = words({ disk: 'in the file', link: 'in the file you connected', second: 'in the second place', draft: 'in the unsaved changes you restored', merge: 'in the merged file' })
 const NAME_FIELD = words({ card: 'title', check: 'text', comment: 'body' })
 const TYPE_NAME = words({ card: 'Card', list: 'List', board: 'Board', check: 'Checklist item', label: 'Label', comment: 'Comment', link: 'Link between cards', view: 'View', member: 'Person', sprint: 'Sprint', workspace: 'The workspace' })
 

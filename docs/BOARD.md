@@ -70,7 +70,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/lists.js` | list columns, cards, the card composer, "add another list" |
 | `src/app/board/drag.js` | pointer drag engine for cards and lists: mouse, long-press touch, edge auto-scroll, Escape cancels |
 | `src/app/board/popover.js` | popover and menu primitives, toasts, focus return, layering |
-| `src/app/board/filebar.js` | file status chip, the banners (not connected, needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems), the file menu; `connections.js` and `filecloud.js`: the page "Connections" of Settings with the forms for a WebDAV server and cloud storage |
+| `src/app/board/filebar.js` | file status chip, the banners (not connected, needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems), the file menu; `connections.js` and `filecloud.js`: the page "Connections" of Settings with the forms for a WebDAV server and cloud storage, also as the second place |
 | `src/app/board/menus.js` | list menu, card menu, board menu, filter menu |
 | `src/app/board/dialog.js` | card dialog: title, description, labels, due date, checklist, timestamps |
 | `src/app/board/markdown.js` | Markdown to DOM nodes (rule 5), Node-testable with a tiny DOM stand-in or tested in the browser |
