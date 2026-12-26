@@ -72,6 +72,7 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fs-stack > .pf-fs-actions { margin: 8px 0 0; }
 .pf-fs-stack > .pf-fs-actions:empty { display: none; }
 .pf-fs-item-main { flex: 1 1 200px; min-width: 0; }
+.pf-fm-step .pf-fs-item-main { flex-basis: 120px; } /* the buttons of a file stay beside its name on a phone */
 .pf-fs-item-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; overflow-wrap: anywhere; }
 .pf-fs-item-sub { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 2px 0 0; color: var(--pf-muted); font-size: 13px; overflow-wrap: anywhere; }
 .pf-fs-item .pf-fs-text { margin: 0; }

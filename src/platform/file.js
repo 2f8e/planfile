@@ -641,6 +641,31 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return status()
   }
 
+  /** Is it the file this page saves into, or the one it is going to connect to? */
+  const inUse = (service, { id }) => {
+    const kept = cloud.kept(home)
+    return (handle !== null && !!handle.server && handle.server.cloud === service && handle.fileId === id) || (kept !== null && kept.cloud === service && kept.id === id)
+  }
+  const listCloud = async (service) => (await cloud.list(service)).map((f) => ({ ...f, used: inUse(service, f) }))
+
+  /** What a file there holds, for a person who thinks of deleting it. Only reads. */
+  async function lookCloud(service, chosen) {
+    const { text, rev } = await cloud.read(service, chosen)
+    const dataText = extractDataText(text)
+    if (dataText === null) throw new PlanfileError('E_NOT_PLANFILE', 'the file has no Planfile data block')
+    const data = parseDataText(dataText)
+    const ws = data.records.find((r) => r && r.type === 'workspace')
+    return { rev, name: (ws && typeof ws.name === 'string' && ws.name) || '', cards: data.records.filter((r) => r && r.type === 'card' && r.deleted !== true).length, savedAt: typeof data.savedAt === 'string' ? data.savedAt : null, same: !missing(data.docId) && data.docId === store.docId }
+  }
+
+  /** Delete a file there: `chosen` is `{ id, rev }`, with the rev lookCloud() gave. Never the one this page uses. */
+  async function removeCloud(service, chosen) {
+    const { id, rev } = chosen || {}
+    if (!id || !rev) throw new PlanfileError('E_VALIDATION', 'remove() needs the id of the file and the rev that look() gave')
+    if (inUse(service, { id })) throw new PlanfileError('E_STATE', 'this page saves into that file')
+    await cloud.remove(service, { id, rev })
+  }
+
   /** This workspace is no longer saved into the cloud: the next load does not connect. `all`: whatever this page is kept for. */
   function leaveCloud(all) {
     const mine = cloud.kept(store.docId)
@@ -1767,7 +1792,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     connectServer,
     connectCloud,
     retryCloud,
-    cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, list: cloud.list, signOut: cloud.signOut, forget: cloud.forget },
+    cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, list: listCloud, look: lookCloud, remove: removeCloud, signOut: cloud.signOut, forget: cloud.forget },
     reconnect,
     unlink,
     open,

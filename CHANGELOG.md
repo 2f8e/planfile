@@ -4,9 +4,11 @@ What changed for the people who use Planfile, newest version first. The section 
 
 ## 0.4.2
 
-What you start in Settings now stays in Settings, and more S3 storage can be used.
+What you start in Settings now stays in Settings, more S3 storage can be used, and the files in a storage can be named and deleted.
 
 - **S3 storage that does not notice two saves at the same time** is no longer ruled out. Planfile says what could happen and offers "Use it anyway"; it then reads the file before and after every save and merges what another device saved.
+- **Files in Dropbox, Google Drive, Nextcloud and S3 have the name you give them.** The form proposes the name of the workspace; saved under another name, a workspace becomes a second file.
+- **Files you no longer need can be deleted** in the same list. Planfile first says which workspace a file holds, how many cards and from when. It never deletes the file it saves into, or one that is not a Planfile file. S3 and Nextcloud have to allow it: the README has what to add.
 - **Connecting to storage:** the forms for Dropbox, Google Drive, Nextcloud, S3 and WebDAV open on the "Connections" page itself, and the list is back when you are done. "Sign in" in a notice on the board leads to the same form.
 - **Restoring a snapshot** leaves the "History" page open.
 - **Updating the app** leaves "About and updates" open, and the page then offers the reload.

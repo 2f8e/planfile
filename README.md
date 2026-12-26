@@ -99,7 +99,7 @@ tools/planfile.mjs     the command-line tool
 tools/release-notes.mjs  the text of a release, out of CHANGELOG.md
 tools/screenshots.mjs  makes the pictures and the page in docs/screenshots
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
-tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions; m12: S3 and Nextcloud; m13: Settings)
+tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions; m12: S3 and Nextcloud; m13: Settings; m14: naming and deleting files in a storage)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
 docs/                  the documents below
 dist/                  build output, not committed
@@ -146,11 +146,11 @@ Apart from the check for a new version (next section), a page opened from your d
 
 In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once. Storage that does not (OpenStack Swift behind its S3 layer, for example) could let two devices overwrite each other, so the form says so and connects only after "Use it anyway". Planfile then reads the file before and after every save and merges what another device saved; a change can still be lost when two devices save in the same moment and the page whose save was overwritten is closed or left in the background before it looks again, a few seconds later.
 
-1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`).
-2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same.
+1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`). To delete files from Planfile it also needs `s3:DeleteObject`.
+2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same. `DELETE` is only for deleting files from Planfile.
 
    ```json
-   [{ "AllowedOrigins": ["*"], "AllowedMethods": ["GET", "HEAD", "PUT"], "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"] }]
+   [{ "AllowedOrigins": ["*"], "AllowedMethods": ["GET", "HEAD", "PUT", "DELETE"], "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"] }]
    ```
 
 3. Fill in the form. The address is that of the storage, without the bucket: `https://s3.<region>.amazonaws.com` for Amazon, `https://<account>.r2.cloudflarestorage.com` with the region `auto` for Cloudflare R2. The bucket field also takes a folder: `bucket/plans`.
@@ -168,7 +168,7 @@ Nextcloud does not let pages from elsewhere in, so somebody who runs the server 
   ```apache
   <LocationMatch "^/remote\.php/dav/files/">
     Header always set Access-Control-Allow-Origin "null" "expr=%{HTTP:Origin} == 'null'"
-    Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, PROPFIND, OPTIONS" "expr=%{HTTP:Origin} == 'null'"
+    Header always set Access-Control-Allow-Methods "GET, HEAD, PUT, DELETE, PROPFIND, OPTIONS" "expr=%{HTTP:Origin} == 'null'"
     Header always set Access-Control-Allow-Headers "Authorization, Content-Type, If-Match, If-None-Match, Depth" "expr=%{HTTP:Origin} == 'null'"
     Header always set Access-Control-Expose-Headers "ETag, Last-Modified" "expr=%{HTTP:Origin} == 'null'"
   </LocationMatch>

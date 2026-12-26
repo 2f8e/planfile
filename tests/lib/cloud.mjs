@@ -75,6 +75,13 @@ export async function fakeCloud(options = {}) {
       const find = (p) => Array.from(files.values()).find((f) => f.service === 'dropbox' && !f.trashed && (f.id === p || '/' + f.name.toLowerCase() === String(p).toLowerCase()))
       if (url.pathname === '/2/files/list_folder') return json(200, { entries: Array.from(files.values()).filter((f) => f.service === 'dropbox' && !f.trashed).map(dbx), has_more: false, cursor: 'c' })
       const missing = json(409, { error_summary: 'path/not_found/..' })
+      if (url.pathname === '/2/files/delete_v2') {
+        const f = find(arg.path)
+        if (!f) return json(409, { error_summary: 'path_lookup/not_found/..' })
+        if (arg.parent_rev && arg.parent_rev !== last(f).rev) return json(409, { error_summary: 'path_write/conflict/..' })
+        f.trashed = true
+        return json(200, { metadata: dbx(f) })
+      }
       if (url.pathname === '/2/files/get_metadata') return find(arg.path) ? json(200, dbx(find(arg.path))) : missing
       if (url.pathname === '/2/files/download') {
         const f = find(arg.path)
@@ -109,6 +116,7 @@ export async function fakeCloud(options = {}) {
       }
       if (revision) return { status: 200, headers: { 'content-type': 'text/html' }, body: f.revs.find((r) => r.rev === revision).text }
       if (url.pathname.endsWith('/revisions')) return json(200, { revisions: f.revs.map((r) => ({ id: r.rev })) })
+      if (req.method() === 'PATCH') f.trashed = JSON.parse(body).trashed === true
       if (url.searchParams.get('alt') === 'media') return { status: 200, headers: { 'content-type': 'text/html' }, body: last(f).text }
       return json(200, goog(f))
     }

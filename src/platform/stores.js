@@ -7,9 +7,11 @@
 //   list(app)               [{ id, name, size, modified }] of the folder
 //   handle(ref, options)    the handle of the file `ref.id`. `known`: the fields without the secret, `app()`: with it;
 //                           it throws while the secret is still to be asked for
+//   read(app, ref)          { text, rev } of the file `ref.id`, without writing anything (a handle proves the storage)
+//   remove(app, ref)        delete it, if it still is the version `ref.rev`
 //   risk(app, on)           S3: use the storage although it does not notice two saves at once; with false, no longer
 import { PlanfileError } from '../core/errors.js'
-import { basicAuth, davAddress, davError, davHandle, riskGuard } from './dav.js'
+import { basicAuth, davAddress, davError, davHandle, davTag, riskGuard } from './dav.js'
 import { s3Address, s3Encode, s3Sign } from './s3.js'
 
 const PACE = { save: 1500, max: 6000, again: 1500, poll: 4000 }
@@ -20,6 +22,43 @@ const parse = (text) => new DOMParser().parseFromString(text, 'application/xml')
 const textIn = (el, name) => {
   const found = el.getElementsByTagNameNS('*', name)[0]
   return found ? found.textContent : ''
+}
+const MOVE_MS = 120000 // the whole file
+
+/**
+ * read() and remove() of a direct service. `ask(app, method, ref, limit)` sends one request for the file, `errorOf` says
+ * what an answer stands for. There is no "delete only this version" that every storage knows, so the version is
+ * looked at right before.
+ */
+function filesOf(ask, errorOf) {
+  const granted = (res) => {
+    const err = errorOf(res)
+    if (err) throw err
+    return res
+  }
+  const revOf = (res) => {
+    const rev = davTag(res.headers.get('etag'))
+    if (!rev) throw fail('E_SERVER_TAG', 'the server does not tell this page the version of the file')
+    return rev
+  }
+  return {
+    async read(app, ref) {
+      const res = granted(await ask(app, 'GET', ref, MOVE_MS))
+      return { text: res.text, rev: revOf(res) }
+    },
+    async remove(app, ref) {
+      if (revOf(granted(await ask(app, 'HEAD', ref))) !== ref.rev) throw fail('E_SERVER_MOVED', 'the file was changed in the meantime')
+      let res
+      try {
+        res = await ask(app, 'DELETE', ref)
+      } catch (err) {
+        // The server answered a moment ago: what is not let through is the method.
+        if (err.code !== 'E_SERVER_DOWN' || /in time/.test(err.message)) throw err
+        throw fail('E_SERVER_REFUSED', 'the storage does not let this page delete files: its CORS setting has to allow the method DELETE')
+      }
+      granted(res)
+    },
+  }
 }
 const trimmed = (text) => text.replace(/^\/+|\/+$/g, '')
 
@@ -47,6 +86,11 @@ export function s3Store(send) {
     return { ...app, bucket, prefix: folder.length ? folder.join('/') + '/' : '' }
   }
   const guardOf = ({ address, bucket }) => address + '/' + bucket
+  const ask = async (app, method, ref, limit) => {
+    const at = place(app)
+    const url = s3Address({ endpoint: at.address, bucket: at.bucket }, ref.id)
+    return send(url.href, { method, headers: await s3Sign(at, method, url), ...(limit ? { limit } : {}) })
+  }
   return {
     name: 'S3',
     direct: true,
@@ -87,6 +131,7 @@ export function s3Store(send) {
       const url = s3Address({ endpoint: at.address, bucket: at.bucket }, ref.id)
       return davHandle(url, { ...options, pace: PACE, sign: (method, body) => s3Sign(place(app()), method, url, body), errorOf: s3Error, guard: guardOf(at) })
     },
+    ...filesOf(ask, s3Error),
     risk: (app, on) => void (app.bucket && riskGuard(guardOf(place(app)), on)),
   }
 }
@@ -116,6 +161,12 @@ const ncError = ({ status }) => (status === 401 ? fail('E_SERVER_AUTH', 'Nextclo
 
 export function nextcloudStore(send) {
   const auth = (app) => ({ Authorization: basicAuth(app.key, app.secret) })
+  /** The address of a file. The password goes to the server it was given for, whatever address was kept for the file. */
+  const placeOf = (app, ref) => {
+    const url = new URL(ref.id)
+    if (url.origin !== new URL(app.address).origin) throw fail('E_SERVER_GONE', 'the file was on another server')
+    return url
+  }
   return {
     name: 'Nextcloud',
     direct: true,
@@ -139,10 +190,9 @@ export function nextcloudStore(send) {
       return files
     },
     made: (app, name) => app.address + encodeURIComponent(name),
+    ...filesOf(async (app, method, ref, limit) => send(placeOf(app, ref).href, { method, headers: auth(app), ...(limit ? { limit } : {}) }), ncError),
     handle(ref, { app, known, ...options }) {
-      const url = new URL(ref.id)
-      // The password goes to the server it was given for, whatever address was kept for the file.
-      if (url.origin !== new URL(known.address).origin) throw fail('E_SERVER_GONE', 'the file was on another server')
+      const url = placeOf(known, ref)
       return davHandle(url, { ...options, pace: PACE, sign: async () => auth(app()), errorOf: ncError })
     },
   }

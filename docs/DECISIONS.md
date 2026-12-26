@@ -83,3 +83,11 @@ Choices made where the spec was silent, and places where the build departs from 
     - *Nothing in the engine is new.* Without the condition such a file is like one on disk without a lock: it is read before every write (S2) and after it (S5, W6), and the poll finds a save that was overwritten later and merges it back in. What is left is a page that is closed, or not looked at again, before that poll.
     - *A new file is there before the proof can be made*, so to go on anyway is to link to that file (`err.info.file`), not to make a second one.
     - *A new file needs a look first*, because `If-None-Match: *` is not honoured either: a HEAD that finds one is `E_SERVER_MOVED`, and any answer but "there is none" stops the write.
+56. **The files in a storage: a name for a new one, and deleting.** Asked for so that different workspaces can be told apart there. The form proposes the name of the workspace, with a number when that is taken; a name that was typed and is taken is refused, not numbered. Deleting is the only thing the app does that cannot be undone, so:
+    - *It says what goes.* `file.cloud.look()` reads the file and the form shows the workspace, the number of cards and the time. It does not go through the handle, because a handle proves a new storage with a write (46).
+    - *Only that version goes.* `file.cloud.remove()` wants the `rev` that `look()` gave. Dropbox checks it itself (`parent_rev`); for the others it is looked at right before, which leaves a moment in which a save by another device can go too.
+    - *Never the file this page saves into or is about to connect to* (`E_STATE`, in the engine), and in the form no file that is none of Planfile's.
+    - *Another device that saves into it* gets `E_SERVER_GONE`: it reads before it writes, so the file does not come back by itself, and its work stays in the page and in a draft.
+    - *Drive's is the trash*, not the delete that is for good. S3 has none, and the form says so.
+    - *A storage whose CORS setting leaves out DELETE* gives the page no answer. As it answered a moment before, the message names that setting.
+    - *There is no renaming*: S3 has none, and a file that moved is gone for every other device.

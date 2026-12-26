@@ -21,11 +21,11 @@ export function signatureOf({ method, path, headers, body, region, secret }) {
   return createHmac('sha256', key).update(['AWS4-HMAC-SHA256', time, scope, sha(request)].join('\n')).digest('hex')
 }
 
-/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match and If-None-Match), shut (no CORS), blind (503 to a HEAD). */
+/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match and If-None-Match), shut (no CORS), blind (503 to a HEAD), undeletable (CORS without DELETE). */
 export async function startStores() {
   const files = new Map() // path → { text, tag, at }
   const log = []
-  const opts = { careless: false, shut: false, blind: false }
+  const opts = { careless: false, shut: false, blind: false, undeletable: false }
   let n = 0
   const serve = (kind) => http.createServer(async (req, res) => {
     const chunks = []
@@ -39,7 +39,7 @@ export async function startStores() {
       res.end(req.method === 'HEAD' ? '' : text)
     }
     const refuse = (status, code) => answer(status, {}, '<Error><Code>' + code + '</Code></Error>')
-    if (req.method === 'OPTIONS') return answer(204, { 'access-control-allow-methods': 'GET, HEAD, PUT, PROPFIND', 'access-control-allow-headers': 'authorization, content-type, if-match, if-none-match, depth, x-amz-date, x-amz-content-sha256' })
+    if (req.method === 'OPTIONS') return answer(204, { 'access-control-allow-methods': 'GET, HEAD, PUT, PROPFIND' + (opts.undeletable ? '' : ', DELETE'), 'access-control-allow-headers': 'authorization, content-type, if-match, if-none-match, depth, x-amz-date, x-amz-content-sha256' })
     if (kind === 's3') {
       const auth = String(req.headers.authorization)
       if (!auth.includes('Credential=' + S3.key + '/')) return refuse(403, 'InvalidAccessKeyId')
@@ -66,6 +66,7 @@ export async function startStores() {
       files.set(path, made)
       return answer(kind === 's3' ? 200 : 204, { etag: made.tag })
     }
+    if (req.method === 'DELETE') return files.delete(path) || kind === 's3' ? answer(204) : refuse(404, 'NoSuchKey')
     if (!file) return refuse(404, 'NoSuchKey')
     const tag = kind === 'nextcloud' && req.method === 'GET' ? file.tag.replace(/"$/, '-gzip"') : file.tag
     answer(200, { etag: tag, 'last-modified': new Date(file.at).toUTCString() }, file.text)

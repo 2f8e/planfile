@@ -4,6 +4,7 @@
 //   fields     Nextcloud and S3: where the files are, and the password or the key for them
 //   code       the sign-in: Dropbox shows a code to paste here; Google wants the code shown here
 //   files      the files Planfile may see: go on in one of them, or put this workspace there as a new file
+//   discard    one of them, about to be deleted: what it holds, and the question
 //
 // connections.js opens it, on the page "Connections" of Settings, and gives it its frame. `file.cloud` is the engine's side (src/platform/cloud.js).
 import { button, h } from './dom.js'
@@ -29,9 +30,17 @@ const SETUP = {
     fields: [['address', 'Address of your Nextcloud, or of a folder in it', 'https://cloud.example'], ['key', 'User name', ''], ['secret', 'App password', '']],
   },
   s3: {
-    lines: ['Make a bucket, and a key that may list, read and write in that bucket only.', 'The bucket has to let this page in (CORS). The README of Planfile has the rule to paste.'],
+    lines: ['Make a bucket, and a key that may list, read and write in that bucket only, and delete if you want to remove files from here.', 'The bucket has to let this page in (CORS). The README of Planfile has the rule to paste.'],
     fields: [['address', 'Address of the storage', 'https://s3.eu-central-1.amazonaws.com'], ['bucket', 'Bucket, or bucket/folder', ''], ['region', 'Region', 'us-east-1'], ['key', 'Access key ID', ''], ['secret', 'Secret access key', '']],
   },
+}
+
+/** What becomes of a file that is deleted there. */
+const FATE = {
+  dropbox: 'Dropbox keeps deleted files for a while, as a rule 30 days.',
+  drive: 'It goes to the trash of Google Drive, which keeps it for 30 days.',
+  nextcloud: 'Nextcloud keeps it among its deleted files for a while, unless that is switched off there.',
+  s3: 'It cannot be brought back, unless the bucket keeps older versions.',
 }
 
 /**
@@ -46,7 +55,7 @@ export function cloudStep(ctx, form, id) {
   let turn = null // ends whatever the page before this one was still waiting for
 
   /** Where the caret goes: the first field that is still empty, else the first control. */
-  const start = () => [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input, button')
+  const start = () => [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input:not([data-test="fm-cloud-name"]), button') // a name that is filled in does not call up the keyboard
 
   /** Put a page up. The page before it stops waiting. */
   function page(...kids) {
@@ -218,6 +227,10 @@ export function cloudStep(ctx, form, id) {
     const failed = failure()
     const list = h('ul', { class: 'pf-fs-list', test: 'fm-cloud-files', hidden: true })
     const what = fine('Looking for Planfile files\u2026')
+    const name = h('input', { class: 'pf-input', type: 'text', test: 'fm-cloud-name', maxlength: '90', autocomplete: 'off', spellcheck: 'false', value: baseName(), onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.isComposing) connect({ how: 'create' })
+    } })
+    const named = field('Name for a new file', name)
     const make = button('Put this workspace there as a new file', { class: 'pf-btn pf-primary', test: 'fm-cloud-create', onclick: () => connect({ how: 'create' }) })
     const out = button('Sign out', { class: 'pf-btn', test: 'fm-cloud-signout', onclick: () => {
       file.cloud.signOut(id)
@@ -233,7 +246,7 @@ export function cloudStep(ctx, form, id) {
     function ask(on) {
       if (anyway.hidden !== on) return
       anyway.hidden = risk.hidden = !on
-      what.hidden = make.hidden = on
+      what.hidden = make.hidden = named.hidden = on
       list.hidden = on || !list.firstChild
       ;(on ? anyway : make).focus()
     }
@@ -248,8 +261,12 @@ export function cloudStep(ctx, form, id) {
       tell(failed, null)
       try {
         if (how === 'open') form.saveFirst()
-        const name = how === 'create' ? await freeName() : ''
-        const st = await file.connectCloud({ service: id, how, file: picked, name, anyway: sure })
+        const wanted = how === 'create' ? await newName() : ''
+        if (wanted === null) {
+          working = false
+          return name.focus()
+        }
+        const st = await file.connectCloud({ service: id, how, file: picked, name: wanted, anyway: sure })
         if (st.state === 'linked') done(how === 'open' ? 'Opened ' : 'Every change is now saved into ', how === 'open' ? '. This page now shows what it holds.' : '')
         else {
           ask(false)
@@ -268,28 +285,96 @@ export function cloudStep(ctx, form, id) {
       }
       working = false
     }
-    /** A name no file there has yet: Dropbox would refuse a second one, and in Drive two could not be told apart. */
-    async function freeName() {
-      const taken = new Set((await file.cloud.list(id)).map((f) => f.name.toLowerCase()))
-      const base = String(ctx.store.get('ws').name || 'planfile').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) || 'planfile'
-      for (let n = 1; ; n++) {
-        const name = base + (n > 1 ? ' ' + n : '') + '.html'
-        if (!taken.has(name.toLowerCase())) return name
+    /** The name that was typed, as a file name, or null after saying why it cannot be: Dropbox would refuse a second file of one name, and in Drive two could not be told apart. */
+    async function newName() {
+      const typed = plainName(name.value)
+      if (!typed) {
+        tell(failed, { message: 'Give the new file a name.' })
+        return null
       }
+      if (!(await file.cloud.list(id)).some((f) => f.name.toLowerCase() === typed.toLowerCase() + '.html')) return typed + '.html'
+      tell(failed, { message: 'There is a file called \u201c' + typed + '.html\u201d there already. Give the new one another name, or use that file from the list.' })
+      return null
     }
 
-    const signal = page(what, list, failed, left, risk, actions(anyway, make, other, out))
+    const signal = page(what, list, named, failed, left, risk, actions(anyway, make, other, out))
     if (err) tell(failed, err)
     try {
       const found = await file.cloud.list(id)
       if (signal.aborted) return
-      what.textContent = found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
+      const mine = found.find((f) => f.used)
+      const here = mine && file.status.state === 'linked' ? mine : null
+      if (name.value === baseName()) name.value = freeName(found)
+      what.textContent = here ? 'This page saves into \u201c' + clip(closedName(here.name), 120) + '\u201d. Under another name this workspace becomes a second file, and the page saves into that one from then on; the first stays as it is.' : found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
       list.hidden = found.length === 0
-      list.replaceChildren(...found.map((f) => h('li', { class: 'pf-fs-item' }, h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, clip(closedName(f.name), 120)), f.modified ? h('div', { class: 'pf-fs-item-sub' }, 'Changed ' + ago(new Date(f.modified).toISOString(), ctx.now())) : null), button('Use', { class: 'pf-btn', test: 'fm-cloud-use', label: 'Use ' + clip(closedName(f.name), 120), onclick: () => connect({ how: 'link', file: { id: f.id, name: f.name } }) }))))
+      list.replaceChildren(...found.map((f) => {
+        const title = clip(closedName(f.name), 120)
+        return h(
+          'li',
+          { class: 'pf-fs-item' },
+          h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, title), h('div', { class: 'pf-fs-item-sub' }, f === here ? 'This page saves into it' : f.modified ? 'Changed ' + ago(new Date(f.modified).toISOString(), ctx.now()) : '')),
+          h(
+            'div',
+            { class: 'pf-set-buttons' },
+            f !== here && button('Use', { class: 'pf-btn', test: 'fm-cloud-use', label: 'Use ' + title, onclick: () => connect({ how: 'link', file: { id: f.id, name: f.name } }) }),
+            !f.used && button('', { class: 'pf-icon-btn', test: 'fm-cloud-delete', icon: 'trash', label: 'Delete ' + title + '\u2026', onclick: () => working || discard(f) }),
+          ),
+        )
+      }))
     } catch (error) {
       if (signal.aborted) return
       if (error && error.code === 'E_SERVER_AUTH') return keys(error)
       what.textContent = 'The files could not be listed.'
+      tell(failed, error)
+    }
+  }
+
+  /** What the new file is called unless the person says otherwise: the name of the workspace, with a number when that is taken. */
+  const plainName = (text) => String(text).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ').replace(/\.html?\s*$/i, '').replace(/\s+/g, ' ').replace(/^[ .]+/, '').slice(0, 80).trim()
+  const baseName = () => plainName(ctx.store.get('ws').name || '') || 'planfile'
+  function freeName(found) {
+    const taken = new Set(found.map((f) => f.name.toLowerCase()))
+    for (let n = 1; ; n++) {
+      const free = baseName() + (n > 1 ? ' ' + n : '')
+      if (!taken.has(free.toLowerCase() + '.html')) return free
+    }
+  }
+
+  // ---- deleting one ----
+
+  async function discard(f) {
+    const title = '\u201c' + clip(closedName(f.name), 120) + '\u201d'
+    const what = fine('Looking into ' + title + '\u2026', 'fm-cloud-holds')
+    const fate = fine(FATE[id] + ' A device that still saves into it is told that the file is gone.')
+    const failed = failure()
+    let rev = ''
+    const keep = button('Keep it', { class: 'pf-btn', test: 'fm-cloud-spare', onclick: () => files() })
+    const go = button('Delete this file', { class: 'pf-btn pf-fm-danger', test: 'fm-cloud-delete-go', hidden: true, onclick: async () => {
+      go.disabled = true
+      tell(failed, null)
+      try {
+        await file.cloud.remove(id, { id: f.id, rev })
+        form.say('Deleted ' + title)
+        if (!signal.aborted) files()
+      } catch (error) {
+        if (signal.aborted) return
+        go.disabled = false
+        go.hidden = true // what was shown may no longer be so: look again first
+        keep.focus()
+        tell(failed, error && error.code === 'E_SERVER_MOVED' ? { message: 'The file was changed in the meantime, so it was not deleted.' } : error)
+      }
+    } })
+    fate.hidden = true
+    const signal = page(what, fate, failed, actions(keep, go))
+    try {
+      const held = await file.cloud.look(id, { id: f.id })
+      if (signal.aborted) return
+      rev = held.rev
+      what.textContent = title + ' holds ' + (held.same ? 'the workspace that this page shows' : held.name ? 'the workspace \u201c' + clip(held.name, 120) + '\u201d' : 'a workspace without a name') + ', with ' + (held.cards === 1 ? '1 card' : held.cards + ' cards') + (held.savedAt ? ', saved ' + ago(held.savedAt, ctx.now()) : '') + '. Delete it?'
+      go.hidden = fate.hidden = false
+    } catch (error) {
+      if (signal.aborted) return
+      what.textContent = title + ' was not deleted.'
       tell(failed, error)
     }
   }

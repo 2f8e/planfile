@@ -179,6 +179,7 @@ function dropbox(ask) {
     },
     write: async (ref, body, rev) => ({ ...(await upload({ path: ref.path || ref.id, mode: { '.tag': 'update', update: rev } }, body)), lost: [] }),
     create: (name, body) => upload({ path: '/' + name, mode: 'add' }, body),
+    remove: (ref) => rpc('delete_v2', { path: ref.id, parent_rev: ref.rev }),
   }
 }
 
@@ -298,6 +299,11 @@ function drive(ask) {
       return { ...made, lost: savedBetween(ids, rev, made.rev) }
     },
     create: (name, body) => upload('POST', UPLOAD, { name, mimeType: 'text/html' }, body),
+    /** Into the trash. Drive has no "only this version": it is looked at right before. */
+    async remove(ref) {
+      if ((await stat(ref)).rev !== ref.rev) throw moved()
+      await get(FILES + at(ref) + '?fields=id', { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ trashed: true }) })
+    },
   }
 }
 
@@ -312,6 +318,8 @@ function drive(ask) {
  *   signOut(id)      forget the sign-in; the keys stay
  *   risk(id)         use the storage although it does not notice two saves at the same time
  *   list(id)         the HTML files Planfile may see, the latest first
+ *   read(id, ref)    { text, rev } of the file `ref.id`; nothing is written
+ *   remove(id, ref)  delete it (in Drive: into the trash), if it still is the version `ref.rev`
  *   at(id, options)  the handle of the file `{ file: { id, name } }`, or of a new one: `{ create: name }`
  *   kept(docId), keep(docId, handle | null)   the file a workspace was connected to last
  */
@@ -526,6 +534,8 @@ export function createCloud() {
       writeKey(APP_KEY + id, null)
     },
     list: async (id) => (await (services[id].direct ? services[id].list(wholeApp(id)) : services[id].list())).filter((f) => /\.html?$/i.test(f.name)).sort((a, b) => b.modified - a.modified),
+    read: (id, ref) => (services[id].direct ? services[id].read(wholeApp(id), ref) : services[id].read({ id: ref.id })),
+    remove: async (id, ref) => void (await (services[id].direct ? services[id].remove(wholeApp(id), ref) : services[id].remove(ref))),
     at: (id, { file, create }) => handleOf(id, create ? { id: '', name: create, path: '' } : { id: file.id, name: file.name, path: '' }, !!create),
     kept(docId) {
       const kept = readKey(FILE_KEY + docId)
