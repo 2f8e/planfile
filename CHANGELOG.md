@@ -2,6 +2,23 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.3
+
+**The file on your computer is now always the main place.** Dropbox, Google Drive, Nextcloud and S3 are kept in step beside it and no longer take its place.
+
+- **Updates go into your file**, whether or not a storage is connected or can be reached. If the page is not connected to its file yet, the update asks for the file first.
+- **Connecting a storage** starts with your file: connect that first, and every change goes into it, and into the storage about ten seconds later.
+- **If your page saves into a storage only**, it goes back to your file by itself when the browser still knows it. Otherwise a notice offers "Choose the file…". The storage stays connected, and what the two hold is merged.
+- **On a new computer**, connect the empty Planfile file, then the storage, and choose your workspace there: it is put into your file.
+
+### Good to know
+
+- **This update is a download once more if your page saves into a storage.** Version 2026.12.2 and earlier cannot put it into your file then. Put the downloaded copy in place of your old file; from then on updates go into it.
+- Beside a file, changes from other devices arrive within about half a minute. After you open the page again, the storage may wait until you press "Allow saving".
+- One storage at a time goes with your file. If you saved into two, the one that was the main place stays, and the notice says so before.
+- A browser that cannot save into files, as on most tablets and phones, still saves straight into the storage and downloads updates. So does a page that is connected to the address of a WebDAV server.
+- This was tested with stand-ins for the services, but not yet with the services themselves. Keep a copy of your file first.
+
 ## 2026.12.2
 
 Planfile can now keep your work in two places at once, and connecting Google Drive is explained step by step.
