@@ -36,6 +36,7 @@ planfile comment <file> <card> <text | -> [--as <member>]
 planfile check <file> <card> [--add <item>]... [--done <item>]... [--undone <item>]... [--delete <item>]...
 planfile boards | lists | labels | members <file> [--add n | --edit n --to n | --delete n | ...]
 planfile name <file> [new name]
+planfile self-update [--check]
 ```
 
 For scripts, on records:
@@ -71,6 +72,8 @@ chmod +x planfile
 The programs are not signed. A Mac refuses one that a browser downloaded; one that `curl` fetched runs. On Windows, SmartScreen may ask first.
 
 The program holds the app of its own version, for `new`, and for `update-app` when `--from` is left out.
+
+**A newer version.** `planfile self-update` puts the newest release in place of the program, and `planfile self-update --check` only says whether there is one. Both exit with 0 when there is nothing newer. The download is compared with the SHA-256 that GitHub states for it and has to run once before the old program goes; whatever fails, the old one stays. It uses the system's `curl` (Windows 10 and later, macOS and most Linux systems have it). No other command uses the network. A program in a folder that only an administrator may change needs `sudo` for this.
 
 **In this repository** the same tool runs in Node 20 or later. Run it from the repository root:
 
@@ -643,6 +646,9 @@ planfile: cannot read nowhere.html: no such file or directory (ENOENT)
 | `E_OLDER_BUILD` | `update-app` was given an older build without `--force`. |
 | `E_MIGRATION` | The data's schema is older than this tool's and no migration is registered for it. |
 | `E_SERIALIZE` | The tool's own check of the text it was about to write failed. Nothing was written. This is a bug in the tool; please report it. |
+| `E_SERVER_DOWN` | `self-update`: GitHub cannot be reached, or its answer is of no use. |
+| `E_BAD_DOWNLOAD` | `self-update`: what came is not what the release states, or does not run here. The old program stays. |
+| `E_NO_CURL` | `self-update`: the system has no `curl`. |
 | `ENOENT`, `EACCES`, `EISDIR`, … | The operating system refused to read or write a file. |
 
 ## Editing the file by hand

@@ -2,6 +2,21 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.4
+
+Planfile can now be used from a terminal, and every file tells an AI assistant how to change it.
+
+- **A command-line tool.** `planfile` does what you do on the board: show, find, add, edit, move and finish cards, comments, checklists, boards, lists, labels and members. It is one program of about 3 MB with nothing to install. Take the one for your system below: `planfile-linux-x64`, `planfile-linux-arm64`, `planfile-macos-arm64` (Apple chips), `planfile-macos-x64` or `planfile-windows-x64.exe`. `planfile help` lists everything.
+- **It works on the file itself**, also while the file is open in the browser: the page takes the change over.
+- **`planfile self-update`** puts the newest version in place of the program. It never looks by itself, and no other command uses the network.
+- **A note for AI assistants** stands at the top of every Planfile file, for whoever opens it as text. It says where the boards and cards are, that the tool is the safe way to change them, and how to do it by hand. Your own file gets the note with this update.
+
+### Good to know
+
+- The programs are not signed. Windows may ask before it runs one. A Mac refuses one that a browser downloaded; one fetched with `curl` runs.
+- The programs for Linux and Windows on ordinary PCs were tried. Those for the Mac and for Linux on ARM were built but have not been run yet.
+- The tool changes files on your computer. A storage such as Dropbox gets the change when the app next has the file open.
+
 ## 2026.12.3
 
 **The file on your computer is now always the main place.** Dropbox, Google Drive, Nextcloud and S3 are kept in step beside it and no longer take its place.

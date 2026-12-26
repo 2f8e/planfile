@@ -10,12 +10,10 @@
 // can turn that off; a browser driven by a program only checks when it is turned on.
 import { PlanfileError } from '../core/errors.js'
 import { extractParts } from '../core/format.js'
+import { HOME, LATEST, UPDATE_REPO, versionOf } from '../core/release.js'
 import { compareVersions } from '../core/upgrade.js'
 
-const UPDATE_REPO = '2f8e/planfile'
-const LATEST = 'https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest'
 const FILES = 'https://raw.githubusercontent.com/' + UPDATE_REPO + '/'
-const HOME = 'https://github.com/' + UPDATE_REPO
 const KNOWN_KEY = 'planfile:update' // { at, version }: the last answer; `version` is null when there is no release
 const AUTO_KEY = 'planfile:update-auto' // 'on' or 'off'
 const PUT_KEY = 'planfile:update-put' // the version whose notice was put away
@@ -24,12 +22,6 @@ const FIRST_MS = 4000
 const RETRY_MS = 30 * 60 * 1000
 const ASK_MS = 20000
 const FETCH_MS = 120000
-
-/** The version a tag of a release names ('v1.2.3' → '1.2.3'), or null. Only plain versions are releases. */
-export function versionOf(tag) {
-  const m = /^v(\d{1,6}\.\d{1,6}\.\d{1,6})$/.exec(typeof tag === 'string' ? tag : '')
-  return m ? m[1] : null
-}
 
 /** How long to wait for the next check by itself. `at`: when an answer came last; `tried`: when one was asked for last. */
 export function nextCheck(now, at, tried) {

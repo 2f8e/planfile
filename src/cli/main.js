@@ -2,6 +2,7 @@
 // tools/planfile.mjs runs it in Node; the small programs of a release run the same code (tools/native, DECISIONS 60).
 import { cmdAdd, cmdCard, cmdCards, cmdCheck, cmdComment, cmdEdit, cmdFind, cmdMove, cmdName, cmdShow, cmdThings } from './cards.js'
 import { cmdApply, cmdExport, cmdGet, cmdGitMerge, cmdInfo, cmdList, cmdMerge, cmdNew, cmdUpdateApp, cmdValidate, oneLine, usageError } from './files.js'
+import { cmdSelfUpdate } from './update.js'
 import { APP_VERSION } from '../core/version.js'
 
 /** The text of `help`. `program` is how the tool is called; `source` says where `new` takes the app from. */
@@ -58,6 +59,9 @@ Files
   update-app <file> --from <html> [--force]
         replace the app code with that of another Planfile file; the data is kept
   version
+  self-update [--check]
+        put the newest release in place of this program; --check only says whether there is one.
+        The only command that uses the network. Not for the tool in Node
 
 Records: everything a file can hold, for scripts
   list <file> --type <t> [--where field=value]... [--json] [--deleted] [--archived]
@@ -174,6 +178,7 @@ const COMMANDS = {
     args: 1, values: ['from'], flags: ['force'],
     run: (a, io) => cmdUpdateApp({ file: a._[0], from: io.embedded && a.from === undefined ? null : need('update-app', a.from, '--from'), force: !!a.force }, io),
   },
+  'self-update': { usage: 'self-update [--check]', args: 0, flags: ['check'], run: (a, io) => cmdSelfUpdate({ check: !!a.check }, io) },
   export: {
     usage: 'export <file> --json | --md',
     args: 1, flags: ['json', 'md'],

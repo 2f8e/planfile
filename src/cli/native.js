@@ -11,6 +11,18 @@ function told(doing, path, err) {
   return fail(code, 'cannot ' + doing + ' ' + path + ': ' + text.join('|').replace(/ \(os error \d+\)$/, '').toLowerCase())
 }
 
+/** What went wrong with the network or with the program itself: it says so in full. */
+function online(fn) {
+  try {
+    return fn()
+  } catch (err) {
+    const [code, ...text] = String((err && err.message) || err).split('|')
+    const why = text.join('|').replace(/^curl: \(\d+\) /, '')
+    if (code !== 'E_SERVER_DOWN') throw fail(code, why)
+    throw fail(code, /error: (403|429)\b/.test(why) ? 'GitHub has had too many questions from this network; try again in an hour' : 'GitHub did not hand it out: ' + why)
+  }
+}
+
 /** Run the command line with what `host` gives: see the functions of tools/native/src/main.rs. */
 export function runNative(host) {
   const doing = (what, path, fn) => {
@@ -33,5 +45,10 @@ export function runNative(host) {
     exists: (path) => host.exists(path),
     same: (a, b) => host.same(a, b),
     app: () => ({ path: 'the app in this program', text: host.app() }),
+    updater: {
+      file: host.file,
+      fetch: (url) => online(() => host.fetch(url)),
+      install: (url, sha256, version) => online(() => host.install(url, sha256, version)),
+    },
   })
 }

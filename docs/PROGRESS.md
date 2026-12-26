@@ -25,7 +25,7 @@ The boxes of M8 (and X11 under "Board extras") were ticked from the two commands
 - [x] M14 the files in a storage (`docs/DECISIONS.md` 56): a name for a new one, looking into one, deleting one, and what a device sees whose file is gone — `tests/browser/m14-cloud-files.test.mjs`
 - [x] M15 a second place to save into (`docs/DECISIONS.md` 57): both ways, two devices, two tabs, and what happens when it is down, signed out, deleted, away for long, or holds something else — `tests/browser/m15-second.test.mjs`, `tests/unit/m8-file.test.mjs`
 - [x] M16 the file on this computer comes first: it takes over from a storage, which becomes the second place; updates always go into it (DECISIONS 58) — `tests/browser/m16-local-first.test.mjs`
-- [x] M17 the note at the top of every file, and a command-line tool that works on cards by name and comes as one program (`docs/DECISIONS.md` 59, 60) — `tests/unit/m17-guide.test.mjs`, `tests/unit/m17-cards.test.mjs`, `tests/unit/m17-program.test.mjs`, `tests/unit/m4-cli.test.mjs`
+- [x] M17 the note at the top of every file, and a command-line tool that works on cards by name and comes as one program that can replace itself (`docs/DECISIONS.md` 59 to 61) — `tests/unit/m17-guide.test.mjs`, `tests/unit/m17-cards.test.mjs`, `tests/unit/m17-program.test.mjs`, `tests/unit/m17-self-update.test.mjs`, `tests/unit/m4-cli.test.mjs`
 
 ## Build (section 5)
 

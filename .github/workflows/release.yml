@@ -59,7 +59,7 @@ jobs:
         if: steps.version.outputs.new == 'true'
         env:
           PLANFILE_TOOL: ${{ runner.temp }}/programs/planfile-linux-x64
-        run: node tests/unit/m4-cli.test.mjs && node tests/unit/m17-program.test.mjs
+        run: node tests/unit/m4-cli.test.mjs && node tests/unit/m17-program.test.mjs && node tests/unit/m17-self-update.test.mjs
       - uses: actions/upload-artifact@v7
         if: steps.version.outputs.new == 'true'
         with:

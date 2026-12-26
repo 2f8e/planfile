@@ -50,6 +50,7 @@ export function inFile(path, err) {
  *   exists(path)           whether something has that name
  *   same(a, b)             whether two paths name one place
  *   app()                  { path, text } of the file `new` takes the app from when none is named
+ *   updater                in the programs only: what `self-update` needs (update.js)
  *   program                how the tool is called, for the texts
  * `now`, `rand` and `schema` are for tests.
  */

@@ -6,6 +6,8 @@ use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::{env, fs, io, process, thread};
 
+mod update;
+
 const TOOL: &str = include_str!("../../../dist/planfile-cli.js");
 const APP: &str = include_str!("../../../dist/planfile.html");
 
@@ -67,6 +69,19 @@ fn same(a: String, b: String) -> bool {
     a == b || (full(&a).is_some() && full(&a) == full(&b))
 }
 
+/// A failure that already says what it is.
+fn passed<T>(ctx: &Ctx, done: Result<T, String>) -> JsResult<T> {
+    done.map_err(|e| Exception::throw_message(ctx, &e))
+}
+
+fn fetch(ctx: Ctx, url: String) -> JsResult<String> {
+    passed(&ctx, update::fetch(&url))
+}
+
+fn install(ctx: Ctx, url: String, sha256: String, version: String) -> JsResult<String> {
+    passed(&ctx, update::install(&url, &sha256, &version))
+}
+
 fn run(ctx: Ctx) -> JsResult<i32> {
     let host = Object::new(ctx.clone())?;
     let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
@@ -78,6 +93,9 @@ fn run(ctx: Ctx) -> JsResult<i32> {
     host.set("same", Function::new(ctx.clone(), same)?)?;
     host.set("exists", Function::new(ctx.clone(), |path: String| Path::new(&path).exists())?)?;
     host.set("app", Function::new(ctx.clone(), || APP)?)?;
+    host.set("file", update::file())?;
+    host.set("fetch", Function::new(ctx.clone(), fetch)?)?;
+    host.set("install", Function::new(ctx.clone(), install)?)?;
     // a reader that closes the pipe early is not a failure of the command
     host.set("out", Function::new(ctx.clone(), |s: String| drop(writeln!(io::stdout(), "{s}")))?)?;
     host.set("err", Function::new(ctx.clone(), |s: String| drop(writeln!(io::stderr(), "{s}")))?)?;
@@ -99,6 +117,8 @@ fn start() -> i32 {
 }
 
 fn main() {
+    #[cfg(windows)]
+    update::tidy();
     // a thread of its own, for a stack that is as large on every system
     let done = thread::Builder::new().stack_size(16 << 20).spawn(start).map(|t| t.join());
     process::exit(match done {
