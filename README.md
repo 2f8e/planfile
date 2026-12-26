@@ -14,7 +14,7 @@ Planfile is a project-management app that lives in one HTML file. The file holds
 
 **What is in this repository now.** The engine, and the board built on it.
 
-The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. A Settings window has a tab for each area, from the theme to the places a file can be saved to. The engine's plain test bench is still there, as **Diagnostics** in the file menu. `docs/BOARD.md` is the contract the board's modules are written to.
+The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. A Settings window has a tab for each area, from the theme to the places a file can be saved to. The engine's plain test bench is still there, as **Diagnostics** in Settings, "Troubleshooting". `docs/BOARD.md` is the contract the board's modules are written to.
 
 The engine is:
 
@@ -159,7 +159,7 @@ In Settings, "Connections", choose S3. It works with storage that speaks the S3 
 
 The simplest way needs no setting at all: keep the file in a folder that the Nextcloud desktop app syncs, and connect to it there with **Connect file**. Planfile merges what other devices change.
 
-To save straight to the server, choose "Save to cloud storage…", then Nextcloud, and sign in with an app password (in Nextcloud: settings, Security). If you sign in with an e-mail address, give the WebDAV address that Nextcloud shows in the settings of Files, because it holds your real user name.
+To save straight to the server, choose Nextcloud in Settings, "Connections", and sign in with an app password (in Nextcloud: settings, Security). If you sign in with an e-mail address, give the WebDAV address that Nextcloud shows in the settings of Files, because it holds your real user name.
 
 Nextcloud does not let pages from elsewhere in, so somebody who runs the server has to allow it first:
 
