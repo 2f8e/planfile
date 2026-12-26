@@ -101,7 +101,7 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fs-pick:focus-within { outline: 2px solid var(--pf-focus); outline-offset: 1px; }
 
 @media (pointer: coarse) {
-  .pf-fs-actions .pf-btn { min-height: 40px; }
+  .pf-fs-actions .pf-btn, .pf-fm-step .pf-fm-actions > .pf-btn { min-height: 40px; }
 }
 @media (max-width: 600px) {
   /* A sheet that fills a phone's screen grows with what is in it, and the layer behind it scrolls: stretched to
