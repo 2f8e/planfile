@@ -43,7 +43,7 @@ async function open(init, github) {
 const update = async (page) => {
   await page.click(q('file-chip'))
   await page.click(q('fm-update'))
-  await page.waitForSelector(q('upd-sheet'))
+  await page.waitForSelector(q('settings'))
 }
 const downloaded = async (page, press) => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.click(press)])
@@ -63,10 +63,10 @@ const downloaded = async (page, press) => {
   t.eq(log, [{ url: 'https://api.github.com/repos/2f8e/planfile/releases/latest', said: [] }], 'a few seconds after the load the page asks once, and says nothing about itself')
   t.ok((await page.textContent(q('banner-update'))).includes('Planfile 99.0.0 is available'), 'and a notice names the new version')
   await page.click(q('file-update'))
-  await page.waitForSelector(q('upd-sheet'))
+  await page.waitForSelector(q('settings'))
   await page.click(q('upd-get'))
   await page.click(q('upd-go'))
-  await page.waitForSelector(q('upd-sheet'), { state: 'detached' })
+  await page.waitForSelector(q('settings'), { state: 'detached' })
   const file = await page.evaluate(async () => (await window.__fake.getFile()).text())
   t.eq([extractParts(file).build, parseDataText(extractDataText(file)).records.length], ['99.0.0+0123456789ab', parseDataText(extractDataText(text)).records.length], 'three clicks later the connected file carries the new app and the same workspace')
   t.eq([await page.locator(q('banner-update')).count(), await page.locator(q('banner-reload')).count()], [0, 1], 'and the notice asks for the reload instead')
@@ -88,7 +88,7 @@ const downloaded = async (page, press) => {
   t.ok(extractParts(copy).build === '99.0.0+0123456789ab' && copy.includes('Written before the update'), 'it offers a copy with the new app and everything in this workspace')
   await page.click(q('upd-auto'))
   await page.keyboard.press('Escape')
-  await page.waitForSelector(q('upd-sheet'), { state: 'detached' })
+  await page.waitForSelector(q('settings'), { state: 'detached' })
   await page.click(q('banner-update') + ' ' + q('banner-dismiss'))
   await page.waitForSelector(q('banner-update'), { state: 'detached' })
   const asked = log.length
@@ -104,7 +104,7 @@ const downloaded = async (page, press) => {
 {
   const github = { tag: null, file: '' }
   const { ctx, page } = await open(LINKED, github)
-  const latest = async (words) => { await page.click(q('upd-check')); await page.waitForFunction(([sel, words]) => document.querySelector(sel) && document.querySelector(sel).textContent.includes(words), [q('upd-sheet'), words]); return true }
+  const latest = async (words) => { await page.click(q('upd-check')); await page.waitForFunction(([sel, words]) => document.querySelector(sel) && document.querySelector(sel).textContent.includes(words), [q('settings'), words]); return true }
   await update(page)
   t.ok(await latest('No version has been released yet'), 'no release: says so')
   github.tag = 'v0.0.1'

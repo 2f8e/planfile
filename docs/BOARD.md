@@ -95,7 +95,7 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `openUpdate()`, `saveNow()` |
+| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `updater(tools)`, `saveNow()` |
 | settings | `settings.js`, `settingstabs.js`, `src/css/settings.css` | `openSettings(tab)`, `openAbout()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
@@ -117,7 +117,7 @@ What the hooks do (all take effect at once and report failures as toasts; none r
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
 - `openStore(id)`: open the file menu at the form for one storage: the id of a cloud service, or `webdav`.
-  `openUpdate()`: open the window that updates the app in the file.
+- `updater(tools)`: the part of Settings that updates the app, `{ kids, draw }`; it is not a window of its own.
 - `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`, `archive`, `about`), or at the
   one that was open last. `openAbout()`: the same, at `about`. A new page is one entry of `TABS` in `settingstabs.js`.
 - `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:

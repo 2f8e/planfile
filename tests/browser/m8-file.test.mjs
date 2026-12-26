@@ -269,14 +269,14 @@ const broken = (() => {
 
 /** The file menu's rows in each state (src/app/board/filewords.js, menuRows): a dimmed row ends in "-". */
 const ROWS = {
-  unlinked: 'connect save-as open create cloud server download merge snapshots update- journal problems',
+  unlinked: 'connect save-as open create cloud server download merge snapshots update journal problems',
   linked: 'save save-as open create cloud server download merge snapshots update journal problems',
-  permission: 'allow connect save-as open create cloud server download merge snapshots update- journal problems',
+  permission: 'allow connect save-as open create cloud server download merge snapshots update journal problems',
   error: 'save save-as open create cloud server download merge snapshots update journal problems',
-  conflict: 'connect save-as open create cloud server download overwrite merge snapshots update- journal problems',
-  stale: 'reload save-as- open- create- cloud- server- download merge snapshots update- journal problems',
-  frozen: 'connect- save-as- open- create- cloud- server- download- merge- snapshots update- journal problems',
-  unsupported: 'connect- save-as- open- create cloud server download merge snapshots update- journal problems',
+  conflict: 'connect save-as open create cloud server download overwrite merge snapshots update journal problems',
+  stale: 'reload save-as- open- create- cloud- server- download merge snapshots update journal problems',
+  frozen: 'connect- save-as- open- create- cloud- server- download- merge- snapshots update journal problems',
+  unsupported: 'connect- save-as- open- create cloud server download merge snapshots update journal problems',
 }
 
 // Init scripts. A fake handle as the page's file; pickers that hand back what the test says.
@@ -336,11 +336,12 @@ try {
     const st = await B(page, 'status')
     t.ok(st[0] === 'unlinked' && st[1] === 'warn' && st[2] === 'Not connected to a file' && st[3].includes('Nothing is being saved into a file yet') && st[3].includes('Connect file'), 'the menu starts with the state in words: not connected, nothing is saved yet, and what to do', JSON.stringify(st))
     t.eq([await B(page, 'attr', 'file-chip', 'aria-expanded'), await B(page, 'attr', 'file-menu', 'role'), await B(page, 'attr', 'file-menu', 'aria-label')], ['true', 'dialog', 'File'], 'the chip says the menu is open; the menu is a dialog named "File"')
-    const why = await B(page, 'why', 'update')
-    t.ok(why[0] === 'true' && why[1].includes('Connect the file first') && why[2] === 'Not available. ' + why[1], '"Update the app" is dimmed and says why: in its tooltip and to assistive technology', JSON.stringify(why))
     await d.press('fm-update')
-    t.eq([await B(page, 'text', 'fm-why'), await B(page, 'count', 'upd-sheet'), await B(page, 'menu')], [why[1], 0, ROWS.unlinked], 'a press on the dimmed row shows the reason under it, and does nothing else')
-    t.eq(await refusals(page, ['update']), { update: 'E_STATE' }, 'the engine itself refuses that row\u2019s action in this state: a dimmed row is one the engine would refuse')
+    await see(page, 'count', ['settings'], 1, '"Update the app" leads to Settings')
+    t.ok((await B(page, 'text', 'upd-after')).includes('Connect the file first') && (await B(page, 'count', 'upd-go')) === 0, 'which says why the app in the file cannot be replaced yet')
+    await page.keyboard.press('Escape')
+    await d.T('file-chip').click()
+    t.eq(await refusals(page, ['update']), { update: 'E_STATE' }, 'the engine itself refuses the update in this state')
 
     // a picker that is closed without a choice
     await d.T('fm-connect').click()
@@ -803,7 +804,7 @@ try {
     await see(page, 'menu', [], ROWS.frozen, 'the menu offers what still works (snapshots, the journal, problems) and dims everything that would write or copy')
     const st = await B(page, 'status')
     t.ok(st[1] === 'warn' && st[2] === 'Read-only' && st[3].includes('cannot change, save or copy anything') && st[3].includes('Open another file') && st[3].includes('Update the app'), 'the status explains why, and how to get to work on the file', JSON.stringify(st))
-    const dimmed = ['connect', 'save-as', 'open', 'create', 'download', 'merge', 'update']
+    const dimmed = ['connect', 'save-as', 'open', 'create', 'download', 'merge']
     t.eq(await refusals(page, dimmed), Object.fromEntries(dimmed.map((id) => [id, 'E_READONLY'])), 'the engine refuses every one of the dimmed rows with "read-only": the menu follows the engine, not a wish list')
     const said = []
     for (const id of dimmed) {
@@ -973,7 +974,7 @@ try {
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'connected')
     const cardsBefore = await inPage(page, () => window.planfile.store.list('card').length)
     await d.row('merge')
-    await see(page, 'count', ['merge-sheet'], 1, '"Merge another file\u2026" opens its sheet')
+    await see(page, 'count', ['merge-sheet'], 1, '"Merge another file\u2026" opens Settings at the updates')
     const intro = (await B(page, 'text', 'merge-intro')) + ' ' + (await B(page, 'text', 'merge-warning'))
     t.ok(intro.includes('another copy of this workspace') && intro.includes('the later change wins') && intro.includes('as soon as you pick the file') && intro.includes('cannot be taken back with Undo') && intro.includes('snapshot'), 'which says what a merge is, that it happens on picking, that Undo does not take it back and that a snapshot is kept first', intro)
 
@@ -1278,7 +1279,7 @@ try {
     const d = drive(page)
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'connected')
     await d.row('update')
-    await see(page, 'count', ['upd-sheet'], 1, '"Update the app\u2026" opens its sheet')
+    await see(page, 'count', ['settings'], 1, '"Update the app\u2026" opens Settings at the updates')
     const intro = await B(page, 'text', 'upd-intro')
     t.ok(intro.includes('The Planfile app lives inside each file') && intro.includes('Only the app is taken from it') && intro.includes('stay exactly as they are') && intro.includes('snapshot'), 'which says what an update is and that the data stays as it is', intro)
     t.eq([await B(page, 'text', 'upd-current'), await B(page, 'count', 'upd-go')], [buildWords(app.build), 0], 'it says which version this page runs; there is nothing to update with yet')
@@ -1300,9 +1301,9 @@ try {
 
     await d.choose('upd-file', asFile(HOSTILE + '.html', nextHtml))
     await see(page, 'attr', ['upd-verdict', 'data-verdict'], 'newer', 'a newer Planfile is recognised')
-    t.eq([await B(page, 'text', 'upd-picked'), await B(page, 'text', 'upd-verdict'), await B(page, 'text', 'upd-go'), await B(page, 'overflows', 'upd-sheet'), await inPage(page, () => document.querySelectorAll('.pf-layers img').length)], [buildWords(nextApp.build), 'That is newer than the one this page runs.', 'Update the app in f-update.html', false, 0], 'the sheet says which version it carries and that it is newer; a hostile file name is text')
+    t.eq([await B(page, 'text', 'upd-picked'), await B(page, 'text', 'upd-verdict'), await B(page, 'text', 'upd-go'), await B(page, 'overflows', 'settings'), await inPage(page, () => document.querySelectorAll('.pf-layers img').length)], [buildWords(nextApp.build), 'That is newer than the one this page runs.', 'Update the app in f-update.html', false, 0], 'the sheet says which version it carries and that it is newer; a hostile file name is text')
     await d.T('upd-go').click()
-    await see(page, 'count', ['upd-sheet'], 0, '"Update the app" does it and closes the sheet')
+    await see(page, 'count', ['settings'], 0, '"Update the app" does it and closes the sheet')
     const done = await inPage(page, () => ({ build: /name="planfile-build" content="([^"]*)"/.exec(window.__fake.text)[1], docId: window.__t.dataOf(window.__fake.text).docId, cards: window.__t.dataOf(window.__fake.text).records.filter((r) => r.type === 'card').length, mine: window.planfile.store.data().records.filter((r) => r.type === 'card').length, heard: window.__heard.filter((x) => x === 'reload-required').length, running: window.planfile.build }))
     t.eq([done.build, done.docId, done.cards, done.heard, done.running, (await d.writes()) - before], [nextApp.build, docId, done.mine, 1, app.build, 1], 'the file carries the new app and the same data, written once; the page still runs the old app and was told to reload')
     await see(page, 'banners', [], ['banner-reload'], 'the reload banner appears')
@@ -1335,7 +1336,7 @@ try {
     await d2.choose('upd-file', asFile('planfile-next.html', nextHtml))
     await see(p2, 'attr', ['upd-verdict', 'data-verdict'], 'same', 'picking a file with the newer app: the same build as this page runs')
     await d2.T('upd-go').click()
-    await see(p2, 'count', ['upd-sheet'], 0, 'the engine, which compares with the app in the file, accepts it')
+    await see(p2, 'count', ['settings'], 0, 'the engine, which compares with the app in the file, accepts it')
     t.eq(await inPage(p2, () => /name="planfile-build" content="([^"]*)"/.exec(window.__fake.text)[1]), nextApp.build, 'and the file now carries the newer app: opened by itself, it is no longer read-only')
   })
 
@@ -1453,10 +1454,10 @@ try {
     t.eq(await inPage(page, () => document.querySelector('.pf-top').scrollWidth <= document.querySelector('.pf-top').clientWidth), true, 'the top bar still fits with the chip as a button')
     await d.menu()
     t.eq([await B(page, 'inside', 'file-menu'), await B(page, 'overflows', 'file-menu'), await B(page, 'menu')], [true, false, ROWS.linked], 'the menu lies inside the screen with every row in it')
-    for (const [rowId, sheet] of [['snapshots', 'snap-sheet'], ['journal', 'jr-sheet'], ['merge', 'merge-sheet'], ['update', 'upd-sheet']]) {
+    for (const [rowId, sheet] of [['snapshots', 'snap-sheet'], ['journal', 'jr-sheet'], ['merge', 'merge-sheet'], ['update', 'settings']]) {
       await d.row(rowId)
       await page.waitForSelector(q(sheet))
-      t.eq([await B(page, 'inside', sheet), await B(page, 'overflows', sheet), await B(page, 'spills', sheet)], [true, false, false], sheet + ' fills the screen and nothing sticks out of it')
+      t.eq([await B(page, 'inside', sheet), await B(page, 'overflows', sheet), await B(page, 'spills', sheet)], [sheet !== 'settings', false, false], sheet + ' fills the screen' + (sheet === 'settings' ? ' and goes on below it' : '') + ', and nothing sticks out at its sides')
       await d.T('fs-close').click()
       await page.waitForSelector(q(sheet), { state: 'detached' })
     }

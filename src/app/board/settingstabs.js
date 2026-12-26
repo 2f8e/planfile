@@ -9,7 +9,6 @@ import { CLEANUP_DAYS, ageText, archiveDays, expiredCards, setArchiveDays } from
 import { renameWorkspace } from './actions-board.js'
 import { UNITS, UNIT_MAX, estimateUnit, setEstimateUnit } from './actions-looks.js'
 import { button, fill, h } from './dom.js'
-import { ago, errorWords } from './filewords.js'
 import { fieldDef } from '../../core/registry.js'
 
 const BROWSER = 'This browser'
@@ -20,7 +19,6 @@ const THEMES = [['system', 'Match the device'], ['light', 'Light'], ['dark', 'Da
 const quiet = (words, test) => h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test }, words)
 const field = (label, control) => h('label', { class: 'pf-set-row' }, h('span', { class: 'pf-set-label' }, label), control)
 const check = (box, words) => h('label', { class: 'pf-check pf-set-check' }, box, h('span', null, words))
-const facts = (...pairs) => h('dl', { class: 'pf-fs-facts' }, pairs.map(([name, value, test]) => [h('dt', null, name), h('dd', { test }, value)]))
 /** Enter keeps what was typed, as leaving the field does. */
 const typed = (event) => {
   if (event.key === 'Enter' && !event.isComposing) event.target.dispatchEvent(new Event('change'))
@@ -128,49 +126,12 @@ function archive(ctx, tools) {
 }
 
 function about(ctx, tools) {
-  const { updates, version, build } = ctx.planfile
-  const auto = h('input', { type: 'checkbox', test: 'set-auto', onchange: () => updates.setAuto(auto.checked) })
-  const latest = h('div', null)
+  const { updates } = ctx.planfile
   const page = (words, what) => button(words, { class: 'pf-btn', test: 'set-page-' + what, onclick: () => updates.show(what) })
-  let busy = false
-  let failed = ''
-  async function look() {
-    if (busy) return
-    busy = true
-    failed = ''
-    tools.redraw()
-    try {
-      await updates.check()
-    } catch (err) {
-      failed = errorWords(err, 'release') || 'Could not look for a new version.'
-    }
-    busy = false
-    tools.redraw()
-  }
+  const { kids, draw } = ctx.hooks.updater(tools)
   return {
-    kids: [
-      facts(['Version', version, 'set-version'], ['Build', String(build).split('+').pop(), 'set-build']),
-      latest,
-      check(auto, 'Look for a new version twice a day. This asks github.com and sends nothing about your work.'),
-      h('h4', { class: 'pf-set-head' }, 'On github.com'),
-      h('div', { class: 'pf-fs-actions' }, page('What is new', 'notes'), page('Project page', 'home'), page('Report a problem', 'report')),
-    ],
-    draw() {
-      const { info } = updates
-      const looked = info.at ? ' (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ')' : ''
-      auto.checked = info.auto
-      fill(
-        latest,
-        h('p', { class: 'pf-fs-text', test: 'set-latest', role: 'status' }, busy ? 'Looking\u2026' : info.newer ? 'Planfile ' + info.version + ' is available.' : !info.at ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This is the newest version' + looked + '.'),
-        failed && h('p', { class: 'pf-fs-alert', test: 'set-error', role: 'alert' }, failed),
-        h(
-          'div',
-          { class: 'pf-fs-actions' },
-          info.newer && button('Update to ' + info.version + '\u2026', { class: 'pf-btn pf-primary', test: 'set-update', icon: 'bolt', onclick: () => tools.leave(ctx.hooks.openUpdate) }),
-          button('Check now', { class: 'pf-btn', test: 'set-check', icon: 'sync', onclick: look }),
-        ),
-      )
-    },
+    kids: [kids, h('h4', { class: 'pf-set-head' }, 'On github.com'), h('div', { class: 'pf-fs-actions' }, page('What is new', 'notes'), page('Project page', 'home'), page('Report a problem', 'report'))],
+    draw,
   }
 }
 

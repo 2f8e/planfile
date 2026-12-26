@@ -185,7 +185,7 @@ For S3 and Nextcloud the form asks whether to keep the secret in this browser. K
 
 ## New versions
 
-Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. "Update the app…" in the file menu fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
+Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. "Update the app…" in the file menu leads to Settings, which fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
 
 To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
 

@@ -11,7 +11,7 @@ import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -138,12 +138,12 @@ function open(data = smallWorkspace(3)) {
   const rest = (text) => text.split(' ').filter((id) => !id.endsWith('*')).join(' ')
   t.eq([head(table({})), rest(table({}))], ['save save-as open create cloud server download', MORE], 'linked: Save now, Save as, Open another file, New workspace, Download a copy; then the "More" group with everything on')
   t.eq([head(table({ state: 'error' })), rest(table({ state: 'error' }))], ['save save-as open create cloud server download', MORE], 'after a failed write: the same rows, "Save now" retries at once')
-  t.eq([head(table({ state: 'unlinked' })), rest(table({ state: 'unlinked' }))], ['connect save-as open create cloud server download', 'merge snapshots update- journal problems'], 'not connected: "Connect file" in place of "Save now"; the app cannot be updated without a file')
-  t.eq([head(table({ state: 'needs-permission' })), rest(table({ state: 'needs-permission' }))], ['allow connect save-as open create cloud server download', 'merge snapshots update- journal problems'], 'waiting for permission: "Allow saving" first, and another file can be connected')
-  t.eq([head(table({ state: 'conflict' })), rest(table({ state: 'conflict' }))], ['connect save-as open create cloud server download overwrite', 'merge snapshots update- journal problems'], 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
-  t.eq([head(table({ state: 'readonly-newer' })), rest(table({ state: 'readonly-newer' }))], ['reload save-as- open- create- cloud- server- download', 'merge snapshots update- journal problems'], 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
-  t.eq([head(table({ state: 'readonly-newer', frozen: true })), rest(table({ state: 'readonly-newer', frozen: true }))], ['connect- save-as- open- create- cloud- server- download-', 'merge- snapshots update- journal problems'], 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it; snapshots, the journal and problems can be read')
-  t.eq([head(table({ state: 'unsupported', canPick: false, canSavePick: false })), rest(table({ state: 'unsupported', canPick: false, canSavePick: false }))], ['connect- save-as- open- create cloud server download', 'merge snapshots update- journal problems'], 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
+  t.eq([head(table({ state: 'unlinked' })), rest(table({ state: 'unlinked' }))], ['connect save-as open create cloud server download', 'merge snapshots update journal problems'], 'not connected: "Connect file" in place of "Save now"')
+  t.eq([head(table({ state: 'needs-permission' })), rest(table({ state: 'needs-permission' }))], ['allow connect save-as open create cloud server download', 'merge snapshots update journal problems'], 'waiting for permission: "Allow saving" first, and another file can be connected')
+  t.eq([head(table({ state: 'conflict' })), rest(table({ state: 'conflict' }))], ['connect save-as open create cloud server download overwrite', 'merge snapshots update journal problems'], 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
+  t.eq([head(table({ state: 'readonly-newer' })), rest(table({ state: 'readonly-newer' }))], ['reload save-as- open- create- cloud- server- download', 'merge snapshots update journal problems'], 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
+  t.eq([head(table({ state: 'readonly-newer', frozen: true })), rest(table({ state: 'readonly-newer', frozen: true }))], ['connect- save-as- open- create- cloud- server- download-', 'merge- snapshots update journal problems'], 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it; snapshots, the journal and problems can be read')
+  t.eq([head(table({ state: 'unsupported', canPick: false, canSavePick: false })), rest(table({ state: 'unsupported', canPick: false, canSavePick: false }))], ['connect- save-as- open- create cloud server download', 'merge snapshots update journal problems'], 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
   t.eq(head(table({ reload: 'app-updated' })).split(' ')[0], 'reload', 'once a reload is asked for, "Reload this page" heads the menu')
 
   const reasons = []
@@ -160,7 +160,11 @@ function open(data = smallWorkspace(3)) {
   }
   t.eq([dead, reasons], [[], []], 'in every state every row has a label and an icon, and every dimmed row has a whole sentence that says why')
   const off = (over, id) => menuRows(env(over)).find((row) => row.id === id).off
-  t.ok(off({ state: 'unlinked' }, 'update').includes('Connect the file first'), 'Update the app, not connected: "Connect the file first"')
+  {
+    const said = (extra) => whyNoUpdate(env(extra))
+    t.eq([said({ state: 'linked' }), said({ state: 'error' })], [null, null], 'whyNoUpdate: nothing stands in the way in a connected file')
+    t.ok(said({ state: 'unlinked' }).includes('Connect the file first') && ['needs-permission', 'conflict', 'unsupported', 'readonly-newer'].every((state) => said({ state }).length > 30) && said({ state: 'readonly-newer', frozen: true }).includes('cannot write'), 'and every other state says why, in a sentence')
+  }
   t.ok(off({ state: 'readonly-newer' }, 'open').includes('reloaded'), 'after the file became newer, the refused rows point at the reload')
   t.ok(off({ state: 'unsupported', canPick: false, canSavePick: false }, 'save-as').includes('Download a copy'), 'Save as without pickers points at "Download a copy"')
   t.eq([menuRows(env({ journal: 3 })).find((row) => row.id === 'journal').badge, menuRows(env({})).find((row) => row.id === 'journal').badge], ['3', ''], 'the conflict journal shows its count when it is not empty')

@@ -1057,7 +1057,6 @@ try {
         ['snap-sheet', menu('file-chip', 'fm-snapshots')],
         ['jr-sheet', menu('file-chip', 'fm-journal')],
         ['merge-sheet', menu('file-chip', 'fm-merge')],
-        ['upd-sheet', menu('file-chip', 'fm-update')],
         ['settings', menu('app-menu', 'menu-settings')],
       ]
       const wrong = []

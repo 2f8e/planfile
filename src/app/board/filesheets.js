@@ -1,10 +1,10 @@
 // The sheets the file menu opens (docs/BOARD.md, "the file is the product's special trait"): snapshots, the
-// conflict journal, merging another file and updating the app. Each says in plain words what the engine will do
+// conflict journal and merging another file; and the part of Settings that updates the app. Each says in plain words what the engine will do
 // before it is asked to, and what it did afterwards (docs/API.md 5.5, 5.7, 5.8). The store and the file can change
 // underneath an open sheet: every sheet listens and redraws, and survives what it shows going away.
 import { bringBack, canPutBack, holdsValue, putBack } from './actions-file.js'
 import { button, fill, h, icon } from './dom.js'
-import { ago, buildWords, canReplaceApp, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords } from './filewords.js'
+import { ago, buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords, whyNoUpdate } from './filewords.js'
 import { extractParts } from '../../core/format.js'
 
 /** A file that is larger than this is not read: no Planfile file comes near it. */
@@ -63,7 +63,7 @@ const failure = (err, op, what) => errorWords(err, op) || 'Could not ' + what + 
 
 /**
  * The sheets of the file menu for the board `ctx`; `bar` is its file bar (src/app/board/filebar.js).
- * → { snapshots(), journal(), merge(), update() }: each opens its sheet.
+ * → { snapshots(), journal(), merge() }: each opens its sheet; and updater(tools), a part of Settings.
  */
 export function mountSheets(ctx, bar) {
   const { planfile, store, layers } = ctx
@@ -432,43 +432,50 @@ export function mountSheets(ctx, bar) {
 
   // ---- updating the app ----
 
-  function update() {
+  /**
+   * The part of Settings that updates the app (settingstabs.js): what this page runs, whether there is a newer
+   * version, and the way to get it, from GitHub or out of a file. `tools` is what every page of Settings gets.
+   * → { kids, draw }
+   */
+  function updater(tools) {
     const updates = planfile.updates
     let picked = null // { name, text, build }
     let failed = ''
     let busy = false
-    let root = null
-    let main = null
 
-    async function onFile(chosen) {
-      failed = ''
-      picked = null
-      try {
-        const text = await readFileText(chosen)
-        const parts = extractParts(text)
-        if (!parts) failed = errorWords({ code: 'E_NOT_PLANFILE' }, 'update')
-        else picked = { name: chosen.name, text, build: parts.build }
-      } catch (err) {
-        failed = failure(err, 'update', 'read that file')
-      }
-      draw()
-      if (sheet.isOpen()) root.focus()
-    }
+    const auto = h('input', { type: 'checkbox', test: 'upd-auto', onchange: () => updates.setAuto(auto.checked) })
+    const state = h('div', null)
+    const choose = h('div', { class: 'pf-fs-actions' })
+    const from = h(
+      'div',
+      { test: 'upd-from' },
+      h('h4', { class: 'pf-set-head' }, 'From a file you have'),
+      para('The Planfile app lives inside each file. Pick one that has the newer version. Only the app is taken from it: your cards stay exactly as they are, and a snapshot is kept first.', 'upd-intro'),
+      choose,
+    )
 
     /** Something that takes a while and may fail: what it says goes under the facts. */
     async function wait(op, what, fn) {
       if (busy) return
       busy = true
       failed = ''
-      draw()
+      tools.redraw()
       try {
         await fn()
       } catch (err) {
         failed = failure(err, op, what)
       }
       busy = false
-      draw()
+      tools.redraw()
     }
+    const onFile = (chosen) =>
+      wait('update', 'read that file', async () => {
+        picked = null
+        const text = await readFileText(chosen)
+        const parts = extractParts(text)
+        if (!parts) failed = errorWords({ code: 'E_NOT_PLANFILE' }, 'update')
+        else picked = { name: chosen.name, text, build: parts.build }
+      })
     const ask = () => wait('release', 'look for a new version', () => updates.check())
     const load = () =>
       wait('release', 'fetch the new version', async () => {
@@ -480,42 +487,17 @@ export function mountSheets(ctx, bar) {
         file.downloadCopy({ app: picked.text })
         layers.toast('A copy with the newer app and everything in this workspace was downloaded. Open that file from now on, in place of this one.', { key: 'file-update' })
       })
-    const release = () => {
-      const { info } = updates
-      const auto = h('input', { type: 'checkbox', test: 'upd-auto', checked: info.auto, onchange: () => updates.setAuto(auto.checked) })
-      return h(
-        'div',
-        { class: 'pf-fs-callout', test: 'upd-release' },
-        para(info.newer ? 'Planfile ' + info.version + ' is available.' : info.at === 0 ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This page runs the newest version (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ').', 'upd-latest'),
-        h('div', { class: 'pf-fs-actions' },
-          info.newer && !picked && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
-          button('Check now', { class: 'pf-btn', test: 'upd-check', icon: 'sync', disabled: busy, onclick: ask }),
-          info.newer && button('What is new', { class: 'pf-btn', test: 'upd-notes', onclick: () => updates.show() })),
-        h('label', { class: 'pf-check' }, auto, h('span', null, 'Look for a new version twice a day. This asks github.com and sends nothing about your work.')),
-      )
-    }
-
-    async function go() {
-      if (busy || !picked) return
-      busy = true
-      const mine = picked
-      try {
+    const go = () =>
+      wait('update', 'update the app', async () => {
+        const mine = picked
         const st = await file.updateApp(mine.text)
         bar.appInFile(mine.build)
-        sheet.close()
-        layers.toast('The app in ' + fileWords(st && st.fileName) + ' is now ' + buildWords(mine.build) + '. Reload this page to start using it.', { key: 'file-update', action: 'Reload', onAction: () => bar.run('reload') })
-      } catch (err) {
-        failed = failure(err, 'update', 'update the app')
-        draw()
-        if (sheet.isOpen()) root.focus()
-      } finally {
-        busy = false
-      }
-    }
+        tools.leave(() => layers.toast('The app in ' + fileWords(st && st.fileName) + ' is now ' + buildWords(mine.build) + '. Reload this page to start using it.', { key: 'file-update', action: 'Reload', onAction: () => bar.run('reload') }))
+      })
 
     function draw() {
-      if (!main || !sheet.isOpen()) return
       const now = bar.env()
+      const { info } = updates
       const other = now.fileBuild && now.fileBuild !== now.build ? now.fileBuild : null
       const refName = other ? 'the one this file carries' : 'the one this page runs'
       const verdict = picked ? compareBuilds(picked.build, other || now.build) : ''
@@ -525,11 +507,13 @@ export function mountSheets(ctx, bar) {
         rebuilt: 'That is the same version as ' + refName + ', built at another time.',
         older: 'That is older than ' + refName + '. Planfile does not put an older app into a file.',
       }
-      const where = closedName(now.fileName || 'the file')
+      const best = 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : '')
+      const why = whyNoUpdate(now)
+      const shut = now.state === 'readonly-newer' // nor can a copy be made then: the reload, or another page, comes first
+      auto.checked = info.auto
+      from.hidden = shut
       fill(
-        main,
-        updates ? release() : null,
-        para('The Planfile app lives inside each file. To bring this file to a newer Planfile, pick any file that already carries the newer version, for example a freshly downloaded one. Only the app is taken from it: your boards, lists and cards stay exactly as they are, and a snapshot is kept first.', 'upd-intro'),
+        state,
         h(
           'dl',
           { class: 'pf-fs-facts' },
@@ -540,29 +524,24 @@ export function mountSheets(ctx, bar) {
           picked && h('dt', null, '\u201c' + closedName(picked.name) + '\u201d carries'),
           picked && h('dd', { test: 'upd-picked' }, buildWords(picked.build)),
         ),
+        h('p', { class: 'pf-fs-text', test: 'upd-latest', role: 'status' }, busy ? 'One moment\u2026' : info.newer ? 'Planfile ' + info.version + ' is available.' : !info.at ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This page runs the newest version (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ').'),
         picked && h('p', { class: 'pf-fs-verdict', test: 'upd-verdict', 'data-verdict': verdict, role: 'status' }, words[verdict]),
         failed && h('p', { class: 'pf-fs-alert', test: 'upd-error', role: 'alert' }, failed),
         h(
           'div',
           { class: 'pf-fs-actions' },
-          picked && !canReplaceApp(now) && button('Download a copy with this app', { class: 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : ''), test: 'upd-copy', icon: 'download', disabled: busy || verdict === 'older', onclick: copy }),
-          picked && canReplaceApp(now) && button('Update the app in ' + where, { class: 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : ''), test: 'upd-go', onclick: go }),
-          filePick(picked || failed ? 'Choose another file\u2026' : 'Choose a Planfile file\u2026', { test: 'upd-file', accept: '.html,.htm,text/html', icon: 'bolt', quiet: !!(updates && updates.info.newer) || !!picked && verdict === 'newer', onFile }),
+          info.newer && !picked && !shut && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
+          picked && why && button('Download a copy with this app', { class: best, test: 'upd-copy', icon: 'download', disabled: busy || shut || verdict === 'older', onclick: copy }),
+          picked && !why && button('Update the app in ' + closedName(now.fileName || 'the file'), { class: best, test: 'upd-go', disabled: busy, onclick: go }),
+          button('Check now', { class: 'pf-btn', test: 'upd-check', icon: 'sync', disabled: busy, onclick: ask }),
         ),
-        para(canReplaceApp(now) ? 'Afterwards this page asks to be reloaded: the new app starts with the reload.' : 'This page cannot replace the app in its file right now. A downloaded copy carries the newer app and this workspace; use it in place of the old file.', 'upd-after'),
+        (why || picked) && h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test: 'upd-after' }, !why ? 'Afterwards this page asks to be reloaded: the new app starts with the reload.' : shut ? why : why + ' A downloaded copy can carry the newer app and this workspace: use it in place of the old file.'),
       )
+      fill(choose, filePick(picked ? 'Choose another file\u2026' : 'Choose a Planfile file\u2026', { test: 'upd-file', accept: '.html,.htm,text/html', icon: 'folder', quiet: true, onFile }))
     }
 
-    const sheet = layers.sheet(
-      (body, close) => {
-        root = body
-        main = sheetFrame(body, close, 'Update the app')
-      },
-      { test: 'upd-sheet', label: 'Update the app' },
-    )
-    draw()
-    return sheet
+    return { kids: [state, h('label', { class: 'pf-check pf-set-check' }, auto, h('span', null, 'Look for a new version twice a day. This asks github.com and sends nothing about your work.')), from], draw }
   }
 
-  return { snapshots, journal, merge, update }
+  return { snapshots, journal, merge, updater }
 }

@@ -1986,12 +1986,12 @@ try {
     const HOSTILE_BUILD = '9.9.9+<img src=x onerror=' + P + '>'
     await T(page, 'file-chip').click()
     await T(page, 'fm-update').click()
-    await page.waitForSelector(q('upd-sheet'))
+    await page.waitForSelector(q('settings'))
     await choose(page, 'upd-file', asFile(HOSTILE_FILE, next.split(build).join(HOSTILE_BUILD)))
     await page.waitForFunction(() => window.__s.one('upd-picked') || window.__s.one('upd-error'))
-    const sheet = await T(page, 'upd-sheet').textContent()
+    const sheet = await T(page, 'settings').textContent()
     t.ok(sheet.includes(HOSTILE_FILE) && (sheet.includes('<img src=x onerror=' + P + '>') || (await page.locator(q('upd-error')).count()) === 1), 'the update sheet, given a file with a hostile name that carries a build id made of markup: it names the file and the build as text, or refuses the file in words', sheet.slice(-400))
-    t.eq(await walk(page, 'fit', 'upd-sheet'), [], 'and stays inside the window')
+    t.eq(await walk(page, 'fit', 'settings'), [], 'and stays inside the window')
     await closeAll(page)
 
     await T(page, 'app-menu').click()

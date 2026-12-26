@@ -391,9 +391,6 @@ function waitWords(env) {
   return (why ? why + ' ' : '') + (env.storageOff ? 'Changes made now are not in a file.' : 'Changes made now are kept in this browser, and are merged into the file once it is reached.') + ' This page may show an older state than the file has.'
 }
 
-/** Can the app in the connected file be replaced from this page? */
-export const canReplaceApp = (env) => (env.state === 'linked' || env.state === 'error') && !isAway(env) && !env.frozen
-
 /** The state of the file in words: { tone: 'ok' | 'busy' | 'warn' | 'bad', icon, title, text }. */
 export function statusWords(env) {
   const name = closedName(env.fileName || 'the file')
@@ -445,6 +442,19 @@ const WHY_FROZEN = 'Not possible here: this page can only show this workspace, b
 const WHY_STALE = 'Not possible until this page is reloaded: a newer Planfile has saved into the file.'
 const WHY_NO_PICKER = 'This browser cannot open or save files directly. Chrome and Edge on a computer can.'
 
+/** Why the app in the file cannot be replaced in this state, as a sentence; null when it can. */
+export function whyNoUpdate(env) {
+  const st = env.state
+  if (env.frozen === true) return 'Not possible from this page, which cannot write into the file. Open this file from a Planfile file that has the newer app, and update it from there.'
+  if (st === 'readonly-newer') return WHY_STALE
+  if (inCloud(env)) return 'This page is not the file in ' + env.server.at.host + ', so it cannot replace the app in it. Update the file this page was opened from.'
+  if (isAway(env)) return 'This page is not the file on the server. Open the file at its own address and update the app there.'
+  if (st === 'unsupported') return 'This browser cannot save into the file, so it cannot put a newer app into it. Chrome and Edge on a computer can.'
+  if (st === 'conflict') return closedName(env.fileName || 'the file') + ' cannot be used right now, so the app in it cannot be replaced.'
+  if (st !== 'linked' && st !== 'error') return 'Connect the file first: the newer app is put into the file itself.'
+  return null
+}
+
 /**
  * The rows of the file menu for a file state, in order: [{ id, label, icon, hint, badge, off, more }].
  * `off` is null when the engine accepts the action now, else the sentence that says why it does not: such a row
@@ -479,17 +489,8 @@ export function menuRows(env) {
   const more = { more: true }
   row('merge', 'Merge another file\u2026', 'merge', frozen ? WHY_FROZEN : null, more)
   row('snapshots', 'Snapshots\u2026', 'history', null, more)
-  let noUpdate = null
-  if (frozen) noUpdate = 'Not possible from this page, which cannot write into the file. Open this file from a Planfile file that has the newer app, and update it from there.'
-  else if (stale) noUpdate = WHY_STALE
-  else if (inCloud(env)) noUpdate = 'This page is not the file in ' + at.host + ', so it cannot replace the app in it. Update the file this page was opened from.'
-  else if (isAway(env)) noUpdate = 'This page is not the file on the server. Open the file at its own address and update the app there.'
-  else if (st === 'unsupported') noUpdate = 'This browser cannot save into the file, so it cannot put a newer app into it. Chrome and Edge on a computer can.'
-  else if (st === 'conflict') noUpdate = name + ' cannot be used right now, so the app in it cannot be replaced.'
-  else if (st !== 'linked' && st !== 'error') noUpdate = 'Connect the file first: the newer app is put into the file itself.'
-  // With a newer version at hand the sheet has something to offer in any state: a copy that carries it.
   const fresh = !!(env.update && env.update.newer)
-  row('update', 'Update the app\u2026', 'bolt', fresh && !shut ? null : noUpdate, { more: true, badge: fresh ? env.update.version : '' })
+  row('update', 'Update the app\u2026', 'bolt', null, { more: true, badge: fresh ? env.update.version : '' })
   row('journal', 'Conflict journal', 'text', null, { more: true, badge: env.journal > 0 ? String(env.journal) : '' })
   const bad = (env.problems || 0) + (env.orphans || 0)
   if (env.diagnostics) row('problems', 'Problems', 'pulse', null, { more: true, badge: bad > 0 ? String(bad) : '', hint: bad > 0 ? '' : 'none' })

@@ -7,7 +7,7 @@
 // leave behind, inside the menu, when there is anything. Pickers are opened from inside the click, with nothing
 // awaited before them (docs/API.md 2).
 //
-// Sets ctx.hooks.openFileMenu(anchorEl), openStore(id) and openUpdate().
+// Sets ctx.hooks.openFileMenu(anchorEl), openStore(id) and updater(tools).
 import { button, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
 import { cloudStep } from './filecloud.js'
@@ -160,7 +160,7 @@ export function mountFileMenu(ctx) {
     },
     update: () => {
       shut(true)
-      sheets.update()
+      ctx.hooks.openAbout()
     },
     journal: () => {
       shut(true)
@@ -537,8 +537,8 @@ export function mountFileMenu(ctx) {
     if (!menu) openMenu()
     if (menu) enter('server')
   }
-  bar.openers.update = () => sheets.update()
-  ctx.hooks.openUpdate = () => sheets.update()
+  bar.openers.update = () => ctx.hooks.openAbout()
+  ctx.hooks.updater = sheets.updater // a part of Settings, not a window
   bar.openers.cloud = () => {
     if (!menu) openMenu()
     if (menu) enter('cloud')

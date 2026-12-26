@@ -1242,7 +1242,7 @@ async function gallery(width, height, theme, mode = 'audit') {
   await look('file menu: save as', '.pf-pop')
   await press('Escape', 'Escape')
   await gone('file-menu')
-  for (const [row, sheet] of [['fm-snapshots', 'snap-sheet'], ['fm-journal', 'jr-sheet'], ['fm-merge', 'merge-sheet'], ['fm-update', 'upd-sheet']]) {
+  for (const [row, sheet] of [['fm-snapshots', 'snap-sheet'], ['fm-journal', 'jr-sheet'], ['fm-merge', 'merge-sheet'], ['fm-update', 'settings']]) {
     await T('file-chip').click()
     await there('file-menu')
     await T(row).click()
@@ -2331,7 +2331,7 @@ async function legFile() {
   // choosers over before the first of them is asked for.)
   const choosers = []
   page.on('filechooser', (chooser) => choosers.push(chooser))
-  for (const [row, sheet, file] of [['fm-snapshots', 'snap-sheet', null], ['fm-journal', 'jr-sheet', null], ['fm-merge', 'merge-sheet', 'merge-file'], ['fm-update', 'upd-sheet', 'upd-file']]) {
+  for (const [row, sheet, file] of [['fm-snapshots', 'snap-sheet', null], ['fm-journal', 'jr-sheet', null], ['fm-merge', 'merge-sheet', 'merge-file'], ['fm-update', 'settings', 'upd-file']]) {
     if ((await A(page, 'shown', 'file-menu')) === 0) await openMenu()
     await k.to(row, null, 'ArrowDown', 30)
     await k.press('Enter')
@@ -2409,13 +2409,14 @@ async function legMenu() {
 
   // the other rows: each opens its layer, and Escape gives the focus back to the menu button
   for (const [row, layer] of [['menu-labels', 'label-picker'], ['menu-boards', 'boards-sheet'], ['menu-settings', 'settings'], ['menu-file', 'file-menu']]) {
+    if (row === 'menu-file') await is(page, () => void (window.showSaveFilePicker = undefined)) // as in a browser that cannot save files: "Save as" is dimmed
     await k.menu(row)
     await k.shown(layer)
     await k.held(row + ' opened its layer')
     await k.roles(layer + ' from the menu')
     if (row === 'menu-file') {
       // a row that cannot be used here still takes the focus and says why
-      const offRow = await is(page, () => { const el = document.querySelector('[data-test="fm-update"]'); const why = el.getAttribute('aria-describedby'); return [el.getAttribute('aria-disabled'), el.tabIndex >= 0 || !!el.closest('[role="menu"], [role="dialog"]'), !!why && why.split(' ').every((id) => !!document.getElementById(id) && document.getElementById(id).textContent.length > 10)] })
+      const offRow = await is(page, () => { const el = document.querySelector('[data-test="fm-save-as"]'); const why = el.getAttribute('aria-describedby'); return [el.getAttribute('aria-disabled'), el.tabIndex >= 0 || !!el.closest('[role="menu"], [role="dialog"]'), !!why && why.split(' ').every((id) => !!document.getElementById(id) && document.getElementById(id).textContent.length > 10)] })
       t.eq(offRow, ['true', true, true], name + ': a file action that is not possible now is marked as disabled, stays reachable, and is described by the reason')
     }
     await k.press('Escape')
