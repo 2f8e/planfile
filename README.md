@@ -109,6 +109,7 @@ dist/                  build output, not committed
 
 | Document | What it is |
 | --- | --- |
+| `AGENTS.md` | Working on the code: commands, rules, tests, publishing. For coding agents and new contributors (`CLAUDE.md` points to it). |
 | `docs/FORMAT.md` | The file format: the data block, records, stamps, ordering keys, how copies merge. With a full example file. |
 | `docs/API.md` | The engine API, `window.planfile`: the store, the file engine, events, error codes. What an interface builds on. |
 | `docs/BOARD.md` | The board: the rules every module of it keeps, what each module offers the others, and what each feature does. |

@@ -196,11 +196,11 @@ What the layers see to themselves, so that no module has to (`popover.js`):
 Several owners build at the same time, and a build bundles every module: a half-written file of one owner breaks
 the build of all the others. So nobody builds in the repo.
 
-1. Copy the repo to your private folder: `/bin/cp -rf /home/necro/code/planfile <private>/repo`, then delete
+1. Copy the repo to your private folder: `/bin/cp -rf <repo> <private>/repo`, then delete
    `<private>/repo/.git`. Edit, build (`node tools/build.mjs`) and test there.
 2. Run your own tests and `m8-core` (it must keep passing unchanged) with `node tools/test.mjs <name> …` in the
    copy. Do not run the whole suite: the coordinator does, after putting everyone's work together.
-3. When you are done, copy your own files, and only those, back into `/home/necro/code/planfile` with
+3. When you are done, copy your own files, and only those, back into the repository with
    `/bin/cp -f`, and list them in your report.
 
 ### What every second-round owner does

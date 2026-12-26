@@ -5,7 +5,7 @@ This file fixes the interfaces between modules so they can be written in paralle
 ## Rules for everyone working in this repo
 
 - Read `docs/SPEC.md` sections 3 and 5.1 first. They hold the environment and module rules.
-- Shell: never pipe through `head` or `tail` (it hangs here). `cp` is interactive: use `/bin/cp -f`. `cat` is aliased: read files with the Read tool. Keep shell commands short. Use absolute paths; the repo is `/home/necro/code/planfile`.
+- Shell: never pipe through `head` or `tail` (it hangs here). `cp` is interactive: use `/bin/cp -f`. `cat` is aliased: read files with the Read tool. Keep shell commands short. Use absolute paths.
 - Touch only the files you were assigned. If you need a change in someone else's file, make the smallest possible `Edit` (never rewrite the file), and say so in your final report.
 - Do not run `git` commands that change anything. The coordinator commits.
 - Source modules (`src/**`, `tests/lib/next-migration.js`) obey spec 5.1: single-line `import { a, b as c } from './x.js'` only; `export function`, `export async function`, `export const`, `export class` only; no default exports, no `export { }` lists, no dynamic import, no top-level await, no cycles. The text `</script` and `<!--` must never appear in `src/**` (write `'</scr' + 'ipt>'`).
