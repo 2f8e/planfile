@@ -6,7 +6,7 @@
 // cross the test driver; what comes back from a page is lists of findings in plain ASCII.
 //
 //   1  every entry in every text field of every record the board shows, by a file that already holds it;
-//      a sample by the real inputs (typed, inserted, pasted); the offidia import (pasted text and a file); a merge
+//      a sample by the real inputs (typed, inserted, pasted); a merge
 //   2  every surface that shows such text: the text is there character for character, nothing but text came of it
 //      (the page is watched from before its first script: every element and attribute that is ever added is
 //      checked against what the board is allowed to make), nothing ran, nothing was asked of the network,
@@ -792,70 +792,6 @@ function installPage() {
     const entry = entries[entries.length - 1 - items.indexOf(item)]
     one('jr-put', item).click()
     await until(() => val(entry.id, 'desc') === entry.discarded, '"Put it back" to put the description back', 20000).catch((err) => out.say(String(err.message)))
-    return out
-  }
-  /** The import preview: one row for each board found, its name in its field and in the label of its tick box. */
-  W.importPreview = async (fx, names) => {
-    const out = findings()
-    const sheet = one('imp-sheet')
-    if (!sheet) return ['the import sheet is not open']
-    await arrived()
-    const rows = all('imp-board', sheet)
-    if (rows.length !== names.length) out.say(rows.length + ' boards in the preview, want ' + names.length)
-    rows.forEach((row, k) => {
-      if (k >= names.length) return
-      // a board is offered under the title of its page, whole; it is cut to a board name when it is imported
-      const at = corpus().findIndex((e) => e.name === names[k])
-      const want = at < 0 ? names[k] : corpus()[at].text.trim()
-      const field = one('imp-name', row)
-      out.add(names[k] + ', name in the preview', field.value, inField(field, want))
-      out.add(names[k] + ', tick box aria-label', one('imp-pick', row).getAttribute('aria-label'), 'Import \u201c' + want + '\u201d')
-      const r = row.getBoundingClientRect()
-      const p = sheet.getBoundingClientRect()
-      if (r.right > p.right + 0.5 || r.left < p.left - 0.5 || row.scrollWidth > row.clientWidth + 1) out.say(names[k] + ': its row is wider than the sheet')
-    })
-    for (const line of all('imp-warning', sheet).concat(all('imp-problem', sheet))) if (halved(line.textContent)) out.say('half a character in "' + esc(line.textContent) + '"')
-    fits(out, 'the import sheet', sheet)
-    return out
-  }
-  /** A board as the offidia plugin stores it, with each entry everywhere its format has text, and as the name of a field it does not have. */
-  W.pluginBoard = (entries) => ({
-    v: 1,
-    seq: entries.length,
-    labels: entries.map((e, i) => ({ id: 'L' + i, name: e.text, color: ['red', 'blue', 'green', 'purple'][i % 4] })),
-    lists: entries.map((e, i) => ({ id: 'l' + i, name: e.text, cards: [{ id: 'c' + i, n: i + 1, title: e.text, desc: e.text, labels: ['L' + i], checklist: [{ id: 'k' + i, text: e.text, done: i % 2 === 0 }], [window.__fit(e.text, 30) || 'k']: e.text }] })),
-    archive: [],
-  })
-  /** The boards `ids` are named after the entries of the corpus, in its order. */
-  W.boardNames = (fx, ids) => {
-    const out = findings()
-    if (ids.length !== corpus().length) out.say(ids.length + ' boards for ' + corpus().length + ' entries')
-    ids.forEach((id, i) => i < corpus().length && out.add(corpus()[i].name + ', imported board name', val(id, 'name'), fit(i, 200)))
-    return out
-  }
-  /** An imported board: a list for each entry of `names`, holding the entry in every field, cut to the field. */
-  W.imported = (fx, boardId, names) => {
-    const out = findings()
-    const s = store()
-    if (s.problems.length) out.say(s.problems.length + ' problems after the import')
-    const lists = s.children(boardId, 'list').filter((list) => s.value(list, 'archived') !== true)
-    if (lists.length !== names.length) out.say(lists.length + ' lists were imported, want ' + names.length)
-    names.forEach((name, k) => {
-      const i = corpus().findIndex((e) => e.name === name)
-      const list = lists[k]
-      if (!list) return
-      const card = s.children(list.id, 'card').find((c) => s.value(c, 'archived') !== true)
-      if (!card) return out.say(name + ': no card was imported')
-      const checks = s.children(card.id, 'check')
-      const labels = s.value(card, 'labels').map((id) => s.value(s.get(id), 'name'))
-      out.add(name + ', imported list', s.value(list, 'name'), fit(i, 200))
-      out.add(name + ', imported card', s.value(card, 'title'), fit(i, 500))
-      out.add(name + ', imported description', s.value(card, 'desc'), corpus()[i].text)
-      out.add(name + ', imported checklist item', checks.length ? s.value(checks[0], 'text') : null, fit(i, 500))
-      out.add(name + ', imported label', labels[0], fit(i, 60))
-      const tile = byId('card-tile', card.id)
-      if (tile) out.add(name + ', its tile', one('card-title', tile).textContent, fit(i, 500))
-    })
     return out
   }
   /** The file chip and the file menu name the file as text. */
@@ -2000,7 +1936,7 @@ try {
   })
 
   // =================================================================================================================
-  // The file side: a file with a hostile name, a merge, the conflict journal, the import, the sheets.
+  // The file side: a file with a hostile name, a merge, the conflict journal, the sheets.
   // =================================================================================================================
   let filePage = null
   await scenario('file: a hostile file name on the chip and in the menu', async () => {
@@ -2039,51 +1975,6 @@ try {
     t.eq(await walk(page, 'fit', 'snap-sheet'), [], 'the snapshots sheet lists the snapshot kept before the merge, and stays inside the window')
     await closeAll(page)
     t.eq(await scan(page), [], 'nothing but text came of the merge, the journal or the sheets')
-  })
-
-  await scenario('file: the offidia import, by pasted text and by a file', async () => {
-    if (!filePage) return
-    const page = filePage
-    await walk(page, 'fresh', 'board')
-    // pasted: one board with every entry in every field the plugin's format has (all but the two of 100,000 characters)
-    const names = corpus.filter((entry) => entry.text.length < 50000).map((entry) => entry.name)
-    await T(page, 'file-chip').click()
-    await T(page, 'fm-import').click()
-    await page.waitForSelector(q('imp-sheet'))
-    await T(page, 'imp-paste').click()
-    await inPage(page, (wanted) => navigator.clipboard.writeText(JSON.stringify(window.__w.pluginBoard(window.__corpus.filter((entry) => wanted.includes(entry.name))))), names)
-    await page.keyboard.press('Control+V')
-    await page.waitForFunction(() => document.querySelector('[data-test="imp-paste"]').value.length > 1000)
-    await T(page, 'imp-read').click()
-    await page.waitForSelector(q('imp-found'))
-    t.eq(await walk(page, 'importPreview', ['Imported board']), [], 'a board pasted into the import sheet as offidia stores it, with ' + names.length + ' entries of the corpus as list, card, description, checklist item, label and as the name of a field the import does not know: the preview offers it, quotes what it leaves out as text, and stays inside the window')
-    await T(page, 'imp-go').click()
-    await gone(page, 'imp-sheet')
-    const pasted = await walk(page, 'made', 'board')
-    t.eq([pasted.length, await walk(page, 'imported', pasted[0], names)], [1, []], 'imported: every list, card title, description, checklist item and label of the new board is the entry character for character, cut to its field, and its tiles show the titles as text')
-    t.eq(await scan(page), [], 'nothing but text came of the pasted import')
-
-    // a file: an offidia document with one page for every entry (the entry is its title) and one board with everything
-    const tiny = (entry) => ({ v: 1, labels: [], lists: [{ id: 'a', name: entry.text, cards: [] }], seq: 0 })
-    const block = (data, more) => ({ id: 'b-' + Math.random().toString(36).slice(2), type: 'plugin', plugin: 'kanban', kind: 'inline', data, ...more })
-    const rest = corpus.filter((entry) => !names.includes(entry.name)).map((entry) => entry.name)
-    const all = await inPage(page, (wanted) => JSON.stringify(window.__w.pluginBoard(window.__corpus.filter((entry) => wanted.includes(entry.name)))), rest)
-    const doc = { format: 'offidia/notes', version: 1, docId: 'd-safety', title: corpus[index('title end tag')].text, home: 'p-0', assets: {}, pages: [{ id: 'p-0', title: 'Everything', icon: '', parent: null, blocks: [block(null, { kind: 'board', full: true })] }].concat(corpus.map((entry, i) => ({ id: 'p-' + (i + 1), title: entry.text, icon: '', parent: null, blocks: [block(tiny(entry))] }))) }
-    const json = JSON.stringify(doc, null, 1).replace('"data": null', () => '"data": ' + all).replace(/</g, '\\u003c')
-    const notes = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<meta name="generator" content="offidia">\n<title>notes</title>\n<scr' + 'ipt type="application/offidia+json" id="offidia-doc">\n' + json + '\n</scr' + 'ipt>\n</head>\n<body>\n</body>\n</html>\n'
-    await T(page, 'file-chip').click()
-    await T(page, 'fm-import').click()
-    await page.waitForSelector(q('imp-sheet'))
-    await choose(page, 'imp-file', asFile(HOSTILE_FILE, notes))
-    await page.waitForSelector(q('imp-found'))
-    t.eq(await T(page, 'imp-found').textContent(), corpus.length + 1 + ' boards found in \u201c' + HOSTILE_FILE + '\u202c\u201d', 'an offidia file with a hostile name, a page titled with every entry, and one board that holds the entries of 100,000 characters in every field: the sheet names the file as text')
-    t.eq(await walk(page, 'importPreview', ['Everything'].concat(corpus.map((entry) => entry.name))), [], 'the preview offers each board under the title of its page, as text in its name field and in the label of its tick box, and no row is wider than the sheet')
-    await T(page, 'imp-go').click()
-    await gone(page, 'imp-sheet')
-    const made = await walk(page, 'made', 'board')
-    t.eq([rest.length, made.length, await walk(page, 'imported', made[0], rest), await walk(page, 'boardNames', made.slice(1))], [2, corpus.length + 1, [], []], 'imported: the first board has the two entries of 100,000 characters in every field (so every entry of the corpus went through the import in every field), and every other board is named after its entry, cut to a board name')
-    await page.waitForFunction(() => window.__s.all('toast-text').some((el) => /boards imported/.test(el.textContent)))
-    t.eq(await scan(page), [], 'nothing but text came of the imported file')
   })
 
   await scenario('file: the update sheet, the shortcuts, and what was saved', async () => {

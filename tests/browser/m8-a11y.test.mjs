@@ -1242,7 +1242,7 @@ async function gallery(width, height, theme, mode = 'audit') {
   await look('file menu: save as', '.pf-pop')
   await press('Escape', 'Escape')
   await gone('file-menu')
-  for (const [row, sheet] of [['fm-snapshots', 'snap-sheet'], ['fm-journal', 'jr-sheet'], ['fm-merge', 'merge-sheet'], ['fm-update', 'upd-sheet'], ['fm-import', 'imp-sheet']]) {
+  for (const [row, sheet] of [['fm-snapshots', 'snap-sheet'], ['fm-journal', 'jr-sheet'], ['fm-merge', 'merge-sheet'], ['fm-update', 'upd-sheet']]) {
     await T('file-chip').click()
     await there('file-menu')
     await T(row).click()
@@ -1261,6 +1261,14 @@ async function gallery(width, height, theme, mode = 'audit') {
   await there('label-name-input')
   await look('new label', '.pf-pop')
   await press('Escape')
+  await menu('menu-settings')
+  await there('settings')
+  for (const tab of ['general', 'connections', 'workspace', 'archive', 'about']) {
+    await T('set-tab-' + tab).click()
+    await look('settings: ' + tab, '.pf-sheet')
+  }
+  await press('Escape')
+  await gone('settings')
   await menu('menu-shortcuts')
   await there('shortcuts')
   await look('shortcuts', '.pf-sheet')
@@ -2323,7 +2331,7 @@ async function legFile() {
   // choosers over before the first of them is asked for.)
   const choosers = []
   page.on('filechooser', (chooser) => choosers.push(chooser))
-  for (const [row, sheet, file] of [['fm-snapshots', 'snap-sheet', null], ['fm-journal', 'jr-sheet', null], ['fm-merge', 'merge-sheet', 'merge-file'], ['fm-update', 'upd-sheet', 'upd-file'], ['fm-import', 'imp-sheet', 'imp-file']]) {
+  for (const [row, sheet, file] of [['fm-snapshots', 'snap-sheet', null], ['fm-journal', 'jr-sheet', null], ['fm-merge', 'merge-sheet', 'merge-file'], ['fm-update', 'upd-sheet', 'upd-file']]) {
     if ((await A(page, 'shown', 'file-menu')) === 0) await openMenu()
     await k.to(row, null, 'ArrowDown', 30)
     await k.press('Enter')
@@ -2340,13 +2348,6 @@ async function legFile() {
       chosen = choosers.length > had
     }
     t.eq([await attr(page, sheet, 'aria-modal'), !!(await A(page, 'name', sheet)), tour.closed, tour.body, tour.missed, tour.outside, tour.order, chosen], ['true', true, true, 0, [], [], [], true], name + ': the ' + sheet + ' is a named modal sheet; Tab stays inside it and reaches every control in the order of the screen' + (file ? '; its file field opens the chooser on Space' : ''))
-    if (sheet === 'imp-sheet') {
-      await k.to('imp-paste')
-      await k.type('{"not":"offidia"}')
-      await k.to('imp-read')
-      await k.press('Enter')
-      await k.held('"Read" in the import sheet')
-    }
     await k.press('Escape')
     await k.hidden(sheet)
     await k.held('Escape in the ' + sheet, 'file-chip')
@@ -2407,7 +2408,7 @@ async function legMenu() {
   t.eq([await A(page, 'shown', 'diag-back'), await A(page, 'shown', 'canvas')], [0, 1], name + ': Diagnostics is opened from the menu with the focus on "Back"; Enter there returns to the board and to the menu button')
 
   // the other rows: each opens its layer, and Escape gives the focus back to the menu button
-  for (const [row, layer] of [['menu-labels', 'label-picker'], ['menu-boards', 'boards-sheet'], ['menu-import', 'imp-sheet'], ['menu-file', 'file-menu']]) {
+  for (const [row, layer] of [['menu-labels', 'label-picker'], ['menu-boards', 'boards-sheet'], ['menu-settings', 'settings'], ['menu-file', 'file-menu']]) {
     await k.menu(row)
     await k.shown(layer)
     await k.held(row + ' opened its layer')

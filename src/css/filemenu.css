@@ -1,5 +1,5 @@
 /* filemenu: styles of the file chip as a button, the file menu (src/app/board/filemenu.js), its sheets
-   (src/app/board/filesheets.js) and the import sheet (src/app/board/fileimport.js). docs/BOARD.md.
+   (src/app/board/filesheets.js). docs/BOARD.md.
    Colours come from tokens.css; sizes sit on a 4 px grid. */
 
 /* ---- the chip is a button that opens the file menu ---- */
@@ -97,13 +97,6 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fs-pick { position: relative; overflow: hidden; }
 .pf-fs-file { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 0; cursor: pointer; }
 .pf-fs-pick:focus-within { outline: 2px solid var(--pf-focus); outline-offset: 1px; }
-
-/* ---- the import sheet ---- */
-.pf-imp-board { align-items: flex-start; flex-wrap: nowrap; }
-.pf-imp-board > input { flex: none; width: 16px; height: 16px; margin: 10px 0 0; accent-color: var(--pf-accent); }
-.pf-imp-all { margin: 0 0 10px; }
-.pf-imp-board[data-picked="false"] .pf-fs-item-main { opacity: 0.6; }
-.pf-app textarea.pf-imp-paste { margin: 0 0 8px; min-height: 88px; max-height: 240px; overflow: auto; font: 13px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 @media (pointer: coarse) {
   .pf-fs-actions .pf-btn { min-height: 40px; }

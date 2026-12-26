@@ -78,7 +78,6 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/archive.js` | archive drawer: archived cards and lists, restore, delete, clean-up setting |
 | `src/app/board/keys.js` | keyboard navigation and shortcuts |
 | `src/app/board/boards.js` | board switcher, create, rename, reorder, archive and delete boards |
-| `src/app/board/import.js` | import of a board exported from the offidia kanban plugin |
 | `src/css/tokens.css` | design tokens: colours for light and dark, spacing, radii, shadows, type scale |
 | `src/css/board.css`, `dialog.css`, … | one CSS file per owner, listed in `src/css/order.txt`, classes prefixed `pf-` |
 
@@ -96,11 +95,11 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `openUpdate()`, `openImport()`, `saveNow()` |
+| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `openUpdate()`, `saveNow()` |
 | settings | `settings.js`, `settingstabs.js`, `src/css/settings.css` | `openSettings(tab)`, `openAbout()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
-`actions.js`, `markdown.js`, `import.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.
+`actions.js`, `markdown.js`, `src/css/tokens.css`, `tests/lib/*`, `tests/browser/m8-core.test.mjs`.
 `icon(name)` in `dom.js` also takes path data (a string starting with `M`) for an icon the table lacks. A colour
 the tokens lack is defined in the owner's own CSS file, for both themes, in the pattern of `tokens.css`.
 
@@ -121,7 +120,6 @@ What the hooks do (all take effect at once and report failures as toasts; none r
   `openUpdate()`: open the window that updates the app in the file.
 - `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`, `archive`, `about`), or at the
   one that was open last. `openAbout()`: the same, at `about`. A new page is one entry of `TABS` in `settingstabs.js`.
-- `openImport()`: start the import of a board from an offidia file.
 - `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:
   "Save now" for a connected file, "Connect file" where there is no file yet, "Allow saving" where the browser wants
   its OK; in every other state a note says what to do.
@@ -130,7 +128,7 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
 `ctx.menu` (functions `(close) => element` that add a row to the "⋯" menu. The menu has groups: Workspace, This
 board, Appearance, Help. A row goes to the group in `fn.group` (`'workspace'`, `'board'` or `'help'`); without it, by
-its `data-test`: `menu-labels`, `menu-file`, `menu-import` go to Workspace, `menu-archive` to This board,
+its `data-test`: `menu-labels`, `menu-file` go to Workspace, `menu-archive` to This board,
 `menu-shortcuts` to Help, anything else to This board. A row with one of these five names replaces the plain row
 `render.js` makes from the hook. Returning nothing means no row), `ctx.emptySlot` (an element under the form of the
 empty state; `boards.js` lists the archived boards there), `ctx.workspace()` (the workspace name, "Planfile" when it
@@ -247,7 +245,7 @@ parallel"): a private copy, your own tests there, and only your own files copied
 | --- | --- | --- |
 | flows | `tests/browser/m8-flows.test.mjs` | `keys.js`, `menus.js`, `filter.js`, `labels.js`, `due.js`, `dialog.js`, `actions-card.js`, `actions-labels.js`, `actions-list.js`, `keys.css`, `menus.css`, `labels.css`, `dialog.css` |
 | outside | `tests/browser/m8-outside.test.mjs` | `lists.js`, `drag.js`, `archive.js`, `boards.js`, `actions-archive.js`, `actions-board.js`, `actions-canvas.js`, `board.css`, `archive.css`, `boards.css` |
-| safety | `tests/browser/m8-safety.test.mjs`, `tests/unit/m8-safety.test.mjs` | `markdown.js`, `markdown.css`, `import.js`, `fileimport.js`, `filesheets.js`, `filemenu.js`, `filebar.js`, `filewords.js`, `actions-file.js`, `filemenu.css` |
+| safety | `tests/browser/m8-safety.test.mjs`, `tests/unit/m8-safety.test.mjs` | `markdown.js`, `markdown.css`, `filesheets.js`, `filemenu.js`, `filebar.js`, `filewords.js`, `actions-file.js`, `filemenu.css` |
 | a11y | `tests/browser/m8-a11y.test.mjs` | nothing: fixes are handed over as patches |
 | look | nothing in the repo: a report with screenshots | nothing: fixes are handed over as patches |
 | build | `tools/build.mjs`, `tests/unit/m0-build.test.mjs` | nothing else |

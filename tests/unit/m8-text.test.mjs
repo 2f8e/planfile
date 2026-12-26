@@ -5,7 +5,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { clip, closed, cut, listed, quoted, shut } from '../../src/app/board/text.js'
-import { planImport } from '../../src/app/board/import.js'
 import { titlesFrom } from '../../src/app/board/model.js'
 import { fieldDef } from '../../src/core/registry.js'
 
@@ -58,13 +57,11 @@ const PDI = '\u2069'
   t.eq(listed(['abcdefgh', 'x'], 5), '“abcd…” and “x”', 'listed: each name is cut at the length it is given')
 }
 
-// ---- two of those who cut with it: what is stored never ends inside a character ----
+// ---- one of those who cut with it: what is stored never ends inside a character ----
 {
   const max = fieldDef('card', 'title').max
   const at = 'Z'.repeat(max - 4) // a family of four begins four units before the limit, and ends seven units after it
   t.eq(titlesFrom(at + FAMILY + ' tail\nsecond'), [at, 'second'], 'titlesFrom (model.js): a pasted line that is too long for a title ends before the emoji that the limit falls into, never inside it')
-  const plan = planImport({ name: 'Board', data: { v: 1, labels: [], lists: [{ id: 'l', name: 'List', cards: [{ id: 'c', title: at + FAMILY + ' tail', n: 1 }] }], seq: 1 } })
-  t.eq(plan.cards[0].title, at, 'planImport (import.js): the same for the title of an imported card')
 }
 
 // ---- the module itself ----

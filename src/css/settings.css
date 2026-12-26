@@ -25,7 +25,7 @@
 }
 @media (max-width: 600px) {
   .pf-set { flex-direction: column; gap: 12px; min-height: 0; }
-  .pf-set-tabs { flex: none; flex-direction: row; gap: 4px; margin: 0 -16px; padding: 3px 36px 3px 16px; border-right: 0; overflow-x: auto; scroll-padding: 0 36px 0 16px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); } /* the row fades where it goes on */
+  .pf-set-tabs { flex: none; flex-flow: row wrap; gap: 4px; margin: 0 -8px; padding: 0 0 10px; border-right: 0; border-bottom: 1px solid var(--pf-line); }
   .pf-set-group { display: none; }
   .pf-set-tab { white-space: nowrap; }
   .pf-set-tab > .pf-i { display: none; }

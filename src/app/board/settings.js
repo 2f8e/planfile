@@ -20,9 +20,10 @@ export function mountSettings(ctx) {
     const redraw = () => {
       if (sheet && sheet.isOpen()) keepFocus(shown.panel, shown.draw)
     }
-    /** What a page gets beside the board: `redraw()`, and `leave(fn)` to go on in another window. */
+    /** What a page gets beside the board: `redraw()`, `isOpen()`, and `leave(fn)` to go on in another window. */
     const tools = {
       redraw,
+      isOpen: () => !!sheet && sheet.isOpen(),
       leave(fn) {
         sheet.close()
         fn()
@@ -49,10 +50,9 @@ export function mountSettings(ctx) {
         page.panel.hidden = !on
       }
       shown.draw()
-      shown.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
 
-    /** The arrow keys go through the tabs, whichever way they are laid out (a row on a phone). */
+    /** The arrow keys go through the tabs, whichever way they are laid out (in rows on a phone). */
     function onkeydown(event) {
       const from = pages.indexOf(shown)
       const to = event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 : STEPS[event.key] ? (from + STEPS[event.key] + pages.length) % pages.length : -1

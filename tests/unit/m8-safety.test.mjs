@@ -9,7 +9,7 @@
 //   3  markdown.js lets only http, https and mailto through, whatever the spelling of the scheme
 //   4  format.js: every corpus entry in every place of a workspace survives serialize → parse unchanged, and never
 //      ends the data block or its script element early
-//   5  import.js and filewords.js keep hostile text as text, and names such as `constructor` as names
+//   5  filewords.js keeps hostile text as text, and names such as `constructor` as names
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -22,7 +22,6 @@ import { fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { journalWords, mergeWords, recordWords } from '../../src/app/board/filewords.js'
-import { applyImport, parsePluginBoards, planImport } from '../../src/app/board/import.js'
 import { renderMarkdown } from '../../src/app/board/markdown.js'
 
 /**
@@ -968,77 +967,8 @@ function run() {
   }
 
   // =================================================================================================================
-  // 5. import.js and filewords.js: hostile text stays text; odd names stay names.
+  // 5. filewords.js: hostile text stays text; odd names stay names.
   // =================================================================================================================
-  {
-    const off = []
-    const sane = corpus.filter((e) => wellFormed(e.text))
-    // one plugin board that holds every entry everywhere the plugin's format has text, and in places where it has none
-    const pluginBoard = (entries) => ({
-      v: 1,
-      seq: entries.length,
-      purge: 90,
-      labels: entries.map((e, i) => ({ id: 'L' + i, name: e.text, color: i % 2 ? 'red' : e.text })),
-      lists: entries.map((e, i) => ({ id: 'l' + i, name: e.text, limit: i % 3 ? 0 : e.text, cards: [{ id: 'c' + i, n: i + 1, title: e.text, desc: e.text, labels: ['L' + i, e.text], due: i % 2 ? '2026-12-24' : e.text, checklist: [{ id: 'k' + i, text: e.text, done: i % 2 === 0 }], [fitText(e.text, 30) || 'k']: e.text }] })),
-      archive: entries.map((e, i) => ({ id: 'a' + i, title: e.text, from: e.text, at: i % 2 ? 1700000000 : e.text })),
-    })
-    const board = pluginBoard(corpus)
-    const texts = [
-      ['a board', JSON.stringify(board)],
-      ['a named board', JSON.stringify({ name: corpus[0].text, data: board })],
-      ['a list of named boards', JSON.stringify(corpus.slice(0, 40).map((e) => ({ name: e.text, data: pluginBoard([e]) })))],
-      ['an offidia document', JSON.stringify({ format: 'offidia/notes', pages: corpus.slice(0, 40).map((e) => ({ title: e.text, blocks: [{ type: 'plugin', plugin: 'kanban', data: pluginBoard([e]) }, { type: 'plugin', plugin: e.text, data: {} }, { type: 'database', views: [{ type: 'plugin', plugin: 'kanban' }] }] })) })],
-    ]
-    // an offidia file: the document inside a script element, with "<" written the way offidia writes it
-    texts.push(['an offidia file', '<!DOCTYPE html><html><head><title>notes</title></head><body><script type="application/json" id="offidia' + '-doc">' + texts[3][1].replace(/</g, '\\u003c') + '</scr' + 'ipt></body></html>'])
-    for (const [what, text] of texts) {
-      const found = parsePluginBoards(text)
-      if (found.boards.length === 0) off.push(what + ': no board found: ' + found.problems.join(' | ').slice(0, 200))
-      for (const line of found.problems) if (typeof line !== 'string') off.push(what + ': a problem that is not text')
-      for (const entry of found.boards.slice(0, 45)) {
-        const plan = planImport(entry, { name: entry.name })
-        if (plan.warnings.some((line) => typeof line !== 'string' || /\[object |undefined|function \w*\(/.test(line.replace(/\u201c[^\u201d]*\u201d/g, '')))) off.push(what + ': a warning that is not plain words: ' + JSON.stringify(plan.warnings).slice(0, 300))
-        const store = newStore()
-        let done
-        try {
-          done = applyImport(store, plan)
-        } catch (err) {
-          off.push(what + ': applyImport threw ' + err.message)
-          continue
-        }
-        if (store.problems.length !== 0 || done.counts.lists !== plan.lists.length) off.push(what + ': the import left problems or lost lists')
-        if (what !== 'a board') continue
-        // every field, against what the entry is once it is fitted to its field
-        const lists = store.children(done.boardId, 'list')
-        corpus.forEach((e, i) => {
-          const list = lists[i]
-          const cards = store.children(list.id, 'card')
-          const card = cards.find((c) => store.value(c, 'archived') !== true)
-          const checks = store.children(card.id, 'check')
-          const got = [store.value(list, 'name'), store.value(card, 'title'), store.value(card, 'desc'), checks.length ? store.value(checks[0], 'text') : null, store.value(card, 'labels').map((id) => store.value(store.get(id), 'name'))[0] || null]
-          const want = [fitText(e.text, 200), fitText(e.text, 500) || 'Untitled', e.text.length > 100000 ? null : e.text === '' ? null : e.text, fitText(e.text, 500), fitText(e.text, 60)]
-          if (JSON.stringify(got) !== JSON.stringify(want)) off.push(what + ', ' + e.name + ': imported as ' + JSON.stringify(got).slice(0, 200))
-        })
-      }
-    }
-    t.eq(off.slice(0, 6), [], 'import.js: the corpus in every field of a plugin board (and in its colours, dates, limits, times and key names), as a board, a named board, a list, an offidia document and an offidia file: parsePluginBoards, planImport and applyImport never throw, and every imported field is the entry, trimmed and cut to its field')
-
-    // what the preview quotes is cut where it is long: never through the middle of a character
-    const half = []
-    for (const e of sane) {
-      const found = parsePluginBoards(JSON.stringify({ format: 'offidia/notes', pages: [{ title: e.text, blocks: [{ type: 'plugin', plugin: fitText(e.text, 80), data: {} }, { type: 'plugin', plugin: 'kanban', data: pluginBoard([e]) }] }] }))
-      const lines = found.problems.concat(...found.boards.map((b) => planImport(b, {}).warnings), found.boards.map((b) => b.name))
-      for (const line of lines) if (!wellFormed(line)) half.push(e.name + ': ' + show(line))
-    }
-    for (let pad = 0; pad < 3; pad++) {
-      // an emoji across every place a sample can be cut
-      const text = 'x'.repeat(38 + pad) + '\ud83d\ude00'.repeat(40)
-      const plan = planImport({ v: text, labels: [{ name: 'a', color: text }], lists: [{ name: text, cards: [{ title: 't', due: text, [text]: 1 }] }], archive: [{ title: 't', from: 'gone ' + text }], purge: text }, {})
-      const found = parsePluginBoards(JSON.stringify({ type: 'plugin', plugin: text, data: {} }))
-      for (const line of plan.warnings.concat(found.problems)) if (!wellFormed(line)) half.push('emoji at ' + (38 + pad) + ': ' + show(line))
-    }
-    t.eq(half.slice(0, 5), [], 'import.js: a sample quoted in a warning is never cut through the middle of a surrogate pair')
-  }
   {
     const store = newStore()
     const NAMES = ['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__', 'isPrototypeOf', '__defineGetter__']

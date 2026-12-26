@@ -11,7 +11,7 @@ import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, importCounts, importDone, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -133,17 +133,17 @@ function open(data = smallWorkspace(3)) {
 // ---- the rows of the menu: what is offered in which state, and why a row is dimmed ----
 {
   const table = (over) => menuRows(env(over)).map((row) => row.id + (row.off ? '-' : '') + (row.more ? '' : '*')).join(' ')
-  const MORE = 'merge snapshots import update journal problems'
+  const MORE = 'merge snapshots update journal problems'
   const head = (text) => text.split(' ').filter((id) => id.endsWith('*')).map((id) => id.slice(0, -1)).join(' ')
   const rest = (text) => text.split(' ').filter((id) => !id.endsWith('*')).join(' ')
   t.eq([head(table({})), rest(table({}))], ['save save-as open create cloud server download', MORE], 'linked: Save now, Save as, Open another file, New workspace, Download a copy; then the "More" group with everything on')
   t.eq([head(table({ state: 'error' })), rest(table({ state: 'error' }))], ['save save-as open create cloud server download', MORE], 'after a failed write: the same rows, "Save now" retries at once')
-  t.eq([head(table({ state: 'unlinked' })), rest(table({ state: 'unlinked' }))], ['connect save-as open create cloud server download', 'merge snapshots import update- journal problems'], 'not connected: "Connect file" in place of "Save now"; the app cannot be updated without a file')
-  t.eq([head(table({ state: 'needs-permission' })), rest(table({ state: 'needs-permission' }))], ['allow connect save-as open create cloud server download', 'merge snapshots import update- journal problems'], 'waiting for permission: "Allow saving" first, and another file can be connected')
-  t.eq([head(table({ state: 'conflict' })), rest(table({ state: 'conflict' }))], ['connect save-as open create cloud server download overwrite', 'merge snapshots import update- journal problems'], 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
-  t.eq([head(table({ state: 'readonly-newer' })), rest(table({ state: 'readonly-newer' }))], ['reload save-as- open- create- cloud- server- download', 'merge snapshots import update- journal problems'], 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
-  t.eq([head(table({ state: 'readonly-newer', frozen: true })), rest(table({ state: 'readonly-newer', frozen: true }))], ['connect- save-as- open- create- cloud- server- download-', 'merge- snapshots import- update- journal problems'], 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it; snapshots, the journal and problems can be read')
-  t.eq([head(table({ state: 'unsupported', canPick: false, canSavePick: false })), rest(table({ state: 'unsupported', canPick: false, canSavePick: false }))], ['connect- save-as- open- create cloud server download', 'merge snapshots import update- journal problems'], 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
+  t.eq([head(table({ state: 'unlinked' })), rest(table({ state: 'unlinked' }))], ['connect save-as open create cloud server download', 'merge snapshots update- journal problems'], 'not connected: "Connect file" in place of "Save now"; the app cannot be updated without a file')
+  t.eq([head(table({ state: 'needs-permission' })), rest(table({ state: 'needs-permission' }))], ['allow connect save-as open create cloud server download', 'merge snapshots update- journal problems'], 'waiting for permission: "Allow saving" first, and another file can be connected')
+  t.eq([head(table({ state: 'conflict' })), rest(table({ state: 'conflict' }))], ['connect save-as open create cloud server download overwrite', 'merge snapshots update- journal problems'], 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
+  t.eq([head(table({ state: 'readonly-newer' })), rest(table({ state: 'readonly-newer' }))], ['reload save-as- open- create- cloud- server- download', 'merge snapshots update- journal problems'], 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
+  t.eq([head(table({ state: 'readonly-newer', frozen: true })), rest(table({ state: 'readonly-newer', frozen: true }))], ['connect- save-as- open- create- cloud- server- download-', 'merge- snapshots update- journal problems'], 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it; snapshots, the journal and problems can be read')
+  t.eq([head(table({ state: 'unsupported', canPick: false, canSavePick: false })), rest(table({ state: 'unsupported', canPick: false, canSavePick: false }))], ['connect- save-as- open- create cloud server download', 'merge snapshots update- journal problems'], 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
   t.eq(head(table({ reload: 'app-updated' })).split(' ')[0], 'reload', 'once a reload is asked for, "Reload this page" heads the menu')
 
   const reasons = []
@@ -368,14 +368,6 @@ function open(data = smallWorkspace(3)) {
   t.eq([closedName(7), closedName('\ud83d\ude00' + RLO)], ['7', '\ud83d\ude00' + RLO + PDF], 'not a string, and a name with an emoji')
   t.eq(fileWords('a' + RLO + 'gnp.html'), '\u201ca' + RLO + 'gnp.html' + PDF + '\u201d', 'fileWords: the closing quote stands after the name, not in the middle of it')
   t.eq(statusWords({ state: 'conflict', fileName: 'a' + RLO + 'gnp.html', error: { code: 'E_DIFFERENT_DOC' } }).title, 'a' + RLO + 'gnp.html' + PDF + ' now holds a different workspace', 'the status of the file menu: the name, what it left open closed, then the words of the app')
-}
-
-// ---- imports in words ----
-{
-  t.eq([importCounts({ lists: 3, cards: 12, archived: 4, checks: 5, labels: 2 }), importCounts({ lists: 1, cards: 1 }), importCounts({})], ['3 lists, 12 cards, 4 archived cards, 5 checklist items, 2 labels', '1 list, 1 card', '0 lists, 0 cards'], 'importCounts: lists and cards always, the rest when there is any')
-  const result = (lists, cards) => ({ boardId: 'b', counts: { lists, cards, checks: 1, labels: 0, archived: 0, labelsReused: 0 }, numbers: null, warnings: [] })
-  t.eq(importDone([result(3, 12)]), 'Board imported: 3 lists, 12 cards, 1 checklist item', 'one board imported: its counts (one sentence: no full stop in a toast)')
-  t.eq(importDone([result(3, 12), result(1, 2), result(0, 0)]), '3 boards imported: 4 lists, 14 cards, 3 checklist items. Undo takes all 3 back, one undo step for each board.', 'several boards: the counts together, and what Undo does')
 }
 
 // ---- the two changes the journal offers ----

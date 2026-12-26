@@ -1058,7 +1058,7 @@ try {
         ['jr-sheet', menu('file-chip', 'fm-journal')],
         ['merge-sheet', menu('file-chip', 'fm-merge')],
         ['upd-sheet', menu('file-chip', 'fm-update')],
-        ['imp-sheet', menu('file-chip', 'fm-import')],
+        ['settings', menu('app-menu', 'menu-settings')],
       ]
       const wrong = []
       const seen = []

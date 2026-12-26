@@ -479,7 +479,6 @@ export function menuRows(env) {
   const more = { more: true }
   row('merge', 'Merge another file\u2026', 'merge', frozen ? WHY_FROZEN : null, more)
   row('snapshots', 'Snapshots\u2026', 'history', null, more)
-  row('import', 'Import boards from offidia\u2026', 'upload', frozen ? WHY_FROZEN : null, more)
   let noUpdate = null
   if (frozen) noUpdate = 'Not possible from this page, which cannot write into the file. Open this file from a Planfile file that has the newer app, and update it from there.'
   else if (stale) noUpdate = WHY_STALE
@@ -777,24 +776,4 @@ export function journalWords(store, entry) {
   if (mine === '') return say(what + ': you had emptied its ' + field + ', and ', ...said(theirs, theirsAt), ' ' + from + ' took its place.')
   if (theirs === '') return say(what + ': your ' + field + ' ', ...said(mine, mineAt), ' was removed, because it was emptied ' + where + ' later.')
   return say(what + ': your ' + field + ' ', ...said(mine, mineAt), ' was replaced by ', ...said(theirs, theirsAt), ' ' + from + '.')
-}
-
-// ---- imports ----
-
-/** The counts of an import as words: "3 lists, 12 cards, 4 archived cards, 5 checklist items, 2 labels". */
-export function importCounts(c) {
-  const parts = [count(c.lists || 0, 'list'), count(c.cards || 0, 'card')]
-  if (c.archived) parts.push(count(c.archived, 'archived card'))
-  if (c.checks) parts.push(count(c.checks, 'checklist item'))
-  if (c.labels) parts.push(count(c.labels, 'label'))
-  return parts.join(', ')
-}
-
-/** The toast after an import of `results` (what applyImport answered, one per board). */
-export function importDone(results) {
-  const sum = { lists: 0, cards: 0, archived: 0, checks: 0, labels: 0 }
-  for (const r of results) for (const key of Object.keys(sum)) sum[key] += (r.counts && r.counts[key]) || 0
-  const n = results.length
-  const head = n === 1 ? 'Board imported: ' : n + ' boards imported: '
-  return head + importCounts(sum) + (n > 1 ? '. Undo takes all ' + n + ' back, one undo step for each board.' : '')
 }

@@ -7,11 +7,10 @@
 // leave behind, inside the menu, when there is anything. Pickers are opened from inside the click, with nothing
 // awaited before them (docs/API.md 2).
 //
-// Sets ctx.hooks.openFileMenu(anchorEl); src/app/board/fileimport.js, mounted from here, sets ctx.hooks.openImport().
+// Sets ctx.hooks.openFileMenu(anchorEl), openStore(id) and openUpdate().
 import { button, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
 import { cloudStep } from './filecloud.js'
-import { mountImport } from './fileimport.js'
 import { mountSheets } from './filesheets.js'
 import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, placeName, statusWords, unsavedFate } from './filewords.js'
 import { menuLabel } from './popover.js'
@@ -158,10 +157,6 @@ export function mountFileMenu(ctx) {
     snapshots: () => {
       shut(true)
       sheets.snapshots()
-    },
-    import: () => {
-      shut(true)
-      if (ctx.hooks.openImport) ctx.hooks.openImport()
     },
     update: () => {
       shut(true)
@@ -554,5 +549,4 @@ export function mountFileMenu(ctx) {
     if (menu) enter(id === 'webdav' ? 'server' : 'cloud', id)
   }
   ctx.hooks.openFileMenu = openMenu
-  mountImport(ctx)
 }

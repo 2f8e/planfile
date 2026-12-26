@@ -797,7 +797,7 @@ try {
     const part = (name) => menu.parts.find((p) => p[0] === name) || []
     t.eq(menu.parts.map((p) => p[0]).filter((name) => name !== 'This board'), ['Workspace', 'Appearance', 'Help'], 'the menu is in groups under quiet headings: the workspace, (the board,) the look, help')
     t.eq([part('Workspace').slice(1, 3), part('Appearance').slice(1), part('Help').slice(-1)], [['workspace-rename', 'menu-boards'], ['theme-light', 'theme-dark', 'theme-system'], ['menu-diagnostics']], 'the workspace group starts with the name and "Boards…"; the themes are one group; Diagnostics closes Help')
-    for (const [test, group] of [['menu-labels', 'Workspace'], ['menu-file', 'Workspace'], ['menu-import', 'Workspace'], ['menu-archive', 'This board'], ['menu-shortcuts', 'Help']]) {
+    for (const [test, group] of [['menu-labels', 'Workspace'], ['menu-file', 'Workspace'], ['menu-settings', 'Workspace'], ['menu-archive', 'This board'], ['menu-shortcuts', 'Help']]) {
       const at = menu.parts.find((p) => p.includes(test))
       if (at) t.eq(at[0], group, 'the row ' + test + ' of another module sits under "' + group + '"')
     }
@@ -859,8 +859,8 @@ try {
 
     await T('app-menu').click()
     t.eq([await B(page, 'count', 'workspace-rename'), await B(page, 'text', 'workspace-row-name'), await B(page, 'count', 'menu-boards')], [0, 'Acme', 1], 'the "⋯" menu names the workspace without a rename, and still leads to the boards')
-    // These two rows exist only where the labels and the file modules have set their hooks (the whole app).
-    t.eq([await B(page, 'count', 'menu-labels'), await B(page, 'count', 'menu-import')], [0, 0], 'the "⋯" menu offers neither the label editor nor an import: both write')
+    // This row exists only where the labels module has set its hook (the whole app).
+    t.eq(await B(page, 'count', 'menu-labels'), 0, 'the "⋯" menu does not offer the label editor, which writes')
     await page.keyboard.press('Escape')
     t.eq([await log(page), await inPage(page, () => window.planfile.store.version)], [[], v0[1]], 'none of it changed the workspace')
 

@@ -479,24 +479,6 @@ function filterFixture(client, seed) {
   return { ids, text: fileWith(html, serializeData(store.data())) }
 }
 
-// An offidia document with one board in it (the import reads the kanban plugin's data out of that product's file).
-const ERRANDS =
-  '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<meta name="generator" content="offidia">\n<title>Notes</title>\n<scr' +
-  'ipt type="application/offidia+json" id="offidia-doc">\n' +
-  JSON.stringify({
-    format: 'offidia/notes',
-    version: 1,
-    docId: 'd-flows',
-    title: 'Notes',
-    home: 'p-1',
-    pages: [{ id: 'p-1', title: 'Errands', icon: '', parent: null, created: '2026-12-01T09:00:00.000Z', blocks: [{ id: 'b-k1', type: 'plugin', plugin: 'kanban', kind: 'board', full: true, data: { v: 1, labels: [], lists: [{ id: 'todo', name: 'This week', cards: [{ id: 'c1', title: 'Water the plants', n: 1 }] }], seq: 1 }, snap: { text: 'This week (1)', html: '<b>This week</b> (1)' } }] }],
-    assets: {},
-  }) +
-  '\n</scr' +
-  'ipt>\n<style>\n:root{--bg:#fff}\n</style>\n</head>\n<body>\n<scr' +
-  'ipt>\nconst DOC_BLOCK_ID = "offidia-doc"\n</scr' +
-  'ipt>\n</body>\n</html>\n'
-
 const wide = () => b.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
 const CARD_ROWS = ['card-menu-open', 'card-menu-labels', 'card-menu-members', 'card-menu-due', 'card-menu-cover', 'card-menu-move', 'card-menu-top', 'card-menu-bottom', 'card-menu-duplicate', 'card-menu-template', 'card-menu-select', 'card-menu-done', 'card-menu-archive']
 
@@ -1621,20 +1603,6 @@ try {
       text: 'Archived \u201cFlows\u201d, with everything on it. Undo opens it again.',
       act: () => boardRow(board, 'board-archive'),
       tidy: stillOpen('the board on screen archived in the switcher', board),
-    })
-    // fileimport.js
-    await site('a board imported from another file', {
-      label: 'Import board',
-      text: 'Board imported: 1 list, 1 card',
-      act: async () => {
-        await d.T('file-chip').click()
-        await d.T('fm-import').click()
-        const [chooser] = await Promise.all([p.waitForEvent('filechooser'), d.T('imp-file').click()])
-        await chooser.setFiles({ name: 'notes.html', mimeType: 'text/html', buffer: Buffer.from(ERRANDS, 'utf8') })
-        await d.T('imp-go').click()
-        await until(p, () => window.__f.sheets().length === 0)
-      },
-      tidy: onFlows,
     })
     // filesheets.js
     await site('a snapshot restored', {

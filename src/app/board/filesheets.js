@@ -7,7 +7,7 @@ import { button, fill, h, icon } from './dom.js'
 import { ago, buildWords, canReplaceApp, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords } from './filewords.js'
 import { extractParts } from '../../core/format.js'
 
-/** A file that is larger than this is not read: no Planfile or offidia file comes near it. */
+/** A file that is larger than this is not read: no Planfile file comes near it. */
 const MAX_FILE_BYTES = 256 * 1024 * 1024
 
 /** The head of a sheet (its title and a close button) and the element its contents go into. */

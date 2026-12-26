@@ -16,6 +16,10 @@ What changed for the people who use Planfile, newest version first. The section 
 
 The places where these were set before are still there.
 
+### Removed
+
+- "Import boards from offidia…". The plugin it was made for was never published.
+
 ## 0.3.0
 
 ### Two more places to save

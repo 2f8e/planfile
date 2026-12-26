@@ -1266,7 +1266,7 @@ try {
   })
 
   // =================================================================================================================
-  // (e) Sheets: the shortcuts, the file sheets (snapshots, conflict journal, import), the archive drawer with a
+  // (e) Sheets: the shortcuts, the file sheets (snapshots, conflict journal), Settings, the archive drawer with a
   // search typed, and the boards sheet.
   // =================================================================================================================
   scenario('sheets', async () => {
@@ -1307,19 +1307,21 @@ try {
     t.eq([await B(A, 'sheets'), await B(A, 'tile', b1.c[2])], [['jr-sheet'], 'While the journal is open'], '[disk] conflict journal open: a card is retitled by hand; the sheet stays')
     await calm(w, 'conflict journal through an outside change')
     await shut()
-    await fileRow('fm-import', 'imp-sheet')
-    await w.T('imp-paste').click()
-    let typed = await typeInto(w, 'imp-paste', '# A board to import')
-    await outside.tab(w, [['update', b1.c[3], { title: 'While importing' }]])
-    await kept(w, 'imp-paste', typed, '[tab] import, text pasted and not yet read')
+    await w.T('app-menu').click()
+    await w.T('menu-settings').click()
+    await w.T('set-tab-workspace').click()
+    await w.T('set-name').click()
+    let typed = await typeInto(w, 'set-name', 'A name being typed')
+    await outside.tab(w, [['update', b1.c[3], { title: 'While Settings is open' }]])
+    await kept(w, 'set-name', typed, '[tab] Settings, a name typed and not yet kept')
     await outside.disk(w, [['update', b1.id, { name: 'Board 1, by hand' }]])
-    await kept(w, 'imp-paste', typed, '[disk] import, the board renamed by hand')
+    await kept(w, 'set-name', typed, '[disk] Settings, the board renamed by hand')
     await outside.writer(w, twenty(b2, 'Elsewhere'))
-    await kept(w, 'imp-paste', typed, '[writer] import, twenty changes at once')
+    await kept(w, 'set-name', typed, '[writer] Settings, twenty changes at once')
     await outside.page(w, [['remove', ids.labels.spare], ['update', ids.labels.red, { color: 'purple' }]])
-    await kept(w, 'imp-paste', typed, '[page] import, a label deleted and one recoloured')
-    t.eq([await B(A, 'sheets'), await B(A, 'board')], [['imp-sheet'], 'Board 1, by hand'], 'the sheet stayed open through all four')
-    await calm(w, 'import through four outside changes')
+    await kept(w, 'set-name', typed, '[page] Settings, a label deleted and one recoloured')
+    t.eq([await B(A, 'sheets'), await B(A, 'board')], [['settings'], 'Board 1, by hand'], 'the sheet stayed open through all four')
+    await calm(w, 'Settings through four outside changes')
     await shut()
 
     // ---- the archive drawer, a search typed ----
@@ -1425,31 +1427,31 @@ try {
     await kept(w, 'dialog-desc-input', typed, '[page] description editor under the reload banner')
     await calm(w, '[page] dialog under the reload banner')
 
-    // ---- the browser takes the permission back, with the import sheet open and text pasted ----
+    // ---- the browser takes the permission back, with Settings open and a name half typed ----
     w = await world({ fake: true })
     A = w.A
     await see(A, 'chip', [], 'linked', 'a page connected to a file the browser may refuse')
-    await w.T('file-chip').click()
-    await w.T('fm-import').click()
-    await A.waitForSelector(q('imp-sheet'))
-    await w.T('imp-paste').click()
-    typed = await typeInto(w, 'imp-paste', '# Pasted and not yet read')
+    await w.T('app-menu').click()
+    await w.T('menu-settings').click()
+    await w.T('set-tab-workspace').click()
+    await w.T('set-name').click()
+    typed = await typeInto(w, 'set-name', 'Typed and not yet kept')
     await inPage(A, () => {
       window.__fake.permission = 'prompt'
     })
     await outside.page(w, [['update', b1.c[0], { title: 'Needs saving' }]])
-    await see(A, 'chip', [], 'needs-permission', '[page] import sheet open: a change needs saving and the browser wants permission again; saving is paused')
+    await see(A, 'chip', [], 'needs-permission', '[page] Settings open: a change needs saving and the browser wants permission again; saving is paused')
     await see(A, 'banners', [], ['banner-permission'], 'the permission banner shows')
-    t.eq(await B(A, 'sheets'), ['imp-sheet'], 'the sheet is still open')
-    await kept(w, 'imp-paste', typed, '[page] import, a permission banner appearing')
-    await calm(w, '[page] import sheet, permission needed')
+    t.eq(await B(A, 'sheets'), ['settings'], 'the sheet is still open')
+    await kept(w, 'set-name', typed, '[page] Settings, a permission banner appearing')
+    await calm(w, '[page] Settings, permission needed')
     // (The engine looks at the file only while it is linked, docs/API.md 5.4; while it waits for permission it does
     // not use the file at all, 5.1. A change on disk is seen once the user has allowed saving again. So the further
     // change here is one made in the page.)
     await outside.page(w, [['update', b1.c[1], { title: 'Changed while paused' }]])
-    t.eq([await B(A, 'tile', b1.c[1]), await B(A, 'sheets'), await B(A, 'banners')], ['Changed while paused', ['imp-sheet'], ['banner-permission']], '[page] import sheet under the permission banner: a further outside change repaints the board behind it')
-    await kept(w, 'imp-paste', typed, '[page] import, an outside change while saving is paused')
-    await calm(w, '[page] import sheet under the permission banner')
+    t.eq([await B(A, 'tile', b1.c[1]), await B(A, 'sheets'), await B(A, 'banners')], ['Changed while paused', ['settings'], ['banner-permission']], '[page] Settings under the permission banner: a further outside change repaints the board behind it')
+    await kept(w, 'set-name', typed, '[page] Settings, an outside change while saving is paused')
+    await calm(w, '[page] Settings under the permission banner')
   })
 
   // =================================================================================================================

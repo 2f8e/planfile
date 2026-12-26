@@ -29,9 +29,12 @@ const typed = (event) => {
 const show = (input, value) => {
   if (input !== document.activeElement && input.value !== String(value)) input.value = String(value)
 }
-/** One change to the workspace, with "Undo" in a toast. */
+/**
+ * One change to the workspace, with "Undo" in a toast. Not once the window is closed: a field that is taken out of the
+ * page while somebody types in it says "change" too, and Escape is there to drop what was typed.
+ */
 const act = (ctx, tools, label, fn, done) => {
-  if (ctx.frozen()) return
+  if (ctx.frozen() || !tools.isOpen()) return
   ctx.act(label, () => {
     if (fn()) ctx.sayUndo(done(), 'settings')
   })

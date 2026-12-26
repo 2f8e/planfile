@@ -269,14 +269,14 @@ const broken = (() => {
 
 /** The file menu's rows in each state (src/app/board/filewords.js, menuRows): a dimmed row ends in "-". */
 const ROWS = {
-  unlinked: 'connect save-as open create cloud server download merge snapshots import update- journal problems',
-  linked: 'save save-as open create cloud server download merge snapshots import update journal problems',
-  permission: 'allow connect save-as open create cloud server download merge snapshots import update- journal problems',
-  error: 'save save-as open create cloud server download merge snapshots import update journal problems',
-  conflict: 'connect save-as open create cloud server download overwrite merge snapshots import update- journal problems',
-  stale: 'reload save-as- open- create- cloud- server- download merge snapshots import update- journal problems',
-  frozen: 'connect- save-as- open- create- cloud- server- download- merge- snapshots import- update- journal problems',
-  unsupported: 'connect- save-as- open- create cloud server download merge snapshots import update- journal problems',
+  unlinked: 'connect save-as open create cloud server download merge snapshots update- journal problems',
+  linked: 'save save-as open create cloud server download merge snapshots update journal problems',
+  permission: 'allow connect save-as open create cloud server download merge snapshots update- journal problems',
+  error: 'save save-as open create cloud server download merge snapshots update journal problems',
+  conflict: 'connect save-as open create cloud server download overwrite merge snapshots update- journal problems',
+  stale: 'reload save-as- open- create- cloud- server- download merge snapshots update- journal problems',
+  frozen: 'connect- save-as- open- create- cloud- server- download- merge- snapshots update- journal problems',
+  unsupported: 'connect- save-as- open- create cloud server download merge snapshots update- journal problems',
 }
 
 // Init scripts. A fake handle as the page's file; pickers that hand back what the test says.
@@ -420,11 +420,6 @@ try {
     await page.keyboard.press('Escape')
     await see(page, 'count', ['snap-sheet'], 0, 'Escape closes the sheet')
     t.eq(await B(page, 'focus'), 'app-menu', 'and the focus is back where the way began')
-    await d.T('app-menu').click()
-    await d.T('menu-import').click()
-    await see(page, 'count', ['imp-sheet'], 1, '"Import a board\u2026" in the "\u22ef" menu opens the import')
-    await page.keyboard.press('Escape')
-    await see(page, 'count', ['imp-sheet'], 0, 'Escape closes it')
     t.eq([await B(page, 'focus'), await log(page)], ['app-menu', []], 'the focus is back on the button, and nothing changed')
   })
 
@@ -808,7 +803,7 @@ try {
     await see(page, 'menu', [], ROWS.frozen, 'the menu offers what still works (snapshots, the journal, problems) and dims everything that would write or copy')
     const st = await B(page, 'status')
     t.ok(st[1] === 'warn' && st[2] === 'Read-only' && st[3].includes('cannot change, save or copy anything') && st[3].includes('Open another file') && st[3].includes('Update the app'), 'the status explains why, and how to get to work on the file', JSON.stringify(st))
-    const dimmed = ['connect', 'save-as', 'open', 'create', 'download', 'merge', 'import', 'update']
+    const dimmed = ['connect', 'save-as', 'open', 'create', 'download', 'merge', 'update']
     t.eq(await refusals(page, dimmed), Object.fromEntries(dimmed.map((id) => [id, 'E_READONLY'])), 'the engine refuses every one of the dimmed rows with "read-only": the menu follows the engine, not a wish list')
     const said = []
     for (const id of dimmed) {
@@ -1495,7 +1490,7 @@ try {
 // =====================================================================================================================
 if (!ONLY) {
   const dir = path.join(ROOT, 'src/app/board')
-  const mine = ['filebar.js', 'filemenu.js', 'filesheets.js', 'fileimport.js', 'filewords.js', 'actions-file.js']
+  const mine = ['filebar.js', 'filemenu.js', 'filesheets.js', 'filewords.js', 'actions-file.js']
   const sources = mine.map((name) => [name, fs.readFileSync(path.join(dir, name), 'utf8')])
   const code = (src) => src.split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
   const hits = (re) => sources.filter(([, src]) => re.test(code(src))).map(([name]) => name)

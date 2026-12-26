@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Takes the pictures of the README (docs/images) from the built app, with a made-up project in it.
+// Makes docs/screenshots: the pictures, taken from the built app with a made-up project in it, and the page that shows
+// them (README.md there). The README of the repository uses some of the same pictures.
 //
 //   node tools/build.mjs && node tools/screenshots.mjs
 //
@@ -12,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { launch, openApp } from '../tests/lib/browser.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const OUT = path.join(ROOT, 'docs', 'images')
+const OUT = path.join(ROOT, 'docs', 'screenshots')
 
 const day = (n) => {
   const d = new Date()
@@ -58,6 +59,8 @@ function project() {
       ['Sitemap', { labels: ['design'], assignees: ['mei'], done: true, estimate: 2 }],
     ]],
   }
+  // cards in the archive, and two templates
+  const more = (list, title, fields) => add('card', 'x_' + title.replace(/\W/g, ''), { list: 'l_' + list, title, ...fields })
   let n = 0
   for (const [key, [name, cards]] of Object.entries(lists)) {
     add('list', 'l_' + key, { board: 'b_site', name, ...(key === 'doing' ? { wip: 4 } : {}), ...(key === 'done' ? { doneRule: true } : {}) })
@@ -68,6 +71,12 @@ function project() {
       comments.forEach(([who, body], i) => add('comment', 'm_' + n + '_' + i, { card: id, author: 'u_' + who, body }))
     }
   }
+  const when = (days) => new Date(Date.now() - days * 864e5).toISOString()
+  more('done', 'Pick a name for the project', { archived: true, archivedAt: when(3), done: true, labels: ['t_launch'] })
+  more('done', 'Compare four page builders', { archived: true, archivedAt: when(9), done: true, assignees: ['u_ben'] })
+  more('ideas', 'Animated logo', { archived: true, archivedAt: when(20), labels: ['t_design'] })
+  more('next', 'New page', { template: true, labels: ['t_content'], desc: 'What is the page for, and who reads it?' })
+  more('next', 'Bug report', { template: true, labels: ['t_bug'], desc: 'What happened, and what should have happened?' })
   return ops
 }
 
@@ -80,32 +89,129 @@ const text = fs.readFileSync(file, 'utf8')
 // A stand-in for the connected file, so that the page says "Saved" as it does in use.
 const linked = 'window.__fake = window.__makeFakeHandle("relaunch.html", ' + JSON.stringify(text).replace(/</g, '\\u003c') + ', {}); window.__planfileTest = { handleStore: { get: () => window.__fake, put: () => undefined, delete: () => undefined } };'
 
+const q = (name) => '[data-test="' + name + '"]'
+const click = (...names) => async (page) => {
+  for (const name of names) await page.click(q(name))
+}
+const tile = (page, title) => page.locator(q('card-tile'), { hasText: title }).first()
+const openCard = (title) => (page) => tile(page, title).click()
+const calm = (page) => page.evaluate(() => document.activeElement.blur())
+const doing = (page) => page.locator(q('list-column'), { hasText: 'Home page' }).evaluate((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))
+const lanes = async (page) => {
+  await page.click(q('lanes-button'))
+  await page.locator('[data-test^="lanes-by-"]', { hasText: /member/i }).first().click()
+  await calm(page)
+}
+/** Settings, with a made-up sign-in for S3 in the browser. */
+const settings = (tab) => async (page) => {
+  await page.evaluate(() => {
+    localStorage.setItem('planfile:cloud-app:s3', JSON.stringify({ address: 'https://s3.example', bucket: 'plans', region: 'us-east-1', key: 'example' }))
+    localStorage.setItem('planfile:cloud-auth:s3', JSON.stringify({ secret: 'example' }))
+  })
+  await click('app-menu', 'menu-settings', 'set-tab-' + tab)(page)
+}
+
+const WIDE = { width: 1440, height: 640 }
+const TALL = { width: 1280, height: 860 }
+const PHONE = { width: 390, height: 720, phone: true }
+// [title, what is said about it, pictures: [file name, what is in it, window, what to do first]]
+const GALLERY = [
+  ['The board', 'Lists and cards, moved by pointer, by touch or by keyboard. The yellow or green sign at the top says whether everything is saved into the file.', [
+    ['board', 'A board with five lists of cards, saved into the file relaunch.html', { ...WIDE, height: 590 }],
+  ]],
+  ['A card', 'A description in Markdown, labels, members, dates, a checklist, comments and a cover.', [
+    ['card', 'An open card with labels, members, dates, a description and a checklist', TALL, openCard('Home page')],
+  ]],
+  ['Swimlanes', 'The same lists, their cards grouped by member or by label. Here in the dark theme.', [
+    ['swimlanes-dark', 'The board in the dark theme, its cards grouped by member', { width: 1440, height: 860, dark: true }, lanes],
+  ]],
+  ['Finding cards', 'By words, label, member or due date. The count says how many cards match.', [
+    ['filter', 'The filter with one label chosen; the cards that do not match are left out', { ...WIDE, height: 760 }, async (page) => {
+      await page.click(q('filter-button'))
+      await page.locator(q('filter-label'), { hasText: 'design' }).first().click()
+    }],
+  ]],
+  ['Many cards at once', 'Select cards with Ctrl and a click, or with X, and change them in one step. Undo takes it back in one step too.', [
+    ['select', 'Three selected cards and the bar with what can be done with them', WIDE, async (page) => {
+      for (const title of ['Write the pricing page', 'Book the photographer', 'Navigation with the keyboard']) await tile(page, title).click({ modifiers: ['Control'] })
+    }],
+  ]],
+  ['Members, templates and the archive', 'Who works on it, cards to start from, and where finished cards go.', [
+    ['members', 'The members of the workspace', TALL, click('app-menu', 'menu-members')],
+    ['templates', 'The templates a new card can be made from', TALL, async (page) => {
+      await page.locator(q('list-column'), { hasText: 'Book the photographer' }).locator(q('template-open')).click()
+    }],
+    ['archive', 'The archive, with cards that can be searched and put back', TALL, click('app-menu', 'menu-archive')],
+  ]],
+  ['Where the work is saved', 'Into the file on your disk, or into Dropbox, Google Drive, Nextcloud, S3 storage or a WebDAV server.', [
+    ['file-menu', 'The file menu of a connected page', TALL, click('file-chip')],
+    ['connections', 'The connections in Settings', TALL, settings('connections')],
+  ]],
+  ['Settings and shortcuts', 'Settings has a tab for each area. The board can be used with the keyboard alone.', [
+    ['settings', 'Settings, at the tab with the version and updates', TALL, settings('about')],
+    ['shortcuts', 'The list of keyboard shortcuts', TALL, click('app-menu', 'menu-shortcuts')],
+  ]],
+  ['On a phone', 'One list at a time; a long press picks a card up.', [
+    ['phone', 'One list of the board on a phone', PHONE, doing],
+    ['phone-card', 'An open card on a phone', PHONE, async (page) => {
+      await doing(page)
+      await openCard('Home page')(page)
+    }],
+    ['phone-settings', 'Settings on a phone', PHONE, settings('connections')],
+  ]],
+]
+
 const browser = await launch()
-async function shot(name, { width, height, dark = false, phone = false }, act) {
+/** The picture as WebP, a fifth of the size of the PNG. The browser converts it. */
+async function webp(page, png) {
+  const url = await page.evaluate(async (data) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + data
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    canvas.getContext('2d').drawImage(img, 0, 0)
+    return canvas.toDataURL('image/webp', 0.9)
+  }, png.toString('base64'))
+  if (!url.startsWith('data:image/webp')) throw new Error('this browser cannot write WebP')
+  return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+}
+async function shot([name, , { width, height, dark = false, phone = false }, act]) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce', ...(phone ? { hasTouch: true, isMobile: true } : {}) })
-  ctx.setDefaultTimeout(8000)
+  ctx.setDefaultTimeout(15000)
   const page = await openApp(ctx, 'file://' + file, { view: 'board', init: linked })
-  await page.waitForSelector('[data-test="card-tile"]')
-  if (act) await act(page)
+  await page.waitForSelector(q('card-tile'))
+  try {
+    if (act) await act(page)
+  } catch (err) {
+    throw new Error(name + ': ' + err.message)
+  }
   await page.waitForTimeout(500)
-  await page.screenshot({ path: path.join(OUT, name + '.png') })
+  const png = await page.screenshot()
   if (page.errors.length) throw new Error(name + ': ' + page.errors.join('\n'))
+  const blank = await ctx.newPage()
+  fs.writeFileSync(path.join(OUT, name + '.webp'), await webp(blank, png))
   await ctx.close()
 }
-const openCard = (title) => (page) => page.locator('[data-test="card-tile"]', { hasText: title }).first().click()
+function readme() {
+  const lines = ['<!-- Made by tools/screenshots.mjs: change the words and the list of pictures there. -->', '', '# Screenshots', '', 'The project in the pictures is made up. [Back to Planfile](../../README.md)', '']
+  for (const [title, words, shots] of GALLERY) {
+    lines.push('## ' + title, '', words, '')
+    const phones = shots.every(([, , size]) => size.phone)
+    const img = ([name, alt]) => '<img src="' + name + '.webp" width="' + (phones ? 250 : 860) + '" alt="' + alt + '">'
+    if (phones) lines.push(shots.map(img).join(' '), '')
+    else for (const one of shots) lines.push(img(one), '')
+  }
+  return lines.join('\n').trimEnd() + '\n'
+}
 try {
-  await Promise.all([
-    shot('board', { width: 1440, height: 590 }),
-    shot('card', { width: 1280, height: 860 }, openCard('Home page')),
-    shot('swimlanes-dark', { width: 1440, height: 860, dark: true }, async (page) => {
-      await page.click('[data-test="lanes-button"]')
-      await page.locator('[data-test^="lanes-by-"]', { hasText: /member/i }).first().click()
-      await page.evaluate(() => document.activeElement.blur())
-    }),
-    shot('phone', { width: 390, height: 720, phone: true }, (page) => page.locator('[data-test="list-column"]', { hasText: 'Home page' }).evaluate((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }))),
-  ])
+  fs.mkdirSync(OUT, { recursive: true })
+  const all = GALLERY.flatMap(([, , shots]) => shots)
+  for (let k = 0; k < all.length; k += 4) await Promise.all(all.slice(k, k + 4).map(shot))
+  fs.writeFileSync(path.join(OUT, 'README.md'), readme())
 } finally {
   await browser.close()
   fs.rmSync(temp, { recursive: true, force: true })
 }
-for (const f of fs.readdirSync(OUT)) console.log(path.join('docs/images', f), fs.statSync(path.join(OUT, f)).size, 'bytes')
+for (const f of fs.readdirSync(OUT)) console.log(path.join('docs/screenshots', f), fs.statSync(path.join(OUT, f)).size, 'bytes')

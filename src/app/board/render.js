@@ -41,7 +41,7 @@ import { mountSelect } from './select.js'
 const FEATURES = [mountBoards, mountFilter, mountMenus, mountDialog, mountLabels, mountDue, mountArchive, mountFileMenu, mountKeys, mountMembers, mountComments, mountCovers, mountEstimates, mountTemplates, mountSelect, mountSettings]
 
 // Where the row of another module goes in the "⋯" menu when its function names no group: by its data-test.
-const MENU_GROUPS = { 'menu-labels': 'workspace', 'menu-file': 'workspace', 'menu-import': 'workspace', 'menu-archive': 'board', 'menu-shortcuts': 'help' }
+const MENU_GROUPS = { 'menu-labels': 'workspace', 'menu-file': 'workspace', 'menu-archive': 'board', 'menu-shortcuts': 'help' }
 
 const THEME_ROWS = [
   ['light', 'Light', 'sun'],
@@ -74,12 +74,12 @@ function failure(label, err, explain) {
  *                        open (src/app/board/boards.js lists the archived boards there)
  *   hooks                set by modules, all optional (docs/BOARD.md has the table). A control is shown only when
  *                        its hook is there. This screen calls openBoards(anchorEl), and from the "⋯" menu
- *                        editLabels(anchorEl), openFileMenu(anchorEl), openImport(), openArchive(), openShortcuts()
+ *                        editLabels(anchorEl), openFileMenu(anchorEl), openSettings(tab), openArchive(), openShortcuts()
  *   parts                what modules hand to the surfaces of other modules (docs/BOARD.md, "Fourth round"): arrays
  *                        of plain objects, read by the surface when it paints or opens
  *   menu                 an array of functions `(close) => element` whose elements go into the "⋯" menu. A function
  *                        may carry `group`: 'workspace', 'board' (the default) or 'help', the part of the menu its
- *                        row belongs to. A row whose data-test is menu-labels, menu-file, menu-import, menu-archive
+ *                        row belongs to. A row whose data-test is menu-labels, menu-file, menu-archive
  *                        or menu-shortcuts stands in for the row this screen would make for that hook, and goes
  *                        where that row would
  *   board()              the board record on screen, or null
@@ -348,7 +348,6 @@ export function mountBoard(planfile, root) {
         const writes = !ctx.frozen() // a read-only workspace is offered nothing that writes
         if (writes) offer('workspace', 'editLabels', 'menu-labels', 'Labels…', 'tag', true)
         offer('workspace', 'openFileMenu', 'menu-file', 'File…', 'file', true)
-        if (writes) offer('workspace', 'openImport', 'menu-import', 'Import boards from offidia…', 'upload', false)
         offer('workspace', 'openSettings', 'menu-settings', 'Settings\u2026', 'gear', false)
         if (shown) offer('board', 'openArchive', 'menu-archive', 'Archive', 'archive', false)
         offer('help', 'openShortcuts', 'menu-shortcuts', 'Keyboard shortcuts', 'keyboard', false)
@@ -489,7 +488,6 @@ export function mountBoard(planfile, root) {
       name,
       h('label', { class: 'pf-check' }, starter, h('span', null, 'Start with To do, Doing and Done')),
       h('button', { type: 'submit', class: 'pf-btn pf-primary pf-wide', test: 'first-board-create' }, 'Create board'),
-      ctx.hooks.openImport && button('Import boards from offidia…', { class: 'pf-btn pf-quiet pf-wide', test: 'empty-import', icon: 'upload', onclick: () => ctx.hooks.openImport() }),
     )
     fill(emptyEl, h('div', { class: 'pf-empty-col' }, form, ctx.emptySlot))
   }
