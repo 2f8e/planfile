@@ -139,9 +139,9 @@ dist/                  build output, not committed
 
 ## Browser support
 
-Chrome and Edge on desktop save in place. Other browsers can open a workspace, edit into a draft, and download a copy. From a WebDAV server every browser is meant to save in place (next section).
+Chrome and Edge on a computer save in place, and so does Chrome on Android. Other browsers can open a workspace, edit into a draft, and download a copy. From a WebDAV server every browser is meant to save in place (next section).
 
-Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those two have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
 
 ## Saving to a WebDAV server
 
@@ -165,7 +165,7 @@ So connect the page to its file first ("Connect file"); the form for a storage a
 
 **If your page saves into a storage only**, as it did up to version 2026.12.2, it goes back to your file by itself when the browser still knows it. Otherwise a notice says so, and "Choose the file…" makes the file on your computer the main place again and keeps the storage in step with it. "Update" in Settings does the same on the way.
 
-**A browser that cannot save into files**, such as those on most tablets and phones, saves into the storage directly. There the storage is the only complete copy, a new version comes as a download, and a second storage can be added with "Also save here…".
+**A browser that cannot save into files**, such as Firefox and Safari, saves into the storage directly. There the storage is the only complete copy, a new version comes as a download, and a second storage can be added with "Also save here…".
 
 ## Saving to Dropbox or Google Drive
 
