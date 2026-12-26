@@ -26,7 +26,7 @@ The engine is:
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
 - the workbench (the Diagnostics screen) and the test suite.
 
-Version 0.4.2, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
+Version 2026.12.1, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
 ## Build
 
@@ -198,7 +198,7 @@ The suite drives the built file in headless Chromium, and stands in for the brow
 - a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
 - Firefox and Safari: the draft-and-download path, and saving to a server without the file API, are tested in Chromium with that API taken away;
 - WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks;
-- Amazon S3 and Cloudflare R2 themselves, and "Use it anyway" with a real storage that ignores `If-Match`. Saving to S3 was tried by hand with RustFS and Versity Gateway, saving to Nextcloud with Nextcloud 35 under Apache; the suite uses stand-ins (`tests/lib/stores.mjs`);
+- Amazon S3 and Cloudflare R2 themselves. Saving to S3 was tried by hand with RustFS, Versity Gateway and, with "Use it anyway", OpenStack Swift, saving to Nextcloud with Nextcloud 35 under Apache; the suite uses stand-ins (`tests/lib/stores.mjs`);
 - the real Dropbox and Google Drive: the suite answers for them (`tests/lib/cloud.mjs`) as their documentation says they answer. `docs/MANUAL-TEST.md` 13 has the steps for the real ones.
 
 ## Known risks

@@ -2,7 +2,9 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
-## 0.4.2
+## 2026.12.1
+
+From now on the number of a version is its year, its month and which release of that month it is. It follows 0.4.1.
 
 What you start in Settings now stays in Settings, more S3 storage can be used, and the files in a storage can be named and deleted.
 
