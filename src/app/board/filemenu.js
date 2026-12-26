@@ -118,8 +118,9 @@ export function mountFileMenu(ctx) {
     save: () => bar.run('retry'),
     allow: () => bar.run('allow'),
     connect: () => {
+      const { at } = bar.env().server
       shut(true)
-      bar.run('connect')
+      bar.run(at && at.cloud && bar.env().state !== 'needs-permission' ? 'local' : 'connect')
     },
     'save-as': () => enter('save-as'),
     open: () => (unsavedFate(bar.env()) === 'park' ? enter('open') : openOther()),

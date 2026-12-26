@@ -436,18 +436,40 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     if (handle === null || waiting || handle.server) return // a file on a server is found again by its address
     const key = handleKey(store.docId, handle.name)
     if (key === rememberedKey) return
-    leaveCloud(false)
+    handOver()
     const before = rememberedKey // not null only for this very handle: attach() forgets it when the handle changes
     rememberedKey = key
     softHandle(handleStore.put(key, handle))
     if (before !== null) softHandle(handleStore.delete(before))
   }
 
+  /**
+   * DECISIONS 58: the file on this computer is the main place, always. When it takes over from a storage, that storage
+   * is not forgotten: it is the second place from now on. Both are written down before the first is let go, so a page
+   * that is closed in between still knows the storage.
+   */
+  function handOver() {
+    const kept = cloud.kept(store.docId)
+    if (kept !== null) {
+      if (!cloud.keepSecond(store.docId, { ...kept, at: null })) return
+      cloudWaits = null
+    }
+    leaveCloud(false)
+    second.agree()
+  }
+
+  /** Does it hold a workspace in which nothing was made yet? */
+  const isBlank = (data) => data.quarantine.length === 0 && data.records.every((rec) => rec.type === 'workspace' || rec.deleted === true)
+
   async function link(target) {
     refuseWrite()
     if (!isHandle(target)) throw new PlanfileError('E_VALIDATION', 'link() needs a file handle; pickAndLink() asks for one')
     await started
-    if (!(await usable(target))) return enqueue(() => waitForLink(target)) // P2: not without a click
+    if (!(await usable(target))) {
+      // DECISIONS 58: the storage is not let go for a file that cannot be written.
+      if (!target.server && isCloud(handle) && state !== 'needs-permission') throw new DOMException('the file may not be written', 'NotAllowedError')
+      return enqueue(() => waitForLink(target)) // P2: not without a click
+    }
     return linkNow(target)
   }
 
@@ -455,9 +477,12 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return enqueue(async () => {
       const read = await readFrom(target)
       const disk = examine(read.text)
-      if (!disk.known) {
+      const theirs = disk.header.docId
+      // DECISIONS 58: this workspace is only in a storage so far, and the file on this computer has none yet: it goes in.
+      const empty = !target.server && cloud.kept(store.docId) !== null && theirs !== store.docId && isBlank(filled(disk))
+      if (empty) await keepSnapshot('overwrite', disk.dataText, missing(theirs) ? null : theirs)
+      else if (!disk.known) {
         // row 4: the same workspace in another state. Row 5: anything else.
-        const theirs = disk.header.docId
         if (missing(theirs) || theirs !== store.docId) {
           throw new PlanfileError('E_DIFFERENT_DOC', 'the file holds another workspace; open() loads it', { file: missing(theirs) ? null : theirs, memory: store.docId })
         }
@@ -580,6 +605,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         if (free()) await enqueue(() => (free() ? waitForLink(h) : undefined))
         return
       }
+      if (!free()) return // the file on this computer was connected meanwhile
       try {
         await linkNow(h)
       } catch (err) {
@@ -600,11 +626,15 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   /**
    * Save into a file in the cloud. `how`: 'link' (`file` holds this workspace), 'open' (show what it holds instead)
    * or 'create' (a new file called `name`). `file` is an entry of cloud.list(). The sign-in comes before (cloud.begin).
+   * `home`, with 'open': the file on this computer that is connected now, in which nothing was made yet, takes that
+   * workspace in and stays the main place (DECISIONS 58).
    */
   async function connectCloud(options) {
     refuseWrite()
-    const { service, file: chosen, name, how = 'link', anyway = false } = options || {}
+    const { service, file: chosen, name, how = 'link', anyway = false, home: stay = false } = options || {}
     await started
+    const local = stay && how === 'open' && handle !== null && !handle.server && state === 'linked' && isBlank(store.data()) ? handle : null
+    if (stay && local === null) throw new PlanfileError('E_STATE', 'only a connected file on this computer in which nothing was made yet can take a workspace in')
     if (anyway) cloud.risk(service)
     const target = cloud.at(service, how === 'create' ? { create: name } : { file: chosen })
     try {
@@ -620,6 +650,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       cloudWaits = null
       cloud.keep(home, target)
       cloud.keep(store.docId, target)
+      if (local !== null) await link(local)
     }
     return status()
   }
@@ -1793,9 +1824,21 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     get second() {
       return second.info()
     },
+    /** Was nothing made in this workspace yet? */
+    get blank() {
+      return isBlank(store.data())
+    },
     async connectSecond(options) {
       refuseWrite()
       await started
+      if (missing(store.docId) && handle !== null && state === 'linked') {
+        // Nothing was ever saved into this file. Only a new file can be its second place, and both need one docId.
+        if ((options || {}).how !== 'create') throw new PlanfileError('E_DIFFERENT_DOC', 'the file holds a workspace, and this page none yet', { file: null, memory: null })
+        await enqueue(() => locked(async () => {
+          engine(() => missing(store.docId) && store.setDocId(makeId('w', now, rand)))
+          saveDone(await saveTask({ always: true }))
+        }))
+      }
       return second.take(options || {})
     },
     retrySecond: (options) => second.retry(options && options.old),

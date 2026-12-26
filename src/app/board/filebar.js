@@ -114,8 +114,24 @@ export function mountFilebar(ctx) {
     ctx.layers.toast(asToast('That did not work either' + (why ? ': ' + why : '.') + (storageOff ? '' : ' Your changes are still kept in this browser.')), { kind: 'error', key: 'file-save' })
   }
 
+  /** The file on this computer took over from the storage `was`. */
+  function atHome(st, was) {
+    if (st.state === 'linked' && !file.server.at) ctx.layers.toast('Every change is now saved into ' + fileWords(st.fileName) + ' first' + (was && file.second ? ', and then into ' + was.host : ''), { key: 'file-done' })
+  }
+
   const RUN = {
     connect: () => ctx.act('Connect file', () => file.pickAndLink(), explain('connect')),
+    // The storage the page saved into until now becomes the second place by itself (DECISIONS 58).
+    local: () =>
+      ctx.act('Save into a file on this computer', async () => {
+        const was = file.server.at
+        atHome(await file.pickAndLink(), was)
+      }, explain('connect')),
+    'local-new': () =>
+      ctx.act('Save into a new file on this computer', async () => {
+        const was = file.server.at
+        atHome(await file.saveAs(), was)
+      }, explain('saveAs')),
     // The browser asks for the sign-in of the server this page came from. For another server this page asks, in Settings.
     signin: () => {
       const { at } = file.server
@@ -196,6 +212,8 @@ export function mountFilebar(ctx) {
   /** The buttons of a banner: key → [data-test, label]. */
   const BUTTONS = {
     connect: ['file-connect', 'Connect file'],
+    local: ['file-local', 'Choose the file\u2026'],
+    'local-new': ['file-local-new', 'New file\u2026'],
     allow: ['file-allow', 'Allow saving'],
     signin: ['file-signin', 'Sign in\u2026'],
     server: ['file-server', 'Save to the server'],

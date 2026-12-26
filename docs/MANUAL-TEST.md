@@ -142,6 +142,8 @@ With an app of your own at each (README, "Saving to Dropbox or Google Drive"). D
 9. Google Drive only: follow the six steps in the form with a new project. Expect: every link opens the page the step is about, the buttons have the names the step gives them, "Publish app" asks for no review, and the sign-in shows no warning about an unverified app. After 8 days, reload. Expect: still connected.
 10. **A second place.** With the page saving into one service, choose **Also save here…** at another one and **Also save into a new file there**. Expect: both rows in Connections say what they are. Add a card; expect it in the second file on that service's site within half a minute. Go offline for a minute, add a card, go online. Expect: both files have it. Open the second file's workspace in another browser (**Use**), change a card there, and expect the change in the first browser within a minute.
 
+11. **Your file first.** In Chrome or Edge, with a page that saves into a storage alone (connect one with **Go on without it**): expect the notice that the workspace is only there. Choose **Choose the file…** and pick the HTML file you opened. Expect: the file chip names that file, and the storage's row says "Also saved here". Close the browser, open the file again, allow saving when asked. Expect: both are connected. When there is a newer version: **Update** in Settings puts it into that file, and nothing is downloaded.
+
 ## Results
 
 Browser and version: ____________  Windows version: ____________  Build id: ____________  Date: ____________

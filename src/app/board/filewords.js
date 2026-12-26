@@ -54,6 +54,10 @@ export function asToast(text) {
 
 /** Is the connected file on a server, and not the file this page was loaded from? Reloading this page then does not reload it. */
 const isAway = (env) => !!(env.server && env.server.at && !env.server.at.own)
+/** Does the page save into the file it was opened from, on this computer or on its server? The storages come second then. */
+export const isAtHome = (env) => (env.state === 'linked' || env.state === 'error') && !isAway(env)
+/** Is the workspace only in a storage, where this browser could save it into a file on this computer as well? (DECISIONS 58) */
+const lacksHome = (env) => inCloud(env) && env.canPick === true && !env.frozen && (env.state === 'linked' || env.state === 'error' || env.state === 'needs-permission')
 /** Is the connected file in Dropbox or Google Drive? */
 const inCloud = (env) => !!(env.server && env.server.at && env.server.at.cloud)
 /** Was the file in the cloud, which this page belongs to, out of reach when the page was loaded? */
@@ -263,6 +267,7 @@ const BY_OP = {
     E_DIFFERENT_DOC: 'That file holds a different workspace.' + SAME_FILE + ' To switch to the other workspace, use \u201cOpen another file\u2026\u201d.',
     E_NOT_PLANFILE: 'That file is not a Planfile file.' + SAME_FILE,
     E_NEWER_SCHEMA: 'That file was saved by a newer Planfile than this page runs. Open that file itself to work on it.',
+    NotAllowedError: 'The browser did not allow saving into that file, so nothing was changed. This page still saves where it did before.',
     E_STATE: 'This browser cannot open files for saving. Use \u201cDownload a copy\u201d, or open the file in Chrome or Edge.',
   },
   allow: {
@@ -489,6 +494,22 @@ export function whyNoUpdate(env) {
 }
 
 /**
+ * What stands between this page and a newer app in the file on this computer, where one click takes it away:
+ * 'connect' (the file has to be picked), 'allow' (the browser wants its OK), or ''.
+ */
+export function updateNeeds(env) {
+  if (env.frozen || !env.canPick || !whyNoUpdate(env)) return ''
+  if (lacksHome(env) || env.state === 'unlinked') return 'connect'
+  return env.state === 'needs-permission' && !(env.server && env.server.at) ? 'allow' : ''
+}
+
+/** That, as sentences for the page "About and updates". */
+export function updateNeedsWords(env) {
+  if (updateNeeds(env) === 'allow') return 'The browser asks for your OK to save into ' + closedName(env.fileName || 'the file') + ' first. Then the newer app goes into it.'
+  return 'Choose the file you opened this page from. The newer app goes into it, and your work with it' + (lacksHome(env) ? '. From then on every change is saved into that file first, and ' + env.server.at.host + ' is kept in step with it.' : '.')
+}
+
+/**
  * The rows of the file menu for a file state, in order: [{ id, label, icon, hint, off }].
  * `off` is null when the engine accepts the action now, else the sentence that says why it does not: such a row
  * is shown dimmed and says so. A row that makes no sense in a state (Save now without a file) is left out.
@@ -508,6 +529,7 @@ export function menuRows(env) {
   if (st === 'needs-permission') row('allow', at ? 'Sign in to ' + at.host + '\u2026' : 'Allow saving into ' + name, 'lock', null)
   if (st === 'unlinked' || st === 'unsupported' || frozen) row('connect', 'Connect file\u2026', 'link', frozen ? WHY_FROZEN : env.canPick ? null : WHY_NO_PICKER)
   else if (st === 'needs-permission' || st === 'conflict') row('connect', 'Connect a different file\u2026', 'link', env.canPick ? null : WHY_NO_PICKER)
+  if (lacksHome(env)) row('connect', 'Save into a file on this computer\u2026', 'file', null)
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
   row('create', 'New workspace\u2026', 'plus', shut)
@@ -529,6 +551,7 @@ export function menuRows(env) {
  *   1 reload      a newer Planfile saved into the file: saving has stopped
  *   2 conflict, error, permission   the connected file is not being saved into
  *     second      the second place needs the person, or was out of reach for a day
+ *     local       the workspace is only in a storage, not in a file on this computer
  *   3 readonly    the page can only show the workspace
  *   4 connect, unsupported   there is no file to save into
  *   5 storage     the browser keeps no safety copies
@@ -573,6 +596,7 @@ export function notices(env, { all = false } = {}) {
     else if (two.state === 'paused') add('second', 'warn', 'warn', 'The second place is paused.', (two.error.code === 'E_STALE' ? staleWords(two.error.info) : errorWords(two.error, 'cloud') || two.error.message) + fine, ['second', 'dismiss'])
     else if (two.state === 'error' && long) add('second', 'warn', 'cloud', secondName(two) + ' was last reached ' + ago(two.savedAt, env.now) + '.', 'Planfile keeps trying.' + fine, ['second', 'dismiss'])
   }
+  if (lacksHome(env)) add('local', 'info', 'file', 'This workspace is only in ' + env.server.at.host + '.', 'Choose the file on this computer that you opened, or make a new one. Every change is then saved there first, with or without a network, and ' + env.server.at.host + ' is kept in step with it.', env.canSavePick ? ['local', 'local-new', 'dismiss'] : ['local', 'dismiss'])
   if (frozen) add('readonly', 'warn', 'lock', 'Read-only.', 'This file was saved by a newer Planfile. You can look around, but changes need the newer app.', [])
   else if (isWaiting(env)) add('connect', 'warn', 'cloud', 'The file in the cloud was not reached.', waitWords(env), ['again', 'options'])
   else if (isOffered(env)) add('connect', 'info', 'cloud', 'This page came from a server that can store it.', 'Save to ' + env.server.host + ', and every change goes into the file there.' + (kept ? ' Until then, changes stay in this browser.' : ''), env.canPick ? ['server', 'connect'] : ['server', 'download'])

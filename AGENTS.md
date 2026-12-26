@@ -49,6 +49,7 @@ Parts of `INTERNALS.md` and `BOARD.md` speak of owners, rounds and a coordinator
 - **No `alert`, `confirm` or `prompt`.** An action can be undone rather than confirmed. Deleting a file in a storage cannot be undone, so it asks.
 - **Small screens and touch:** at 320 px only the board itself may scroll sideways; what is pressed is at least 40 px high on a touch screen.
 - **Keys and passwords** never go into the workspace file, a log or an error message.
+- **Local and offline first, always.** The file on this computer is the main place, and everything works without a network. A storage or a server is a copy that is kept in step beside it, never instead of it; a new version of the app goes into the local file whatever is connected (DECISIONS 58).
 - **Losing somebody's work is the worst thing this app can do.** A change to saving, merging, drafts or replacing the app needs a test for the case where it goes wrong.
 
 ## Tests

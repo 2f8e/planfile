@@ -99,7 +99,7 @@ tools/planfile.mjs     the command-line tool
 tools/release-notes.mjs  the text of a release, out of CHANGELOG.md
 tools/screenshots.mjs  makes the pictures and the page in docs/screenshots
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
-tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions; m12: S3 and Nextcloud; m13: Settings; m14: naming and deleting files in a storage)
+tests/browser/         Playwright tests of the built file (m0 to m7: the engine; m8: the board; m9 and m10: servers and cloud services; m11: new versions; m12: S3 and Nextcloud; m13: Settings; m14: naming and deleting files in a storage; m15: a second place; m16: the file on this computer comes first)
 tests/lib/             assertion helper, test server, browser harness, fake file handle, fixtures
 docs/                  the documents below
 dist/                  build output, not committed
@@ -130,7 +130,25 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 
 **Open the file from the server.** Put `planfile.html` on a WebDAV server (Apache `mod_dav`, rclone `serve webdav` and the like) and open its address. Planfile asks the server whether it takes writes; if so, every change is saved back to that address, and changes made on other devices appear within a few seconds. Two devices that change things at the same time are merged. The browser handles the sign-in; Planfile never sees that password.
 
-**Or connect by address.** In Settings, "Connections", choose "WebDAV server" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile.
+**Or connect by address.** In Settings, "Connections", choose "WebDAV server" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile, and "About and updates" offers a copy with the newer app instead of putting it into that file.
+
+## Your file comes first
+
+The HTML file on your computer is the main place, with or without a network. Dropbox, Google Drive, Nextcloud and S3 are copies that are kept in step with it:
+
+- Every change goes into your file first, and into the storage about ten seconds later. What another device saves into the storage arrives in your file.
+- When the storage cannot be reached, your file is saved as usual, and the storage catches up later. A notice appears when it needs you, or after a day without reaching it.
+- A new version of the app always goes into your file, whether or not a storage is connected.
+- The two exchange changes only while a page that is connected to both is open. After opening the page the browser may ask for your OK to save into the file ("Allow saving"); the storage waits for that too.
+- It is no backup against mistakes: a card you delete is deleted in both. Earlier states are under History.
+- If the storage was out of reach for more than 90 days and holds old cards that are not on your board, Planfile asks whether to bring them back or delete them.
+- It is one storage at a time beside your file.
+
+So connect the page to its file first ("Connect file"); the form for a storage asks for it when you have not. On a new computer, download Planfile, connect the empty file, connect the storage and choose your workspace there: it is put into the file.
+
+**If your page saves into a storage only**, as it did up to version 2026.12.2, a notice says so. "Choose the file…" makes the file on your computer the main place again and keeps the storage in step with it. "Update" in Settings does the same on the way.
+
+**A browser that cannot save into files**, such as those on most tablets and phones, saves into the storage directly. There the storage is the only complete copy, a new version comes as a download, and a second storage can be added with "Also save here…".
 
 ## Saving to Dropbox or Google Drive
 
@@ -139,7 +157,7 @@ In Settings, "Connections", choose the service. This works from a page opened fr
 - **Dropbox** (dropbox.com/developers/apps): Create app, Scoped access, App folder. On the Permissions tab turn on `files.metadata.read`, `files.content.read` and `files.content.write`. You need the App key.
 - **Google Drive** (console.cloud.google.com): six steps, below. You need the client ID and the client secret.
 
-Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop saving to…".
+Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop" in "Connections", or "Stop saving to…" in the file menu when it saves there alone.
 
 ### Setting up Google Drive
 
@@ -204,18 +222,9 @@ Nextcloud does not let pages from elsewhere in, so somebody who runs the server 
 
 For S3 and Nextcloud the form asks whether to keep the secret in this browser. Kept, the page connects by itself the next time, but other pages opened from this computer's disk could read it. Not kept, it is asked for after every reload. It is never written into the file.
 
-## Saving to a second place
-
-Once the page saves into a file, the other services under Settings, "Connections" offer **Also save here…**: Dropbox, Google Drive, Nextcloud or S3. Every change goes into your main file first and into the second one about ten seconds later. What another device saves into either of them arrives in both.
-
-- When the second place cannot be reached, the main one is saved as usual, and the second catches up later. A notice appears when it needs you, or after a day without reaching it.
-- The two exchange changes only while a page that is connected to both is open.
-- It is a second copy, not a backup against mistakes: a card you delete is deleted in both. Earlier states are under History.
-- If the second file was out of reach for more than 90 days and holds old cards that are not on your board, Planfile asks whether to bring them back or delete them.
-
 ## New versions
 
-Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. Settings, "About and updates", fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
+Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. Settings, "About and updates", fetches the new version and puts it into the file on your computer, with everything in it kept, also while a storage is connected. If the page is not connected to its file yet, it asks for the file first. A browser that cannot save into files gets a copy to download. The same page has the switch that turns the check off.
 
 ### Version numbers
 

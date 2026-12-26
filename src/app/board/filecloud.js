@@ -10,7 +10,7 @@
 // connections.js opens it, on the page "Connections" of Settings, and gives it its frame. `file.cloud` is the engine's side (src/platform/cloud.js).
 import { button, h } from './dom.js'
 import { fileBar } from './filebar.js'
-import { ago, closedName, errorWords, fileWords, leftBehind, placeName, secondName, secondWords, staleWords } from './filewords.js'
+import { ago, closedName, errorWords, fileWords, isAtHome, leftBehind, placeName, secondName, secondWords, staleWords } from './filewords.js'
 import { clip } from './text.js'
 
 // `lines` are the directions. A line that is done on a page of its own is [what to do there, that page for cloud.visit(), the details].
@@ -60,11 +60,14 @@ const FATE = {
 export function cloudStep(ctx, form, id, second) {
   const file = ctx.planfile.file
   const isSecond = () => !!file.second && file.second.cloud === id
-  const beside = second || isSecond()
+  // The file on this computer is the main place, always (docs/DECISIONS.md 58): a storage is only ever beside it.
+  const home = () => isAtHome(fileBar(ctx).env())
+  let beside = second || isSecond() || home()
   const fine = (text, test) => h('p', { class: 'pf-fm-fine', test }, text)
   const body = h('div', { class: 'pf-fm-form' })
   const service = file.cloud.services.find((s) => s.id === id)
-  const el = form.frame('cloud', beside ? service.name + ', the second place' : service.name, [body])
+  const el = form.frame('cloud', beside && !home() ? service.name + ', the second place' : service.name, [body])
+  let alone = false // the person goes on without a file on this computer
   let turn = null // ends whatever the page before this one was still waiting for
   let shows = '' // what the page `standing` says now; '' while another page is up
 
@@ -93,6 +96,43 @@ export function cloudStep(ctx, form, id, second) {
   const steps = (lines) => h('ol', { class: 'pf-fs-lines pf-fm-steps', test: 'fm-cloud-steps' }, lines.map((line) => h('li', null, Array.isArray(line) ? [visit(line[0], line[1]), h('div', null, line[2])] : line)))
   const field = (label, input) => h('label', { class: 'pf-fm-field' }, h('span', null, label), input)
   const actions = (...kids) => h('div', { class: 'pf-fm-actions' }, kids.filter(Boolean))
+
+  // ---- the file on this computer comes first ----
+
+  /** Is there a file on this computer that this browser could save into, and does not yet? */
+  function comesFirst() {
+    const now = fileBar(ctx).env()
+    return !alone && now.canPick && !now.server.at && (now.state === 'unlinked' || now.state === 'needs-permission')
+  }
+
+  function first() {
+    const failed = failure()
+    const paused = file.status.state === 'needs-permission'
+    const go = button(paused ? 'Allow saving' : 'Connect file', { class: 'pf-btn pf-primary', test: 'fm-first-go', onclick: async () => {
+      if (go.disabled) return
+      go.disabled = true
+      tell(failed, null)
+      try {
+        const st = paused ? await file.reconnect() : await file.pickAndLink()
+        if (signal.aborted) return
+        if (st.state === 'linked' || st.state === 'error') return enter()
+        tell(failed, { message: 'The browser was not given permission to save into the file.' })
+      } catch (error) {
+        if (signal.aborted) return
+        const said = errorWords(error, paused ? 'allow' : 'connect')
+        if (said !== null) tell(failed, { message: said || String(error.message) }) // null: the picker was closed
+      }
+      go.disabled = false
+    } })
+    const signal = page(
+      fine(paused ? 'The browser wants your OK to save into the file on this computer. That comes first: ' + service.name + ' is then kept in step with it.' : 'Connect this page to its file on this computer first: choose the file you opened. Every change goes into it, with or without a network, and ' + service.name + ' is kept in step with it.', 'fm-first'),
+      failed,
+      actions(go, button('Go on without it', { class: 'pf-btn', test: 'fm-first-skip', onclick: () => {
+        alone = true
+        enter()
+      } })),
+    )
+  }
 
   // ---- the keys ----
 
@@ -301,7 +341,8 @@ export function cloudStep(ctx, form, id, second) {
     } })
     const left = fine('', 'fm-left-behind')
     left.hidden = true
-    const other = button('Open that workspace instead', { class: 'pf-btn', test: 'fm-cloud-open', hidden: true, onclick: () => connect({ how: 'open', file: chosen.file }) })
+    const takesIn = () => home() && file.blank && !(file.server.at && file.server.at.own) // nothing was made in the file on this computer yet: it can take that workspace in
+    const other = button('', { class: 'pf-btn', test: 'fm-cloud-open', hidden: true, onclick: () => connect({ how: 'open', file: chosen.file }) })
     const risk = fine('Planfile can still use it: it reads the file before and after every save, and merges what another device saved. A change can still be lost: when two devices save in the same moment, and the page whose save was overwritten is closed or left in the background before it looks again, a few seconds later.', 'fm-cloud-risk')
     risk.hidden = true
     const anyway = button('Use it anyway', { class: 'pf-btn', test: 'fm-cloud-anyway', hidden: true, onclick: () => connect({ ...chosen, anyway: true }) })
@@ -333,18 +374,20 @@ export function cloudStep(ctx, form, id, second) {
           working = false
           return name.focus()
         }
-        if (beside) {
+        if (beside && how !== 'open') {
           await file.connectSecond({ service: id, how, file: picked, name: wanted, anyway: sure, old })
           return doneSecond()
         }
-        const st = await file.connectCloud({ service: id, how, file: picked, name: wanted, anyway: sure })
-        if (st.state === 'linked') done(how === 'open' ? 'Opened ' : 'Every change is now saved into ', how === 'open' ? '. This page now shows what it holds.' : '')
+        const st = await file.connectCloud({ service: id, how, file: picked, name: wanted, anyway: sure, home: how === 'open' && takesIn() })
+        if (st.state === 'linked' && isSecond()) done('Opened the workspace. Every change is saved into ', ' first, and then into ' + service.name)
+        else if (st.state === 'linked') done(how === 'open' ? 'Opened ' : 'Every change is now saved into ', how === 'open' ? '. This page now shows what it holds.' : '')
         else {
           ask(false)
           tell(failed, st.error || { message: 'The file was not taken.' })
         }
       } catch (error) {
-        if (error && error.code === 'E_DIFFERENT_DOC' && !beside) {
+        if (error && error.code === 'E_DIFFERENT_DOC' && (!beside || home())) {
+          other.textContent = takesIn() ? 'Open that workspace in ' + fileWords(file.status.fileName) : 'Open that workspace instead'
           left.textContent = leftBehind(fileBar(ctx).env())
           left.hidden = !left.textContent
           other.hidden = false
@@ -380,7 +423,7 @@ export function cloudStep(ctx, form, id, second) {
       const mine = found.find((f) => (beside ? f.second : f.used))
       const here = mine && (beside || file.status.state === 'linked') ? mine : null
       if (name.value === baseName()) name.value = freeName(found)
-      what.textContent = beside ? 'Choose the file of this workspace there, or make a new one. Every change still goes into ' + fileWords(placeName(file.status.fileName, file.server)) + ' first, and a little later into this one too.' : here ? 'This page saves into \u201c' + clip(closedName(here.name), 120) + '\u201d. Under another name this workspace becomes a second file, and the page saves into that one from then on; the first stays as it is.' : found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
+      what.textContent = beside ? 'Choose the file of this workspace there, or make a new one. Every change still goes into ' + fileWords(placeName(file.status.fileName, file.server)) + ' first, and a little later into this one too.' + (file.second && !isSecond() ? ' ' + file.second.host + ' is no longer kept in step then: it is one storage at a time.' : '') : here ? 'This page saves into \u201c' + clip(closedName(here.name), 120) + '\u201d. Under another name this workspace becomes a second file, and the page saves into that one from then on; the first stays as it is.' : found.length ? 'Choose the file this page should save into, or make a new one.' : 'There is no file of Planfile in your ' + (id === 's3' ? 'bucket' : service.name) + ' yet.'
       list.hidden = found.length === 0
       list.replaceChildren(...found.map((f) => {
         const title = clip(closedName(f.name), 120)
@@ -454,10 +497,15 @@ export function cloudStep(ctx, form, id, second) {
     }
   }
 
-  if (!file.cloud.info(id).signedIn) keys()
-  else if (!isSecond()) files()
-  else if (file.second.state === 'signin') keys(file.second.error)
-  else standing()
+  function enter() {
+    beside = second || isSecond() || home()
+    if (comesFirst()) first()
+    else if (!file.cloud.info(id).signedIn) keys()
+    else if (!isSecond()) files()
+    else if (file.second.state === 'signin') keys(file.second.error)
+    else standing()
+  }
+  enter()
   function refresh() {
     const now = file.second
     if (shows && now && now.state !== 'saving' && shows !== now.state + (now.error ? now.error.code : '')) standing()

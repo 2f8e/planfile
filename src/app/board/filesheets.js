@@ -5,7 +5,7 @@
 // redraws, and survives what it shows going away.
 import { bringBack, canPutBack, holdsValue, putBack } from './actions-file.js'
 import { button, fill, h, icon } from './dom.js'
-import { ago, buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords, whyNoUpdate } from './filewords.js'
+import { ago, buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, saveFailure, snapshotWords, timeWords, updateNeeds, updateNeedsWords, whyNoUpdate } from './filewords.js'
 import { extractParts } from '../../core/format.js'
 
 /** A file that is larger than this is not read: no Planfile file comes near it. */
@@ -442,7 +442,7 @@ export function mountSheets(ctx, bar) {
       try {
         await fn()
       } catch (err) {
-        failed = failure(err, op, what)
+        if (!err || err.name !== 'AbortError') failed = failure(err, op, what) // a picker that was closed is no failure
       }
       busy = false
       tools.redraw()
@@ -476,6 +476,17 @@ export function mountSheets(ctx, bar) {
       if (reload && tools.isOpen()) reload.focus()
     }
 
+    /** The page is not connected to its file on this computer: that first, in the same click, then the app goes into it. */
+    const goHome = async (needs) => {
+      let there = false
+      await wait(needs, needs === 'allow' ? 'save into the file' : 'connect the file', async () => {
+        const st = needs === 'allow' ? await file.reconnect() : await file.pickAndLink()
+        there = st.state === 'linked'
+        if (!there) failed = st.state === 'needs-permission' ? 'The browser was not given permission to save into the file, so nothing was changed.' : saveFailure(st.error) || 'The file could not be written.'
+      })
+      if (there) await go()
+    }
+
     function draw() {
       const now = bar.env()
       const { info } = updates
@@ -490,6 +501,7 @@ export function mountSheets(ctx, bar) {
       }
       const best = 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : '')
       const why = whyNoUpdate(now)
+      const needs = updateNeeds(now)
       const written = !!(other && now.reload && !picked) // the file has the new app already: a reload runs it
       const shut = now.state === 'readonly-newer' // nor can a copy be made then: the reload, or another page, comes first
       auto.checked = info.auto
@@ -514,11 +526,12 @@ export function mountSheets(ctx, bar) {
           { class: 'pf-fs-actions' },
           written && button('Reload this page', { class: 'pf-btn pf-primary', test: 'upd-reload', icon: 'sync', disabled: busy, onclick: () => bar.run('reload') }),
           info.newer && !picked && !shut && !written && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
-          picked && why && button('Download a copy with this app', { class: best, test: 'upd-copy', icon: 'download', disabled: busy || shut || verdict === 'older', onclick: copy }),
+          picked && needs && button(needs === 'allow' ? 'Allow saving and update the app' : 'Choose your file and update the app in it', { class: best, test: 'upd-home', disabled: busy || verdict === 'older', onclick: () => goHome(needs) }),
+          picked && why && button('Download a copy with this app', { class: needs ? 'pf-btn' : best, test: 'upd-copy', icon: 'download', disabled: busy || shut || verdict === 'older', onclick: copy }),
           picked && !why && button('Update the app in ' + closedName(now.fileName || 'the file'), { class: best, test: 'upd-go', disabled: busy, onclick: go }),
           button('Check now', { class: 'pf-btn', test: 'upd-check', icon: 'sync', disabled: busy, onclick: ask }),
         ),
-        (why || picked) && h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test: 'upd-after' }, !why ? 'Afterwards this page asks to be reloaded: the new app starts with the reload.' : shut ? why : why + ' A downloaded copy can carry the newer app and this workspace: use it in place of the old file.'),
+        (why || picked) && h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test: 'upd-after' }, !why ? 'Afterwards this page asks to be reloaded: the new app starts with the reload.' : needs && (picked || now.state === 'linked') ? updateNeedsWords(now) : shut ? why : why + ' A downloaded copy can carry the newer app and this workspace: use it in place of the old file.'),
       )
       fill(choose, filePick(picked ? 'Choose another file\u2026' : 'Choose a Planfile file\u2026', { test: 'upd-file', accept: '.html,.htm,text/html', icon: 'folder', quiet: true, onFile }))
     }

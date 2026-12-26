@@ -210,6 +210,9 @@ async function connections() {
   t.eq([(await states()).s3, await row('s3').locator(q('set-forget')).count()], [none, 0], 'and the row says so')
 
   await row('nextcloud').locator(q('set-connect')).click()
+  await page.waitForSelector(q('fm-first'))
+  t.eq([await focused(page), await page.locator(q('fm-cloud-address')).count()], ['fm-first-go', 0], 'a page that is not connected to its file yet asks for that first')
+  await page.click(q('fm-first-skip'))
   await page.waitForSelector(q('fm-cloud-address'))
   const at = async () => [await page.locator(q('settings')).count(), await page.isVisible(q('fm-step')), await page.isVisible(q('set-services'))]
   t.eq([await at(), await page.locator(q('fm-cloud-bucket')).count()], [[1, true, false], 0], '"Connect" puts the form for that service in the place of the list: Settings stays open')
@@ -221,6 +224,7 @@ async function connections() {
   await page.click(q('fm-back'))
   t.eq([await at(), await held()], [[1, false, true], ['set-connect', 'nextcloud']], 'so does the arrow above the form')
   await page.keyboard.press('Enter')
+  await page.click(q('fm-first-skip'))
   await page.fill(q('fm-cloud-address'), 'https://cloud.example')
   await page.evaluate(() => void window.planfile.store.tx('Rename', (tx) => tx.update('ws', { name: 'From elsewhere again' })))
   t.eq([await page.inputValue(q('fm-cloud-address')), await focused(page)], ['https://cloud.example', 'fm-cloud-address'], 'a change that arrives meanwhile leaves alone what was typed')

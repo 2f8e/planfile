@@ -102,6 +102,15 @@ export function createSecond({ store, clock, cloud, main }) {
   }
 
   /**
+   * What is remembered for this workspace. Not the file that is this tab's main place: another tab, whose main place is
+   * the file on this computer, may save there as its second one. That is not this tab's to use, nor to forget.
+   */
+  function wanted() {
+    const kept = docId === null ? null : cloud.second(docId)
+    return kept !== null && main.isAt(kept.cloud, kept.id) ? null : kept
+  }
+
+  /**
    * Called whenever the status of the main place may have changed; costs nothing when nothing did. A second place needs
    * a main one: a copy of a file that somebody only looks at does not connect to anything.
    */
@@ -110,7 +119,7 @@ export function createSecond({ store, clock, cloud, main }) {
     if (now !== docId) {
       rest()
       docId = now
-      const kept = now === null ? null : cloud.second(now)
+      const kept = wanted()
       if (kept !== null) hold(kept)
       say()
     }
@@ -120,7 +129,7 @@ export function createSecond({ store, clock, cloud, main }) {
   /** Another tab of this browser may have chosen a second place meanwhile, or let it go: all of them do as the last one said. */
   function agree() {
     if (!noted || docId === null || (running !== null && place === null)) return // take() is at it
-    const kept = cloud.second(docId)
+    const kept = wanted()
     if (kept === null ? place === null : isAt(kept.cloud, kept.id)) return
     rest()
     if (kept !== null) hold(kept)

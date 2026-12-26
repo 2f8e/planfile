@@ -24,6 +24,7 @@ The boxes of M8 (and X11 under "Board extras") were ticked from the two commands
 - [x] M13 Settings (`docs/DECISIONS.md` 47, 50, 52, 53, 54): a window with a tab for each area, and menus that hold only what is done while working; the built script indented with tabs (48) — `tests/browser/m13-settings.test.mjs`, `tests/unit/m0-build.test.mjs`
 - [x] M14 the files in a storage (`docs/DECISIONS.md` 56): a name for a new one, looking into one, deleting one, and what a device sees whose file is gone — `tests/browser/m14-cloud-files.test.mjs`
 - [x] M15 a second place to save into (`docs/DECISIONS.md` 57): both ways, two devices, two tabs, and what happens when it is down, signed out, deleted, away for long, or holds something else — `tests/browser/m15-second.test.mjs`, `tests/unit/m8-file.test.mjs`
+- [x] M16 the file on this computer comes first: it takes over from a storage, which becomes the second place; updates always go into it (DECISIONS 58) — `tests/browser/m16-local-first.test.mjs`
 
 ## Build (section 5)
 

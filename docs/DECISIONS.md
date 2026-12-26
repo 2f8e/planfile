@@ -105,3 +105,12 @@ Choices made where the spec was silent, and places where the build departs from 
     - *The two places exchange changes only while a page that is connected to both is open.* There is no server that could do it.
     - *It is no backup against mistakes:* a card deleted by accident is deleted in both. Snapshots are for that.
     - *Not yet:* the HTML file on disk or a WebDAV address as the second place, two accounts at one service, a third place.
+58. **The file on this computer comes first (44, 52 and 57 amended).** The maintainer: "Local offline first and always. S3 syncing is just backup/sync, not the primary storage place. Updating the file should always update locally." Up to 2026.12.2, connecting a storage let go of the file on disk, and "About and updates" then had only a download to offer. Details that are not obvious:
+    - *No new way of saving.* A main place on disk with a storage as the second one was there already (57). What is new is that every path leads to it: the forms in "Connections", the notice `local`, the file menu and the update.
+    - *The storage is handed over in `remember()`* (`handOver` in `file.js`), where it used to be forgotten. It is written down as the second place before it is let go as the main one, so a page that is closed in between still knows it.
+    - *It is not done unasked.* A page that was connected to a storage by an earlier version goes on as it was, because only a click can open the file picker; a notice says where the work is.
+    - *A file that may not be written changes nothing.* `link()` rejects, instead of waiting for permission as it does elsewhere: the page would have let go of the storage and saved nowhere.
+    - *An empty file takes the workspace in.* A file just downloaded has no workspace, or one in which nothing was made. Its data goes into a snapshot first. Any other workspace is refused.
+    - *`wanted()` in `second.js`.* Another tab may still save into the storage as its main place. It must not take the place the first tab remembers for its own mistake and forget it.
+    - *Sync waits for "Allow saving".* The second place starts when the main one stands (57), and after a reload the browser may want a click for the file. A page that saved into a storage alone needed none.
+    - *Where a storage or a server is still the main place:* in browsers without file pickers, for a page that came from a WebDAV server (its file is there), and for a WebDAV address, which cannot be a second place yet. The update is then a download, except on the page's own server.

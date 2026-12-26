@@ -12,7 +12,7 @@
 import { button, fill, h } from './dom.js'
 import { fileBar } from './filebar.js'
 import { cloudStep } from './filecloud.js'
-import { errorWords, fileWords, leftBehind, placeName, secondName, secondWords, unsavedFate } from './filewords.js'
+import { errorWords, fileWords, isAtHome, leftBehind, placeName, secondName, secondWords, unsavedFate } from './filewords.js'
 
 const fine = (text, test) => h('p', { class: 'pf-fm-fine', test }, text)
 
@@ -117,7 +117,7 @@ export function connectionsPage(ctx, tools) {
     const two = file.second
     const beside = !!two && two.cloud === id // the page saves there as well
     const { state } = file.status
-    const free = cloud && !two && !used && (state === 'linked' || state === 'error') // it could be the second place
+    const free = cloud && !two && !used && !isAtHome(bar.env()) && (state === 'linked' || state === 'error') // it could be the second place; beside the file on this computer every storage is
     const { known, signedIn } = cloud ? file.cloud.info(id) : {}
     const sub = beside ? secondWords(two, ctx.now()) : used ? 'This page saves there now' + (cloud ? '' : ': ' + at.host) + (two ? ', before the second place' : '') : signedIn ? 'Signed in' : known ? 'Its keys are kept, without a sign-in' : 'Not connected'
     const sure = forgetting === id
