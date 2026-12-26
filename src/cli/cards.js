@@ -8,7 +8,7 @@
 // whole name. Capitals do not matter. A part of a name is never taken for the name, because these commands also
 // delete; the error message says what is close. A name that fits two things is refused, with what tells them apart.
 import { addCards, addList, createBoard, moveCards, renameBoard, renameList, setCardsDone } from '../app/board/actions.js'
-import { archiveBoard, renameWorkspace, restoreBoard, setBoardDesc } from '../app/board/actions-board.js'
+import { archiveBoard, renameWorkspace, restoreBoard, setBoardDesc, setBoardTicks } from '../app/board/actions-board.js'
 import { addCheckItems } from '../app/board/actions-card.js'
 import { addComment, commentTimes, commentsOf } from '../app/board/actions-comments.js'
 import { REPEATS, datesPatch, isDate, repeatKey, repeatWords, startsAfter } from '../app/board/actions-dates.js'
@@ -453,7 +453,10 @@ function addOne(store, kind, name, a) {
 function renameOne(store, kind, rec, a) {
   const name = a.to === undefined ? undefined : oneLine(a.to)
   if (name === '') throw usageError(kind + ': a name cannot be empty')
-  if (kind === 'boards') return (name !== undefined && renameBoard(store, rec.id, name)) || (a.desc !== undefined && setBoardDesc(store, rec.id, a.desc))
+  if (kind === 'boards') {
+    const did = [name !== undefined && renameBoard(store, rec.id, name), a.desc !== undefined && setBoardDesc(store, rec.id, a.desc), a.checkbox !== undefined && setBoardTicks(store, rec.id, a.checkbox === 'on')]
+    return did.some(Boolean)
+  }
   if (kind === 'lists') return name !== undefined && renameList(store, rec.id, name)
   if (kind === 'labels') return editLabel(store, rec.id, { name, color: colorOf(a.color) })
   if (name !== undefined && nameTaken(store, name, rec.id)) throw fail('E_EXISTS', 'there is a member called ' + say(name) + ' already')
@@ -475,7 +478,8 @@ export function cmdThings({ file, kind, json = false, ...a }, io) {
     return { code: 0 }
   }
   const act = asked[0]
-  if (act === 'edit' && a.to === undefined && a.color === undefined && a.desc === undefined) throw usageError(kind + ': --edit goes with --to' + (type === 'label' || type === 'member' ? ' or --color' : type === 'board' ? ' or --desc' : ''))
+  if (act === 'edit' && a.to === undefined && a.color === undefined && a.desc === undefined && a.checkbox === undefined) throw usageError(kind + ': --edit goes with --to' + (type === 'label' || type === 'member' ? ' or --color' : type === 'board' ? ', --desc or --checkbox' : ''))
+  if (a.checkbox !== undefined && (act !== 'edit' || !['on', 'off'].includes(a.checkbox))) throw usageError(kind + ': --checkbox is on or off, and goes with --edit')
   return change(file, json, io, (store) => {
     const line = (verb, id) => verb + ' the ' + type + ' ' + say(nameOf(store, store.get(id, { deleted: true })))
     if (act === 'add') {

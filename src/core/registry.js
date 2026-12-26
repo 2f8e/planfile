@@ -32,7 +32,7 @@ export const TYPES = Object.freeze({
   member: { prefix: 'u', parent: null, ordered: false, fields: { name: str(100), color } },
   label: { prefix: 't', parent: null, ordered: false, fields: { name: str(60), color } },
   sprint: { prefix: 's', parent: null, ordered: false, fields: { name: str(200), start: date, end: date, state: { kind: 'enum', values: ['planned', 'active', 'closed'], default: 'planned' } } },
-  board: { prefix: 'b', parent: null, ordered: true, fields: { name: str(200), desc: text, archived: bool } },
+  board: { prefix: 'b', parent: null, ordered: true, fields: { name: str(200), desc: text, hideTicks: bool, archived: bool } },
   list: { prefix: 'l', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str(200), wip: { kind: 'int' }, doneRule: bool, collapsed: bool, archived: bool } },
   card: {
     prefix: 'c', parent: 'list', ordered: true,

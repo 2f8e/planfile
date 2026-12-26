@@ -232,6 +232,9 @@ img.pf-cover { height: 96px; }
   .pf-card-edit { position: static; margin: -4px -6px -4px 0; background: none; color: var(--pf-muted); opacity: 1; }
 }
 .pf-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-left: 26px; color: var(--pf-muted); font-size: 12px; line-height: 16px; }
+/* A card without its tick (its board hides them): the title and the badges begin where the labels do. */
+.pf-card[data-bare] > .pf-card-main { padding-left: 4px; }
+.pf-card[data-bare] > .pf-card-meta { padding-left: 1px; }
 .pf-badge { display: inline-flex; align-items: center; gap: 4px; block-size: 20px; padding-block: 0; padding-inline: 3px 5px; border-radius: 4px; font-variant-numeric: tabular-nums; }
 .pf-badge .pf-i { width: 14px; height: 14px; }
 .pf-badge[data-due="overdue"] { background: var(--pf-danger-soft); color: var(--pf-danger); }

@@ -80,6 +80,13 @@ export function setBoardDesc(store, boardId, text) {
   return changed(store, () => store.tx('Edit board description', (t) => t.update(boardId, { desc: next }), { coalesce: 'board-desc:' + boardId }))
 }
 
+/** "Show checkboxes" or "Hide checkboxes": whether the cards of a board have a tick (see `showsTick` of model.js). → false when it already is so. */
+export function setBoardTicks(store, boardId, on) {
+  const board = boardOf(store, boardId)
+  if (!board || (store.value(board, 'hideTicks') !== true) === !!on) return false
+  return changed(store, () => store.tx(on ? 'Show checkboxes' : 'Hide checkboxes', (t) => t.update(boardId, { hideTicks: on ? null : true })))
+}
+
 /**
  * "Move board": the board goes in front of the open board `beforeId` (null: behind the last one). The place is
  * judged on the boards a person can open, so archived boards in between do not count. → false when it already lies there.

@@ -37,7 +37,7 @@
 import { cleanLanes, labelLanes, lanePut, laneSide, laneStep, setListCollapsed } from './actions-canvas.js'
 import { addCards, addList, moveCards, renameList, setCardDone } from './actions.js'
 import { button, fill, h, icon, isTextField, place, setCaret } from './dom.js'
-import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, titlesFrom } from './model.js'
+import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, showsTick, titlesFrom } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
 import { closed, cut } from './text.js'
 import { TYPES, fieldDef } from '../../core/registry.js'
@@ -194,6 +194,7 @@ export function mountLists(ctx) {
   let boardId = null
   let labelsSeen = []
   let labelEpoch = 0
+  let ticksOff = false // the open board hides the ticks of its cards (showsTick)
   let round = 0
   let painting = 0
   let listCount = 0
@@ -336,6 +337,7 @@ export function mountLists(ctx) {
    */
   function sigOf(card, day, odd) {
     let sig = (card.labels ? labelEpoch : '') + '|' + (card.due ? day : '') + (odd ? '|kept' : '')
+    if (ticksOff) sig += showsTick(store, card) ? '|tick' : '|bare'
     for (const part of tilePlan.sigs) sig += '\u001f' + ask(part, 'sig', card)
     return sig
   }
@@ -358,6 +360,8 @@ export function mountLists(ctx) {
     if (!entry.el) entry.el = h('article', { class: 'pf-card', test: 'card-tile', id: card.id, tabindex: 0 })
     entry.el.setAttribute('data-done', String(done))
     entry.el.toggleAttribute('data-kept', odd)
+    const bare = ticksOff && !showsTick(store, card)
+    entry.el.toggleAttribute('data-bare', bare)
     // What a screen reader says when the keyboard lands on the tile (an article has no name of its own): the title,
     // and in words what the tile tells by colour.
     entry.el.setAttribute('aria-label', [title || 'Untitled card', done && 'done', due && (due.state === 'overdue' || due.state === 'soon') && DUE_WORDS[due.state].toLowerCase()].filter(Boolean).join(', '))
@@ -393,7 +397,7 @@ export function mountLists(ctx) {
       h(
         'div',
         { class: 'pf-card-main' },
-        button('', { class: 'pf-tick', test: 'card-done', icon: 'check', label: done ? 'Mark as not done' : 'Mark as done', 'aria-pressed': String(done), disabled: frozen }),
+        !bare && button('', { class: 'pf-tick', test: 'card-done', icon: 'check', label: done ? 'Mark as not done' : 'Mark as done', 'aria-pressed': String(done), disabled: frozen }),
         h('span', { class: 'pf-card-title', test: 'card-title' }, title),
         num !== null && h('span', { class: 'pf-num', test: 'card-num' }, '#' + num),
         canMenu() && button('', { class: 'pf-icon-btn pf-card-edit', test: 'card-menu', icon: 'pen', label: 'Card actions' }),
@@ -1704,6 +1708,11 @@ export function mountLists(ctx) {
         broad = true
       }
       if (readParts()) redraw = true
+      const hides = store.value(board, 'hideTicks') === true
+      if (hides !== ticksOff) {
+        ticksOff = hides
+        redraw = true
+      }
       const view = scene()
       // Single cards, when that is all that has changed since every tile was last looked at; else all of them.
       const few = !broad && !redraw && !fresh && !view.filter && filterKey === '' && view.day === paintedDay && nextFlip > view.now && dirty.size > 0
@@ -1729,6 +1738,8 @@ export function mountLists(ctx) {
           const what = where ? '[data-test="' + trail[1] + '"]' : ''
           let again = where ? el.querySelector(where + what + ', ' + where + ' ' + what) : null
           if (again && again.disabled) again = null
+          // (A tick that has done its work on a board that hides them: its card.)
+          if (!again && where && trail[1] === 'card-done') again = el.querySelector('.pf-card' + where)
           // Its list was deleted, archived or moved away, or its board left the screen (an input in a list, a
           // button in a list's head): the keyboard goes to the list that took the place, or to "add a list". It is
           // never left on <body>.

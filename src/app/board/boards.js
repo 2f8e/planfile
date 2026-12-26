@@ -5,7 +5,7 @@
 // Everything on screen is drawn from the store on every paint (rule 2). Rows are kept by board id and redrawn only
 // when their record changed; a field that is being typed in is never rebuilt, and closes quietly with its board.
 import { createBoard, renameBoard } from './actions.js'
-import { archiveBoard, archivedBoards, boardAfter, boardCounts, countsText, deleteBoard, moveBoard, renameWorkspace, restoreBoard, setBoardDesc, shiftBoard } from './actions-board.js'
+import { archiveBoard, archivedBoards, boardAfter, boardCounts, countsText, deleteBoard, moveBoard, renameWorkspace, restoreBoard, setBoardDesc, setBoardTicks, shiftBoard } from './actions-board.js'
 import { button, fill, h, icon, isTextField, place } from './dom.js'
 import { boardsOf } from './model.js'
 import { menuItem } from './popover.js'
@@ -319,23 +319,33 @@ export function mountBoards(ctx) {
       row.pick.title = store.value(board, 'desc') || ''
       row.more.setAttribute('aria-label', 'Rename, archive or delete ' + quote(board))
     }
-    const mode = !frozen && me.renaming !== row.id && me.menuFor === row.id ? 'menu' : ''
+    const ticks = store.value(board, 'hideTicks') !== true
+    const mode = !frozen && me.renaming !== row.id && me.menuFor === row.id ? (ticks ? 'menu' : 'menu-bare') : ''
     if (row.mode === mode) return
     row.mode = mode
-    row.more.setAttribute('aria-expanded', String(mode === 'menu'))
-    row.sub.hidden = mode !== 'menu'
+    row.more.setAttribute('aria-expanded', String(mode !== ''))
+    row.sub.hidden = mode === ''
+    const held = row.sub.contains(document.activeElement) ? document.activeElement.getAttribute('data-test') : null
     const act = (how) => () => {
       me.menuFor = null
       retire(row.id, how)
     }
+    const ticksRow = mode !== '' && menuItem('Checkbox on cards', () => ctx.act('Change the board', () => setBoardTicks(store, row.id, !ticks)), { test: 'board-ticks', icon: ticks ? 'eye' : 'eyeoff', checked: ticks })
+    if (ticksRow) {
+      ticksRow.setAttribute('role', 'menuitemcheckbox')
+      ticksRow.title = 'Without it, the list a card is in says whether it is done'
+    }
     fill(
       row.sub,
-      mode === 'menu' && [
+      mode !== '' && [
         menuItem('Rename', () => renameInSwitcher(me, row), { test: 'board-rename', icon: 'pen' }),
+        ticksRow,
         menuItem('Archive', act('archive'), { test: 'board-archive', icon: 'archive' }),
         menuItem('Delete', act('delete'), { test: 'board-delete', icon: 'trash' }),
       ],
     )
+    const again = held && row.sub.querySelector('[data-test="' + held + '"]')
+    if (again) again.focus()
   }
 
   function paintSwitcherFoot(me, frozen) {

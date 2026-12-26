@@ -80,6 +80,18 @@ export function listsOf(store, boardId) {
   return store.children(boardId, 'list').filter(shown(store))
 }
 
+/**
+ * Whether a card shows its tick. It does, unless its board hides them (`hideTicks`): there the list a card is in says
+ * whether it is done, and the tick is seen only where the two disagree (a card marked done that is not in a list
+ * that completes its cards, or one in such a list that is not done), so that no mark is ever out of sight.
+ */
+export function showsTick(store, card) {
+  const list = store.get(store.value(card, 'list'))
+  const board = list && store.get(store.value(list, 'board'))
+  if (!board || store.value(board, 'hideTicks') !== true) return true
+  return (store.value(card, 'done') === true) !== (store.value(list, 'doneRule') === true)
+}
+
 /** The labels of a card that still exist, in the order the card holds them. */
 export function labelsOf(store, card) {
   const out = []

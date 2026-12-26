@@ -24,7 +24,7 @@ import { duplicateCard, setCardDone } from './actions.js'
 import { addCheckItems, deleteChecklist, moveCheckItem, removeCheckItem, renameCard, renameCheckItem, setCheckDone, setDescription, stepTarget, tickTask } from './actions-card.js'
 import { button, fill, h, icon, place, setCaret } from './dom.js'
 import { renderMarkdown } from './markdown.js'
-import { dueInfo, labelsOf, titlesFrom } from './model.js'
+import { dueInfo, labelsOf, showsTick, titlesFrom } from './model.js'
 import { stampTime } from '../../core/clock.js'
 import { TEXT_MAX, fieldDef } from '../../core/registry.js'
 
@@ -297,6 +297,9 @@ export function mountDialog(ctx) {
       tickBtn.setAttribute('aria-label', say)
       tickBtn.title = say
       tickBtn.disabled = frozen
+      const bare = !showsTick(store, card)
+      if (bare && document.activeElement === tickBtn) titleBtn.focus()
+      tickBtn.hidden = bare
       titleBtn.textContent = name
       titleBtn.title = frozen ? '' : 'Edit the title'
       titleBtn.disabled = frozen

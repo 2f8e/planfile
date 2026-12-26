@@ -286,7 +286,7 @@ Merge rules: `lww` (the later stamp wins; the default) and `max` (the larger val
 Every type also has `deleted` (bool). "Ordered" means it has `pos`. The letter in brackets is the id prefix.
 
 - **workspace** (exactly one, id `ws`): `name` string 200; `cardSeq` int, rule `max`; `keyPrefix` string 8; `settings` json. Known settings: `purgeDays` (default 90) and `archiveDays` (default 0, meaning never).
-- **board** [b] (ordered): `name` string 200; `desc` text; `archived` bool.
+- **board** [b] (ordered): `name` string 200; `desc` text; `hideTicks` bool; `archived` bool.
 - **list** [l] (ordered within `board`): `board` ref board, required; `name` string 200; `wip` int; `doneRule` bool; `collapsed` bool; `archived` bool.
 - **card** [c] (ordered within `list`): `list` ref list, required; `title` string 500, required; `desc` text; `num` int; `labels` set of label; `assignees` set of member; `due` date; `start` date; `done` bool; `doneAt` instant; `estimate` number; `cover` string 20; `archived` bool; `archivedAt` instant; `sprint` ref sprint; `template` bool; `recur` json.
 - **check** [k] (ordered within `card`): `card` ref card, required; `text` string 500; `done` bool.

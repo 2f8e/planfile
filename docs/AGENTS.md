@@ -135,7 +135,7 @@ Board: Website
 | `delete`, `restore` | `delete` prints the id with which `restore` brings a card back |
 | `comment <file> <card> <text>` | `--as <member>` says who wrote it |
 | `check <file> <card>` | `--add`, `--done`, `--undone`, `--delete`, each with the text of an item and as often as needed |
-| `boards`, `lists`, `labels`, `members` | Listed, or one of `--add`, `--edit … --to …`, `--archive`, `--unarchive` (boards and lists), `--delete`. `--color` for labels and members, `--desc` for a board, `--starter` for a new board with To do, Doing and Done |
+| `boards`, `lists`, `labels`, `members` | Listed, or one of `--add`, `--edit … --to …`, `--archive`, `--unarchive` (boards and lists), `--delete`. `--color` for labels and members, `--desc` and `--checkbox on` or `off` for a board, `--starter` for a new board with To do, Doing and Done |
 | `name <file> [new name]` | The name of the workspace |
 
 **Card options:** `--desc <text>`, `--due <date>`, `--start <date>`, `--repeat <rule>`, `--label <name>`, `--member <name>`, `--estimate <number>`. A text of `-` is read from standard input. A date is `2027-01-15`, `2027-01-15T14:00`, `today`, `tomorrow`, `+3d` or `+2w`; `none` clears it. A rule is `daily`, `weekday`, `weekly`, `two-weeks`, `monthly`, `yearly` or `never`.
@@ -514,7 +514,7 @@ A record created without `id` gets one from the engine (`c_0my11a9foiyuen`), whi
 
 | Type | Fields (required ones first) |
 | --- | --- |
-| `board` | `name`, `desc`, `archived` |
+| `board` | `name`, `desc`, `hideTicks`, `archived` |
 | `list` | `board` (required: a board's id), `name`, `wip`, `doneRule`, `archived` |
 | `card` | `list` and `title` (both required), `desc`, `labels` (label ids), `due`, `start`, `done`, `doneAt`, `estimate`, `archived` |
 | `check` | `card` (required: a card's id), `text`, `done` |

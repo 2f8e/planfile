@@ -36,7 +36,8 @@ Cards
   check <file> <card> [--add <item>]... [--done <item>]... [--undone <item>]... [--delete <item>]...
 
 Boards and the rest: without an option they are listed; one change at a time
-  boards <file> [--add n [--starter] | --edit n [--to n] [--desc t] | --archive n | --unarchive n | --delete n]
+  boards <file> [--add n [--starter] | --edit n [--to n] [--desc t] [--checkbox on|off] | --archive n | --unarchive n | --delete n]
+        --checkbox off: the cards have no checkbox, and the list a card is in says whether it is done
   lists <file> [--board b] [--add n | --edit n --to n | --archive n | --unarchive n | --delete n]
   labels <file> [--add n [--color c] | --edit n [--to n] [--color c] | --delete n]
   members <file> [--add n [--color c] | --edit n [--to n] [--color c] | --delete n]
@@ -128,7 +129,7 @@ const COMMANDS = {
     args: 2, multi: ['add', 'done', 'undone', 'remove'], alias: { '--delete': 'remove' }, flags: ['json'],
     run: (a, io) => cmdCheck({ ...a, file: a._[0], card: a._[1] }, io),
   },
-  boards: thing('boards', ['desc', 'archive', 'unarchive'], ['starter'], '[--add n [--starter] | --edit n [--to n] [--desc t] | --archive n | --unarchive n | --delete n]'),
+  boards: thing('boards', ['desc', 'checkbox', 'archive', 'unarchive'], ['starter'], '[--add n [--starter] | --edit n [--to n] [--desc t] [--checkbox on|off] | --archive n | --unarchive n | --delete n]'),
   lists: thing('lists', ['board', 'archive', 'unarchive'], [], '[--board b] [--add n | --edit n --to n | --archive n | --unarchive n | --delete n]'),
   labels: thing('labels', ['color'], [], '[--add n [--color c] | --edit n [--to n] [--color c] | --delete n]'),
   members: thing('members', ['color'], [], '[--add n [--color c] | --edit n [--to n] [--color c] | --delete n]'),

@@ -12,8 +12,8 @@ import { emptyData, serializeData, titleOf } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, addList, createBoard } from '../../src/app/board/actions.js'
-import { archiveBoard, archivedBoards, boardAfter, boardCounts, countsText, deleteBoard, moveBoard, renameWorkspace, restoreBoard, setBoardDesc, shiftBoard } from '../../src/app/board/actions-board.js'
-import { boardsOf, listsOf, pickBoard } from '../../src/app/board/model.js'
+import { archiveBoard, archivedBoards, boardAfter, boardCounts, countsText, deleteBoard, moveBoard, renameWorkspace, restoreBoard, setBoardDesc, setBoardTicks, shiftBoard } from '../../src/app/board/actions-board.js'
+import { boardsOf, listsOf, pickBoard, showsTick } from '../../src/app/board/model.js'
 
 const t = suite('m8-boards')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -97,6 +97,28 @@ const everyName = (store) => store.list('board').map((b) => b.name)
   t.eq([shiftBoard(store, a, 1), names(store)], [true, ['D', 'A', 'C']], 'one step moves a board past its open neighbour, however many archived boards lie between')
   t.eq([moveBoard(store, b, a), shiftBoard(store, b, 1), moveBoard(store, a, b), names(store)], [false, false, true, ['D', 'C', 'A']], 'an archived board is not moved, and as a place to land it means the end')
   t.eq(store.list('board').every((rec) => typeof rec.pos === 'string' && rec.pos.length < 12), true, 'the position keys are the engine\'s, and short')
+}
+
+// ---- the checkbox of the cards ----
+{
+  const { store, fresh } = open()
+  const board = createBoard(store, 'Plan', { starter: true })
+  const [todo, , done] = listsOf(store, board).map((l) => l.id)
+  const [open1, open2] = addCards(store, todo, ['A', 'B'])
+  const [fin1, fin2] = addCards(store, done, ['C', 'D'])
+  store.tx('elsewhere', (tx) => (tx.update(open2, { done: true }), tx.update(fin2, { done: false })))
+  const seen = () => [open1, open2, fin1, fin2].map((id) => showsTick(store, store.get(id)))
+  fresh()
+  t.eq(seen(), [true, true, true, true], 'every card has a checkbox to begin with')
+  t.eq([setBoardTicks(store, board, true), fresh()], [false, []], 'they are shown already')
+  t.eq([setBoardTicks(store, board, false), store.get(board).hideTicks, fresh()], [true, true, ['local:Hide checkboxes']], 'setBoardTicks hides them, as one step')
+  t.eq(seen(), [false, true, false, true], 'then only where the mark and the list disagree: done but not in Done, in Done but not done')
+  store.undo()
+  t.eq(seen(), [true, true, true, true], 'undo brings them back')
+  store.redo()
+  fresh()
+  t.eq([setBoardTicks(store, board, true), fields(store.get(board)), fresh()], [true, ['name'], ['local:Show checkboxes']], 'shown again: nothing is left on the board')
+  t.eq([setBoardTicks(store, 'b_nope', false), setBoardTicks(store, todo, false), setBoardTicks(store, undefined, false)], [false, false, false], 'a board that is gone, or an id that is no board, is left alone')
 }
 
 // ---- descriptions ----

@@ -384,7 +384,7 @@ try {
     await T('board-picker').click()
     t.eq(await B(page, 'count', 'board-actions'), 5, 'every row has its own actions, folded away')
     await of(bId, 'board-option-menu').click()
-    t.eq([await of(bId, 'board-actions').locator('button').evaluateAll((els) => els.map((el) => el.getAttribute('data-test'))), await B(page, 'focus'), await of(bId, 'board-option-menu').getAttribute('aria-expanded')], [['board-rename', 'board-archive', 'board-delete'], ['board-rename', bId], 'true'], 'the "⋯" of a row unfolds Rename, Archive and Delete under it, with the focus on the first')
+    t.eq([await of(bId, 'board-actions').locator('button').evaluateAll((els) => els.map((el) => el.getAttribute('data-test'))), await B(page, 'focus'), await of(bId, 'board-option-menu').getAttribute('aria-expanded')], [['board-rename', 'board-ticks', 'board-archive', 'board-delete'], ['board-rename', bId], 'true'], 'the "⋯" of a row unfolds Rename, the checkbox, Archive and Delete under it, with the focus on the first')
     await of(bId, 'board-rename').click()
     t.eq([await B(page, 'focus'), await T('board-option-input').inputValue()], [['board-option-input', bId], 'Beta'], 'Rename puts a field in place of the row, holding the name')
     await page.keyboard.type('Beta two')
@@ -402,6 +402,7 @@ try {
     await page.keyboard.press('ArrowRight')
     t.eq(await B(page, 'focus'), ['board-option-menu', bId], 'keyboard: ArrowRight steps from a board to its "⋯"')
     await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     t.eq(await B(page, 'focus'), ['board-archive', bId], 'Enter unfolds the actions, the arrows walk them')
     await page.keyboard.press('Enter')
@@ -1184,6 +1185,88 @@ try {
     await until(page, () => document.querySelectorAll('[data-test="toast"]').length === 0)
     t.eq((await look()).ends, 740, 'with the toast gone the sheet has the whole screen again')
     await T('boards-close').tap()
+  })
+
+  // =================================================================================================================
+  // The checkbox of the cards, which a board can do without (DECISIONS 62).
+  // =================================================================================================================
+  for (const phone of [false, true]) await scenario('the checkbox of the cards' + (phone ? ', on a phone' : ''), async () => {
+    const w = workspace({ boards: { a: ['Alpha', [2, 1]], b: ['Beta', [1]] } })
+    const page = await fresh('/ticks' + (phone ? '-phone' : '') + '.html', w.text, phone ? { context: { viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true } } : {})
+    const at = 'the checkbox' + (phone ? ' at 320 px' : '') + ': '
+    const { T, of } = drive(page)
+    const [first, second, last] = await inPage(page, (id) => {
+      const s = window.planfile.store
+      const [todo, fin] = s.children(id, 'list')
+      s.tx('elsewhere', (tx) => (tx.update(fin.id, { doneRule: true }), s.children(fin.id, 'card').forEach((c) => tx.update(c.id, { done: true })), tx.update(s.children(todo.id, 'card')[0].id, { labels: [tx.create('label', { name: 'Bug', color: 'red' })] })))
+      return [...s.children(todo.id, 'card'), ...s.children(fin.id, 'card')].map((c) => c.id)
+    }, w.ids.a)
+    /** [card id, whether its checkbox is seen, whether it is done] */
+    const ticks = () => inPage(page, () => Array.from(document.querySelectorAll('[data-test="card-tile"]')).map((el) => [el.getAttribute('data-id'), !!el.querySelector('[data-test="card-done"]'), el.getAttribute('data-done') === 'true']))
+    const shown = async (want, name) => {
+      await until(page, (w) => JSON.stringify(Array.from(document.querySelectorAll('[data-test="card-tile"]')).map((el) => [el.getAttribute('data-id'), !!el.querySelector('[data-test="card-done"]'), el.getAttribute('data-done') === 'true'])) === w, JSON.stringify(want))
+      t.eq(await ticks(), want, at + name)
+    }
+    await shown([[first, true, false], [second, true, false], [last, true, true]], 'every card has one to begin with')
+    await log(page)
+
+    await T('board-picker').click()
+    await of(w.ids.a, 'board-option-menu').click()
+    const row = of(w.ids.a, 'board-ticks')
+    t.eq([await row.getAttribute('role'), await row.getAttribute('aria-checked')], ['menuitemcheckbox', 'true'], at + 'the "⋯" of the board has a row for it, ticked')
+    await row.click()
+    await until(page, () => document.querySelector('[data-test="board-ticks"]').getAttribute('aria-checked') === 'false')
+    t.eq([await row.getAttribute('aria-checked'), await B(page, 'focus'), await log(page)], ['false', ['board-ticks', w.ids.a], ['local:Hide checkboxes']], at + 'a press takes it away in one step; the menu stays, with the keyboard where it was')
+    await shown([[first, false, false], [second, false, false], [last, false, true]], 'the cards are without it, and what was done is done')
+    const gap = await inPage(page, () => {
+      const [label, title, badge] = ['card-label', 'card-title', 'card-checks'].map((n) => document.querySelector('[data-test="card-tile"] [data-test="' + n + '"]'))
+      const left = (el) => el.getBoundingClientRect().left
+      return [left(title) - left(label), left(badge.querySelector('svg')) - left(title), document.documentElement.scrollWidth <= innerWidth]
+    })
+    t.eq(gap, [0, 0, true], at + 'the label, the title and the badges of a card begin on one line')
+    await page.keyboard.press('Escape')
+    await until(page, () => !document.querySelector('[data-test="board-menu"]'))
+
+    // a mark the list does not say is never out of sight
+    const tile = (id) => page.locator(q('card-tile') + '[data-id="' + id + '"]')
+    await tile(first).focus()
+    await page.keyboard.press('Space')
+    await shown([[first, true, true], [second, false, false], [last, false, true]], 'a card marked done with Space, outside the list for it, shows its checkbox')
+    await tile(first).locator(q('card-done')).focus()
+    await page.keyboard.press('Enter')
+    await shown([[first, false, false], [second, false, false], [last, false, true]], 'unticked there, it is gone again')
+    t.eq(await B(page, 'focus'), ['card-tile', first], at + 'and the keyboard is on the card, not on nothing')
+
+    // moving is what marks it
+    await inPage(page, ([id, to]) => window.planfile.store.tx('elsewhere', (tx) => (tx.move(id, { parent: window.planfile.store.get(to).list }), tx.update(id, { done: true }))), [second, last])
+    await shown([[first, false, false], [last, false, true], [second, false, true]], 'a card that came into the list is done, without a checkbox')
+
+    // the open card goes by the same rule
+    await tile(first).locator(q('card-title')).click()
+    await T('card-dialog').waitFor().catch(() => {})
+    await until(page, () => !!document.querySelector('[data-test="dialog-title"]'))
+    t.eq(await B(page, 'visible', 'dialog-done'), false, at + 'the open card has none either')
+    await inPage(page, (id) => window.planfile.store.tx('elsewhere', (tx) => tx.update(id, { done: true })), first)
+    await until(page, () => window.__b.visible('dialog-done'))
+    t.eq(await B(page, 'visible', 'dialog-done'), true, at + 'until mark and list disagree')
+    await T('dialog-done').focus()
+    await page.keyboard.press('Enter')
+    await until(page, () => !window.__b.visible('dialog-done'))
+    t.eq([await B(page, 'visible', 'dialog-done'), (await B(page, 'focus'))[0]], [false, 'dialog-title'], at + 'unticked in the card: it goes, and the keyboard is on the title')
+    await T('dialog-close').click()
+
+    // the other board is as it was, and undo goes all the way back
+    await T('board-picker').click()
+    await of(w.ids.b, 'board-option').click()
+    await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length === 1)
+    t.eq((await ticks()).map((r) => r[1]), [true], at + 'another board keeps its own')
+    await T('board-picker').click()
+    await of(w.ids.a, 'board-option').click()
+    await until(page, () => document.querySelectorAll('[data-test="card-tile"]').length === 3)
+    t.eq((await ticks()).map((r) => r[1]), [false, false, false], at + 'and back on the first they are still gone')
+    await inPage(page, (id) => window.planfile.store.tx('elsewhere', (tx) => tx.update(id, { hideTicks: null })), w.ids.a)
+    await until(page, () => document.querySelectorAll('[data-test="card-done"]').length === 3)
+    t.eq((await ticks()).map((r) => r[1]), [true, true, true], at + 'switched on again from another device: every card has it at once')
   })
 
   // =================================================================================================================

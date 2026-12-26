@@ -225,7 +225,7 @@ const oneOf = (values, dflt) => ({ kind: 'enum', values, default: dflt })
 
 const SPEC_TYPES = {
   workspace: { letter: null, ordered: false, within: null, fields: { name: string(200), cardSeq: int('max'), keyPrefix: string(8), settings: json() } },
-  board: { letter: 'b', ordered: true, within: null, fields: { name: string(200), desc: text(), archived: bool() } },
+  board: { letter: 'b', ordered: true, within: null, fields: { name: string(200), desc: text(), hideTicks: bool(), archived: bool() } },
   list: { letter: 'l', ordered: true, within: 'board', fields: { board: ref('board', true), name: string(200), wip: int(), doneRule: bool(), collapsed: bool(), archived: bool() } },
   card: {
     letter: 'c', ordered: true, within: 'list',

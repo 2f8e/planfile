@@ -363,6 +363,7 @@ Ordered (all boards are siblings).
 | --- | --- | --- |
 | `name` | string, 200 | |
 | `desc` | text | |
+| `hideTicks` | bool | The cards have no checkbox on screen; the list says whether a card is done. Changes nothing about `done` itself. Since the version after 2026.12.4; older ones keep it and show the checkbox. |
 | `archived` | bool | |
 | `pos` | ordering key | |
 
