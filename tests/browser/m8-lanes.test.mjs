@@ -1546,11 +1546,11 @@ try {
     const menu = await inPage(page, () => {
       const box = document.querySelector('[data-test="app-menu-list"]')
       const kids = Array.from(box.children)
-      const head = kids.findIndex((el) => el.textContent === 'This board')
+      const at = (name) => kids.findIndex((el) => el.getAttribute('data-test') === name)
       const mine = kids.filter((el) => (el.getAttribute('data-test') || '').startsWith('menu-lanes-'))
-      return [mine.map((el) => [el.textContent, el.getAttribute('role'), el.getAttribute('aria-checked')]), head >= 0 && kids.indexOf(mine[0]) > head]
+      return [mine.map((el) => [el.textContent, el.getAttribute('role'), el.getAttribute('aria-checked')]), at('menu-boards') < kids.indexOf(mine[0]) && kids.indexOf(mine[2]) < at('menu-archive')]
     })
-    t.eq(menu, [[['Group cards: None', 'menuitemradio', 'true'], ['Group cards: Label', 'menuitemradio', 'false'], ['Group cards: Members', 'menuitemradio', 'false']], true], 'X9: the choice is in the "⋯" menu there, in the group "This board"')
+    t.eq(menu, [[['Group cards: None', 'menuitemradio', 'true'], ['Group cards: Label', 'menuitemradio', 'false'], ['Group cards: Members', 'menuitemradio', 'false']], true], 'X9: the choice is in the "⋯" menu there, between "Boards…" and "Archive"')
     await page.locator(q('menu-lanes-label')).click()
     await rows(page, 'X9: chosen there, the board is grouped by label')
     t.eq([await B(page, 'count', 'app-menu-list'), (await B(page, 'focus'))[0]], [0, 'app-menu'], 'the menu is closed and the focus is back on its button')
