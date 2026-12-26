@@ -4,8 +4,9 @@ What changed for the people who use Planfile, newest version first. The section 
 
 ## 0.4.2
 
-What you start in Settings now stays in Settings.
+What you start in Settings now stays in Settings, and more S3 storage can be used.
 
+- **S3 storage that does not notice two saves at the same time** is no longer ruled out. Planfile says what could happen and offers "Use it anyway"; it then reads the file before and after every save and merges what another device saved.
 - **Connecting to storage:** the forms for Dropbox, Google Drive, Nextcloud, S3 and WebDAV open on the "Connections" page itself, and the list is back when you are done. "Sign in" in a notice on the board leads to the same form.
 - **Restoring a snapshot** leaves the "History" page open.
 - **Updating the app** leaves "About and updates" open, and the page then offers the reload.

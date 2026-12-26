@@ -108,10 +108,71 @@ async function refusals() {
   await page.click(q('fm-cloud-create'))
   t.ok(/two devices save at the same time/.test(await error(page)), 'storage that takes no notice of If-Match is refused')
   t.ok((await status(page)).state !== 'linked', 'and not used')
+  t.eq([await page.isVisible(q('fm-cloud-anyway')), await page.isVisible(q('fm-cloud-risk'))], [true, true], 'the page says what could happen and offers to use it anyway')
   server.opts.careless = false
-  await page.click(q('fm-cloud-create'))
+  await page.click(q('fm-back'))
+  await toStore(page, 's3')
+  await page.click(q('fm-cloud-use'))
   t.ok(await saved(page), 'once it does, it is')
   await page.context().close()
+  server.close()
+}
+
+/** Storage that takes no notice of If-Match, as OpenStack Swift behind its S3 layer, used anyway. */
+async function careless() {
+  const server = await startStores()
+  server.opts.careless = true
+  const values = { address: server.s3, ...S3 }
+  const [one, two] = await Promise.all([device(), device()])
+  await form(one, 's3', values, true)
+  await one.setViewportSize({ width: 320, height: 640 })
+  const wide = () => one.evaluate(() => {
+    const box = document.querySelector('[data-test="settings"]').parentNode
+    const row = document.querySelector('.pf-fm-step .pf-fm-actions')
+    return [box.scrollWidth - box.clientWidth, row.scrollWidth - row.clientWidth]
+  })
+  await one.waitForSelector(q('fm-cloud-create'), { state: 'visible' })
+  t.eq(await wide(), [0, 0], 'careless: the files fit into 320 px')
+  await one.click(q('fm-cloud-create'))
+  await error(one)
+  await one.waitForSelector(q('fm-cloud-anyway'), { state: 'visible' })
+  t.eq([await wide(), await one.isVisible(q('fm-cloud-create')), await one.isVisible(q('fm-cloud-files')), await one.evaluate(() => document.activeElement.dataset.test)], [[0, 0], false, false, 'fm-cloud-anyway'], 'careless: so does the question, which is all that is offered')
+  await one.click(q('fm-cloud-anyway'))
+  t.ok(await saved(one), 'careless: "Use it anyway" connects')
+  t.eq([await backFromStore(one, 's3'), server.files.size], ['This page saves there now', 1], 'careless: to the file that was made for the test, not to a second one')
+  await form(two, 's3', values, true)
+  await two.click(q('fm-cloud-use'))
+  t.ok(/two devices save at the same time/.test(await error(two)), 'careless: another device is told as well')
+  await two.click(q('fm-cloud-anyway'))
+  t.ok(await saved(two), 'careless: and connects to the same file')
+  for (const n of [1, 2, 3]) {
+    await Promise.all([saved(one), saved(two)])
+    await Promise.all([add(one, 'left ' + n), add(two, 'right ' + n)])
+  }
+  const all = [1, 2, 3].flatMap((n) => ['left ' + n, 'right ' + n])
+  const [path] = server.files.keys()
+  const inFile = () => titles(server.files.get(path).text)
+  t.ok(await until(() => all.every((x) => inFile().includes(x))), 'careless: saves at the same time all end up in the file')
+  t.ok(await until(async () => (await Promise.all([one, two].flatMap((p) => all.map((x) => has(p, x))))).every(Boolean)), 'careless: and on both devices')
+
+  // covered for certain: another device wrote on top of a save that was finished, without having seen it
+  await Promise.all([saved(one), saved(two)])
+  await two.context().close()
+  const before = server.files.get(path)
+  await add(one, 'covered')
+  t.ok((await until(() => inFile().includes('covered'))) && (await saved(one)), 'careless: a change is saved')
+  server.files.set(path, { ...before, tag: '"on-top"', at: Date.now() })
+  t.ok(await until(() => inFile().includes('covered'), 15000), 'careless: a save that was overwritten is put back while the page is open')
+
+  await one.reload()
+  await one.evaluate(() => window.planfile.whenReady)
+  t.ok(await saved(one), 'careless: loaded again, the page goes on without asking')
+  const refused = await one.evaluate(async (name) => window.planfile.file.connectCloud({ service: 's3', how: 'create', name }).then(() => 'taken', (err) => err.code), decodeURIComponent(path.split('/').pop()))
+  t.eq([refused, inFile().includes('covered')], ['E_SERVER_MOVED', true], 'careless: a new file is not written over one that is there')
+  const kept = () => one.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('planfile:guarded:')).length)
+  t.eq([await kept(), await one.evaluate(() => window.planfile.file.cloud.forget('s3')), await kept()], [1, undefined, 0], 'careless: "Forget" also takes back that it is used anyway')
+  t.eq(one.errors.filter((e) => !/Failed to load resource/.test(e)), [], 'careless: no errors in the page')
+  await one.context().close()
   server.close()
 }
 
@@ -122,7 +183,7 @@ const run = async (what, fn) => {
     t.ok(false, what + ' stopped: ' + err.message)
   }
 }
-await Promise.all([run('S3', () => twoDevices('s3')), run('Nextcloud', () => twoDevices('nextcloud')), run('refusals', refusals)])
+await Promise.all([run('S3', () => twoDevices('s3')), run('Nextcloud', () => twoDevices('nextcloud')), run('refusals', refusals), run('careless', careless)])
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })
 t.done()

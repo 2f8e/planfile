@@ -213,6 +213,7 @@ const BY_CODE = {
   E_SERVER_MOVED: 'The file on the server was changed by somebody else at that very moment. Try again.',
   E_SERVER_FULL: 'The server has no room left for the file, or does not take files of this size.',
   E_SERVER_DOWN: 'The server could not be reached, or cannot do that right now.',
+  E_SERVER_CARELESS: 'This storage does not notice when two devices save at the same time, so work could be lost.',
   E_SERVER_TAG: 'The server does not tell this page which version of the file it has, so saving there would not be safe. Its CORS settings have to expose a strong ETag.',
   InvalidStateError: 'The file changed while Planfile was working with it. Try again.',
   InvalidModificationError: 'The file changed while Planfile was working with it. Try again.',

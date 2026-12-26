@@ -21,7 +21,7 @@ export function signatureOf({ method, path, headers, body, region, secret }) {
   return createHmac('sha256', key).update(['AWS4-HMAC-SHA256', time, scope, sha(request)].join('\n')).digest('hex')
 }
 
-/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match), shut (no CORS). */
+/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match and If-None-Match), shut (no CORS). */
 export async function startStores() {
   const files = new Map() // path → { text, tag, at }
   const log = []
@@ -59,7 +59,7 @@ export async function startStores() {
     }
     const file = files.get(path)
     if (req.method === 'PUT') {
-      if (req.headers['if-none-match'] === '*' && file) return refuse(412, 'PreconditionFailed')
+      if (req.headers['if-none-match'] === '*' && file && !opts.careless) return refuse(412, 'PreconditionFailed')
       if (req.headers['if-match'] && !opts.careless && (!file || file.tag !== req.headers['if-match'])) return refuse(412, 'PreconditionFailed')
       const made = { text: body.toString('utf8'), tag: '"t' + ++n + '"', at: Date.now() }
       files.set(path, made)

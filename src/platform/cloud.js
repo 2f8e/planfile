@@ -310,6 +310,7 @@ function drive(ask) {
  *                    A `direct` service has no such page: finish() tries the fields. With `app.keep` the secret stays
  *                    in this browser, else it is held until the page is closed.
  *   signOut(id)      forget the sign-in; the keys stay
+ *   risk(id)         use the storage although it does not notice two saves at the same time
  *   list(id)         the HTML files Planfile may see, the latest first
  *   at(id, options)  the handle of the file `{ file: { id, name } }`, or of a new one: `{ create: name }`
  *   kept(docId), keep(docId, handle | null)   the file a workspace was connected to last
@@ -515,8 +516,11 @@ export function createCloud() {
       held.delete(id)
       writeKey(AUTH_KEY + id, null)
     },
+    /** Use the storage of a service although it answered with E_SERVER_CARELESS. */
+    risk: (id) => void (services[id].risk && services[id].risk(appOf(id), true)),
     /** Forget the sign-in and the keys. */
     forget(id) {
+      if (services[id].risk) services[id].risk(appOf(id), false)
       held.delete(id)
       writeKey(AUTH_KEY + id, null)
       writeKey(APP_KEY + id, null)

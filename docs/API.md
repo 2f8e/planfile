@@ -585,9 +585,9 @@ status.dirty                              // → false
 
 **A file in Dropbox or Google Drive** (`docs/DECISIONS.md` 44) is linked in the same way; `file.server.at` then has `cloud: 'dropbox'`, `'drive'`, `'nextcloud'` or `'s3'` (the last two: `docs/DECISIONS.md` 46), and `address` is `''`. `file.server.waits` is `null`, or `{ code, message, service }` when the page could not reach the file it belongs to at load; `file.retryCloud()` tries again.
 
-`file.cloud` is the sign-in: `services` (`[{ id, name, fields }]`), `info(id)` (`{ ready, signedIn, known, app }`; `known`: something is kept for it in this browser), `begin(id, { key, secret })` (resolves with `{ url, code, show(), finish(code, signal) }`: `show()` opens the page of the service and needs a click; `finish()` ends the sign-in, with the code the person pasted when `code` is `''`), `list(id)` (`[{ id, name, modified, … }]`) `signOut(id)` (the keys stay) and `forget(id)` (the keys go too).
+`file.cloud` is the sign-in: `services` (`[{ id, name, fields }]`), `info(id)` (`{ ready, signedIn, known, app }`; `known`: something is kept for it in this browser), `begin(id, { key, secret })` (resolves with `{ url, code, show(), finish(code, signal) }`: `show()` opens the page of the service and needs a click; `finish()` ends the sign-in, with the code the person pasted when `code` is `''`), `list(id)` (`[{ id, name, modified, … }]`) `signOut(id)` (the keys stay) and `forget(id)` (the keys go too, and what `anyway` allowed).
 
-**`file.connectCloud({ service, how, file, name })`** links to a file there and resolves with the status. `how` is `'link'` or `'open'` with `file` out of `list()`, or `'create'` with the `name` of a new file. `file.unlink()` also makes the page forget it.
+**`file.connectCloud({ service, how, file, name, anyway })`** links to a file there and resolves with the status. `how` is `'link'` or `'open'` with `file` out of `list()`, or `'create'` with the `name` of a new file. S3 storage that takes no notice of `If-Match` is refused with `E_SERVER_CARELESS`, whose `info.file` is the file it was found out with; `anyway: true` uses such storage all the same, from then on in this browser (`docs/DECISIONS.md` 55). `file.unlink()` also makes the page forget it.
 
 ### 5.3 Saving
 
@@ -984,6 +984,7 @@ Every error the engine raises on purpose is a `PlanfileError`: an `Error` whose 
 | `E_SERVER_GONE` | There is no file at the address. |
 | `E_SERVER_MOVED` | The file changed during the write. A save deals with it itself; `connectServer` with `how: 'create'` rejects with it when there is a file already. |
 | `E_SERVER_FULL`, `E_SERVER_DOWN` | No room on the server; no answer, or a server that cannot answer now. |
+| `E_SERVER_CARELESS` | An S3 storage takes no notice of `If-Match`, so two devices could overwrite each other. |
 | `E_SERVER_TAG` | A server at a typed address does not show the page a strong ETag. |
 | `E_USAGE`, `E_IO` | The command-line tool only (`docs/AGENTS.md`): a wrong command line; a disk failure the operating system gave no code for. |
 

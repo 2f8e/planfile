@@ -144,7 +144,7 @@ Apart from the check for a new version (next section), a page opened from your d
 
 ## Saving to S3 storage
 
-In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once and refuses storage that does not, because two devices could overwrite each other there.
+In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once. Storage that does not (OpenStack Swift behind its S3 layer, for example) could let two devices overwrite each other, so the form says so and connects only after "Use it anyway". Planfile then reads the file before and after every save and merges what another device saved; a change can still be lost when two devices save in the same moment and the page whose save was overwritten is closed before it looks again.
 
 1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`).
 2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same.

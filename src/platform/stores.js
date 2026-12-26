@@ -7,8 +7,9 @@
 //   list(app)               [{ id, name, size, modified }] of the folder
 //   handle(ref, options)    the handle of the file `ref.id`. `known`: the fields without the secret, `app()`: with it;
 //                           it throws while the secret is still to be asked for
+//   risk(app, on)           S3: use the storage although it does not notice two saves at once; with false, no longer
 import { PlanfileError } from '../core/errors.js'
-import { basicAuth, davAddress, davError, davHandle } from './dav.js'
+import { basicAuth, davAddress, davError, davHandle, riskGuard } from './dav.js'
 import { s3Address, s3Encode, s3Sign } from './s3.js'
 
 const PACE = { save: 1500, max: 6000, again: 1500, poll: 4000 }
@@ -45,6 +46,7 @@ export function s3Store(send) {
     const [bucket, ...folder] = trimmed(app.bucket).split('/')
     return { ...app, bucket, prefix: folder.length ? folder.join('/') + '/' : '' }
   }
+  const guardOf = ({ address, bucket }) => address + '/' + bucket
   return {
     name: 'S3',
     direct: true,
@@ -83,8 +85,9 @@ export function s3Store(send) {
     handle(ref, { app, known, ...options }) {
       const at = place(known)
       const url = s3Address({ endpoint: at.address, bucket: at.bucket }, ref.id)
-      return davHandle(url, { ...options, pace: PACE, sign: (method, body) => s3Sign(place(app()), method, url, body), errorOf: s3Error, guard: at.address + '/' + at.bucket })
+      return davHandle(url, { ...options, pace: PACE, sign: (method, body) => s3Sign(place(app()), method, url, body), errorOf: s3Error, guard: guardOf(at) })
     },
+    risk: (app, on) => void (app.bucket && riskGuard(guardOf(place(app)), on)),
   }
 }
 

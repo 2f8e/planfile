@@ -225,28 +225,45 @@ export function cloudStep(ctx, form, id) {
     } })
     const left = fine('', 'fm-left-behind')
     left.hidden = true
-    const other = button('Open that workspace instead', { class: 'pf-btn', test: 'fm-cloud-open', hidden: true, onclick: () => connect({ how: 'open', file: chosen }) })
-    let chosen = null
+    const other = button('Open that workspace instead', { class: 'pf-btn', test: 'fm-cloud-open', hidden: true, onclick: () => connect({ how: 'open', file: chosen.file }) })
+    const risk = fine('Planfile can still use it: it reads the file before and after every save, and merges what another device saved. A change can only be lost when two devices save in the same moment and the page whose save was overwritten is closed before it looks again, a few seconds later.', 'fm-cloud-risk')
+    risk.hidden = true
+    const anyway = button('Use it anyway', { class: 'pf-btn', test: 'fm-cloud-anyway', hidden: true, onclick: () => connect({ ...chosen, anyway: true }) })
+    /** The one question that is open while the storage turned out to be careless: use it anyway? Nothing else is offered. */
+    function ask(on) {
+      if (anyway.hidden !== on) return
+      anyway.hidden = risk.hidden = !on
+      what.hidden = make.hidden = on
+      list.hidden = on || !list.firstChild
+      ;(on ? anyway : make).focus()
+    }
+    let chosen = null // what was tried last, for the two buttons that try it in another way
     let working = false
 
-    async function connect({ how, file: picked }) {
+    async function connect({ how, file: picked, anyway: sure }) {
       if (working) return
       working = true
-      chosen = picked || null
+      chosen = { how, file: picked }
       other.hidden = left.hidden = true
       tell(failed, null)
       try {
         if (how === 'open') form.saveFirst()
         const name = how === 'create' ? await freeName() : ''
-        const st = await file.connectCloud({ service: id, how, file: picked, name })
+        const st = await file.connectCloud({ service: id, how, file: picked, name, anyway: sure })
         if (st.state === 'linked') done(how === 'open' ? 'Opened ' : 'Every change is now saved into ', how === 'open' ? '. This page now shows what it holds.' : '')
-        else tell(failed, st.error || { message: 'The file was not taken.' })
+        else {
+          ask(false)
+          tell(failed, st.error || { message: 'The file was not taken.' })
+        }
       } catch (error) {
         if (error && error.code === 'E_DIFFERENT_DOC') {
           left.textContent = leftBehind(fileBar(ctx).env())
           left.hidden = !left.textContent
           other.hidden = false
         }
+        const careless = !!error && error.code === 'E_SERVER_CARELESS'
+        if (careless) chosen = { how: how === 'create' ? 'link' : how, file: error.info.file } // the new file is there already
+        ask(careless)
         tell(failed, error)
       }
       working = false
@@ -261,7 +278,7 @@ export function cloudStep(ctx, form, id) {
       }
     }
 
-    const signal = page(what, list, failed, left, actions(make, other, out))
+    const signal = page(what, list, failed, left, risk, actions(anyway, make, other, out))
     if (err) tell(failed, err)
     try {
       const found = await file.cloud.list(id)

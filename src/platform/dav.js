@@ -30,6 +30,9 @@ export function davTag(raw) {
   return /^"[^"]*"$/.test(tag) ? tag.replace(/[-;](gzip|br|deflate|zstd)"$/, '"') : ''
 }
 
+/** The person uses the storage `guard` although it takes no notice of If-Match; with false, it is asked again. */
+export const riskGuard = (guard, on) => stored((s) => (on ? s.setItem(GUARD_KEY + guard, '0') : s.removeItem(GUARD_KEY + guard)))
+
 /** What the headers of an answer say about the file: `{ tag, rev, modified, size }`. `strict`: only a strong ETag as it stands. */
 export function davMeta(headers, strict) {
   const raw = String(headers.get('etag') || '').trim()
@@ -124,7 +127,8 @@ const stored = (fn, otherwise) => {
  *   sign(method, body)   the headers that sign one request, in place of `authorization`
  *   errorOf(res)         what an answer stands for, or null
  *   server, name, pace, more   what the handle says of itself; `more` are further members of it
- *   guard                a name for the storage: it has to prove once that it honours If-Match
+ *   guard                a name for the storage: it has to prove once that it honours If-Match, unless the person
+ *                        uses it anyway (riskGuard)
  */
 export function davHandle(url, { own = false, authorization = '', create = false, sign, errorOf = (res) => davError(res.status), server, name, pace = PACE, more, guard }) {
   const credentials = own ? 'same-origin' : 'omit'
@@ -148,16 +152,21 @@ export function davHandle(url, { own = false, authorization = '', create = false
   const look = async () => metaOf(granted(await send(url.href, 'HEAD', { credentials, headers: await headersFor('HEAD') })))
   const put = async (body, condition) => send(url.href, 'PUT', { credentials, headers: { ...(await headersFor('PUT', body)), 'Content-Type': 'text/html; charset=utf-8', ...condition }, body, limit: MOVE_MS })
 
+  /** 'yes': the storage honours If-Match; 'no': it does not, and is used all the same; null: not asked yet */
+  const proof = () => stored((s) => ({ 1: 'yes', 0: 'no' })[s.getItem(GUARD_KEY + guard)], null) || null
+
   /**
    * A storage that takes no notice of If-Match would let two devices overwrite each other in silence. Asked once: a
-   * write of the text the file has already, for a version that never was, has to be refused.
+   * write of the text the file has already, for a version that never was, has to be refused. When the person uses such
+   * a storage anyway, what is left is what the engine does for a file on disk without a lock: it reads before every
+   * write and after it, and merges what somebody else put there.
    */
   async function prove(body) {
-    if (!guard || stored((s) => s.getItem(GUARD_KEY + guard), null) !== null) return
+    if (!guard || proof() !== null) return
     const res = await put(body, { 'If-Match': '"00000000000000000000000000000000"' })
     if (res.status !== 412) {
       granted(res)
-      throw new PlanfileError('E_SERVER_REFUSED', 'this storage does not notice when two devices save at the same time, so work could be lost')
+      throw new PlanfileError('E_SERVER_CARELESS', 'this storage does not notice when two devices save at the same time, so work could be lost')
     }
     stored((s) => s.setItem(GUARD_KEY + guard, '1'))
   }
@@ -188,6 +197,8 @@ export function davHandle(url, { own = false, authorization = '', create = false
 
   async function store(body) {
     if (making) {
+      // Such a storage takes no notice of If-None-Match either: look whether there is a file.
+      if (guard && proof() !== 'yes' && !errorOf(await send(url.href, 'HEAD', { credentials, headers: await headersFor('HEAD') }))) throw davError(412)
       granted(await put(body, { 'If-None-Match': '*' }))
       making = false
       return prove(body)

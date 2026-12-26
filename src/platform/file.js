@@ -620,12 +620,19 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
    */
   async function connectCloud(options) {
     refuseWrite()
-    const { service, file: chosen, name, how = 'link' } = options || {}
+    const { service, file: chosen, name, how = 'link', anyway = false } = options || {}
     await started
+    if (anyway) cloud.risk(service)
     const target = cloud.at(service, how === 'create' ? { create: name } : { file: chosen })
-    if (how === 'create') await saveAs({ handle: target })
-    else if (how === 'open') await open(target)
-    else await link(target)
+    try {
+      if (how === 'create') await saveAs({ handle: target })
+      else if (how === 'open') await open(target)
+      else await link(target)
+    } catch (err) {
+      // It was found out with a file in place, a new one too: to go on anyway is to go on in that file.
+      if (err && err.code === 'E_SERVER_CARELESS') err.info = { file: { id: target.fileId, name: target.name } }
+      throw err
+    }
     if (handle === target && state === 'linked') {
       cloudWaits = null
       cloud.keep(home, target)

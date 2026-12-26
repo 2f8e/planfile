@@ -85,7 +85,7 @@ function open(data = smallWorkspace(3)) {
 
 // ---- errors: a sentence for every code a person can meet ----
 {
-  const CODES = ['E_NOT_PLANFILE', 'E_NEWER_SCHEMA', 'E_MIGRATION', 'E_DIFFERENT_DOC', 'E_VALIDATION', 'E_NOT_FOUND', 'E_REQUIRED', 'E_REF', 'E_EXISTS', 'E_READONLY', 'E_STATE', 'E_ORDER', 'E_SERIALIZE', 'E_OLDER_BUILD', 'E_SERVER_AUTH', 'E_SERVER_REFUSED', 'E_SERVER_GONE', 'E_SERVER_MOVED', 'E_SERVER_FULL', 'E_SERVER_DOWN', 'E_SERVER_TAG']
+  const CODES = ['E_NOT_PLANFILE', 'E_NEWER_SCHEMA', 'E_MIGRATION', 'E_DIFFERENT_DOC', 'E_VALIDATION', 'E_NOT_FOUND', 'E_REQUIRED', 'E_REF', 'E_EXISTS', 'E_READONLY', 'E_STATE', 'E_ORDER', 'E_SERIALIZE', 'E_OLDER_BUILD', 'E_SERVER_AUTH', 'E_SERVER_REFUSED', 'E_SERVER_GONE', 'E_SERVER_MOVED', 'E_SERVER_FULL', 'E_SERVER_DOWN', 'E_SERVER_CARELESS', 'E_SERVER_TAG']
   const NAMES = ['NotAllowedError', 'SecurityError', 'NotFoundError', 'NotReadableError', 'QuotaExceededError', 'NoModificationAllowedError', 'InvalidStateError']
   const OPS = ['connect', 'allow', 'save', 'saveAs', 'open', 'create', 'download', 'overwrite', 'merge', 'snapshot', 'update', 'draft', 'bring', 'status', 'cloud', 'release', 'anything else']
   const api = fs.readFileSync(path.join(ROOT, 'docs/API.md'), 'utf8')
