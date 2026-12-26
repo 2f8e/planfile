@@ -1792,7 +1792,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     connectServer,
     connectCloud,
     retryCloud,
-    cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, list: listCloud, look: lookCloud, remove: removeCloud, signOut: cloud.signOut, forget: cloud.forget },
+    cloud: { services: cloud.services, info: cloud.info, begin: cloud.begin, visit: cloud.visit, list: listCloud, look: lookCloud, remove: removeCloud, signOut: cloud.signOut, forget: cloud.forget },
     reconnect,
     unlink,
     open,

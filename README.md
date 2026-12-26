@@ -137,9 +137,29 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 In Settings, "Connections", choose the service. This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
 
 - **Dropbox** (dropbox.com/developers/apps): Create app, Scoped access, App folder. On the Permissions tab turn on `files.metadata.read`, `files.content.read` and `files.content.write`. You need the App key.
-- **Google Drive** (console.cloud.google.com): a project with the Google Drive API enabled, a consent screen, and an OAuth client of the type "TVs and Limited Input devices". You need the client ID and secret. While the consent screen is in testing, Google ends the sign-in after 7 days.
+- **Google Drive** (console.cloud.google.com): six steps, below. You need the client ID and the client secret.
 
 Planfile can use only its own folder in Dropbox, and only the files it made in Drive. The keys and the sign-in are kept in this browser's storage, which Chrome shares among all pages opened from disk; they are never written into the file. After the first time the page connects by itself when you open it, until you choose "Stop saving to…".
+
+### Setting up Google Drive
+
+The form in Planfile has the same steps. Look at the top of each page that the project of step 1 is the one chosen.
+
+1. **[Make a project](https://console.cloud.google.com/projectcreate).** Any name will do.
+2. **[Turn on the Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com):** press "Enable".
+3. **[Set up the consent screen](https://console.cloud.google.com/auth/overview):** press "Get started". Give a name for the app and your e-mail address, choose "External", give your e-mail address again, agree to Google's policy, and press "Create".
+4. **[Add the permission](https://console.cloud.google.com/auth/scopes):** press "Add or remove scopes", tick the one that ends in `/auth/drive.file`, then "Update" and "Save". It lets Planfile use the files it made, and no others.
+5. **[Publish the app](https://console.cloud.google.com/auth/audience):** press "Publish app". Your files stay private: this only ends the testing.
+6. **[Make the client](https://console.cloud.google.com/auth/clients):** press "Create client" and choose the type "TVs and Limited Input devices". Other types do not work. Copy the client ID and the client secret right away, because Google shows the whole secret only this once.
+
+Then type both into the form in Planfile and press "Sign in to Google Drive". Planfile shows a code; open Google's page, enter the code there and allow the access.
+
+If something is not as it should be:
+
+- **Google wants a new sign-in every 7 days.** The app is still in testing. Do step 5, then sign in once more. The keys stay the same: leave both fields in the form empty.
+- **Google says that you have no access to the app.** It is in testing, and your account is not among its test users. Do step 5, or add your account under "Test users" on the same page.
+- **The client secret is lost.** Open the client on the page of step 6, add a new secret and type that one into Planfile.
+- **It was not used for six months.** Google then ends the sign-in and may delete the client. Sign in again, or make a new client if Planfile says that the service does not know the key.
 
 Apart from the check for a new version (next section), a page opened from your disk sends nothing over the network until you connect it to a server or a service.
 

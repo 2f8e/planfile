@@ -12,6 +12,7 @@ import { fileBar } from './filebar.js'
 import { ago, closedName, errorWords, fileWords, leftBehind, placeName } from './filewords.js'
 import { clip } from './text.js'
 
+// `lines` are the directions. A line that is done on a page of its own is [what to do there, that page for cloud.visit(), the details].
 const SETUP = {
   dropbox: {
     where: 'dropbox.com/developers/apps',
@@ -20,8 +21,16 @@ const SETUP = {
     reach: 'Planfile can then use one folder in your Dropbox: Apps, and in it the folder with the name of your app.',
   },
   drive: {
-    where: 'console.cloud.google.com',
-    lines: ['Make a project and enable the Google Drive API in it.', 'Set up the consent screen. While it is in testing, add yourself as a test user; Google then asks for a new sign-in every 7 days.', 'Create an OAuth client of the type \u201cTVs and Limited Input devices\u201d and copy its ID and secret.'],
+    where: 'console.cloud.google.com. Every step opens the page it is done on',
+    lines: [
+      ['Make a project', 'project', 'Any name will do. On the pages that follow, look at the top that this project is the one chosen.'],
+      ['Turn on the Google Drive API', 'api', 'Press \u201cEnable\u201d.'],
+      ['Set up the consent screen', 'consent', 'Press \u201cGet started\u201d. Give a name for the app and your e-mail address, choose \u201cExternal\u201d, and go on to \u201cCreate\u201d.'],
+      ['Add the permission', 'scopes', 'Press \u201cAdd or remove scopes\u201d, tick the one that ends in /auth/drive.file, then \u201cUpdate\u201d and \u201cSave\u201d.'],
+      ['Publish the app', 'audience', 'Press \u201cPublish app\u201d. Your files stay private. An app left in testing wants a new sign-in every 7 days, and lets in only the test users you add on that page.'],
+      ['Make the client', 'clients', 'Press \u201cCreate client\u201d and choose the type \u201cTVs and Limited Input devices\u201d. Copy the client ID and the client secret right away: Google shows the whole secret only this once.'],
+    ],
+    again: ['Publish the app', 'audience', 'Does Google ask for this every 7 days? Then your app there is still in testing. Press \u201cPublish app\u201d on this page, then sign in here once more:'],
     key: 'Client ID',
     reach: 'Planfile can then use the files it made in your Google Drive, and no others.',
   },
@@ -54,8 +63,8 @@ export function cloudStep(ctx, form, id) {
   const el = form.frame('cloud', service.name, [body])
   let turn = null // ends whatever the page before this one was still waiting for
 
-  /** Where the caret goes: the first field that is still empty, else the first control. */
-  const start = () => [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input:not([data-test="fm-cloud-name"]), button') // a name that is filled in does not call up the keyboard
+  /** Where the caret goes: the first page of the directions, the first field that is still empty, else the first control. */
+  const start = () => body.querySelector('.pf-fm-steps button') || [...body.querySelectorAll('.pf-input')].find((el) => !el.value) || body.querySelector('input:not([data-test="fm-cloud-name"]), button') // a name that is filled in does not call up the keyboard
 
   /** Put a page up. The page before it stops waiting. */
   function page(...kids) {
@@ -74,6 +83,8 @@ export function cloudStep(ctx, form, id) {
     failed.textContent = err ? errorWords(err, 'cloud') || (err.message ? String(err.message) : 'That did not work.') : ''
     failed.hidden = !err
   }
+  const visit = (words, to) => button(words, { class: 'pf-dlg-link', test: 'fm-cloud-visit', id: to, onclick: () => file.cloud.visit(to) })
+  const steps = (lines) => h('ol', { class: 'pf-fs-lines pf-fm-steps', test: 'fm-cloud-steps' }, lines.map((line) => h('li', null, Array.isArray(line) ? [visit(line[0], line[1]), h('div', null, line[2])] : line)))
   const field = (label, input) => h('label', { class: 'pf-fm-field' }, h('span', null, label), input)
   const actions = (...kids) => h('div', { class: 'pf-fm-actions' }, kids.filter(Boolean))
 
@@ -82,7 +93,7 @@ export function cloudStep(ctx, form, id) {
   function keys(err) {
     if (service.direct) return fields(err)
     const words = SETUP[id]
-    const { ready } = file.cloud.info(id)
+    const ready = file.cloud.info(id).ready && !(err && err.info && err.info.keys) // keys the service does not take are as good as none
     const secret = service.fields.includes('secret')
     const key = h('input', { type: 'text', class: 'pf-input', test: 'fm-cloud-key', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: ready ? 'Leave empty to use the one kept here' : '' })
     const hidden = h('input', { type: 'password', class: 'pf-input', test: 'fm-cloud-secret', autocomplete: 'off', placeholder: ready ? 'Leave empty to use the one kept here' : '' })
@@ -106,14 +117,18 @@ export function cloudStep(ctx, form, id) {
         start()
       } },
       ready ? null : fine(service.name + ' wants an app of your own for this. You make it once, at ' + words.where + ':'),
-      ready ? null : h('ol', { class: 'pf-fs-lines' }, words.lines.map((line) => h('li', null, line))),
+      ready ? fine('The keys of your app are still kept here: leave ' + (secret ? 'both fields' : 'the field') + ' empty and sign in.') : steps(words.lines),
+      ready && words.again ? h('div', { class: 'pf-fm-fine' }, words.again[2], h('div', null, visit(words.again[0], words.again[1]))) : null,
       field(words.key, key),
       secret ? field('Client secret', hidden) : null,
       fine(words.reach + ' The keys and the sign-in are kept in this browser, where other pages opened from this computer\u2019s disk could read them. They are never written into the file.'),
       failed,
       actions(go)),
     )
-    if (err) tell(failed, err)
+    if (err) {
+      tell(failed, err)
+      failed.scrollIntoView({ block: 'nearest' }) // the directions above it can be longer than the screen
+    }
   }
 
   // ---- where the files are ----
@@ -147,7 +162,7 @@ export function cloudStep(ctx, form, id) {
         event.preventDefault()
         connect()
       } },
-      ready ? null : h('ol', { class: 'pf-fs-lines' }, words.lines.map((line) => h('li', null, line))),
+      ready ? null : steps(words.lines),
       inputs.map(({ label, input }) => field(label, input)),
       h('label', { class: 'pf-check' }, keep, h('span', null, 'Keep the ' + (id === 's3' ? 'secret key' : 'password') + ' in this browser')),
       fine('Kept, this page connects by itself the next time, but other pages opened from this computer\u2019s disk could read it. Otherwise you are asked again after a reload. It is never written into the file.'),

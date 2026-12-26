@@ -185,6 +185,17 @@ function dropbox(ask) {
 
 // ---- Google Drive ----
 
+/** Where a person makes the app for it, by the names visit() takes: pages of Google's console. */
+const CONSOLE = 'https://console.cloud.google.com/'
+const CONSOLE_PAGES = {
+  project: 'projectcreate',
+  api: 'apis/library/drive.googleapis.com',
+  consent: 'auth/overview',
+  scopes: 'auth/scopes',
+  audience: 'auth/audience',
+  clients: 'auth/clients',
+}
+
 function drive(ask) {
   const OAUTH = 'https://oauth2.googleapis.com'
   const FILES = 'https://www.googleapis.com/drive/v3/files'
@@ -315,6 +326,7 @@ function drive(ask) {
  *                    service's page; finish() ends the sign-in, with the code the person pasted where `code` is ''
  *                    A `direct` service has no such page: finish() tries the fields. With `app.keep` the secret stays
  *                    in this browser, else it is held until the page is closed.
+ *   visit(page)      open a page of Google's console, where the app for Drive is made: a key of CONSOLE_PAGES
  *   signOut(id)      forget the sign-in; the keys stay
  *   risk(id)         use the storage although it does not notice two saves at the same time
  *   list(id)         the HTML files Planfile may see, the latest first
@@ -519,6 +531,9 @@ export function createCloud() {
           if (!writeKey(APP_KEY + id, app) || !writeKey(AUTH_KEY + id, auth)) throw fail('E_STATE', 'this browser does not let the page keep the sign-in')
         },
       }
+    },
+    visit(page) {
+      if (Object.hasOwn(CONSOLE_PAGES, page)) window.open(CONSOLE + CONSOLE_PAGES[page], '_blank', 'noopener,noreferrer')
     },
     signOut(id) {
       held.delete(id)

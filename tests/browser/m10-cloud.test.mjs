@@ -53,6 +53,16 @@ async function device(cloud, url = plan) {
 async function form(page, service) {
   await toStore(page, service)
 }
+const AUDIENCE = 'https://console.cloud.google.com/auth/audience'
+/** Press everything in the form that leads to a page of Google's console. → the pages, all opened without a tie to this one */
+const links = (page) => page.evaluate(() => {
+  const real = window.open
+  const opened = []
+  window.open = (url, target, how) => void opened.push(target === '_blank' && how === 'noopener,noreferrer' ? url : [url, target, how])
+  for (const el of document.querySelectorAll('[data-test="fm-step"] [data-test="fm-cloud-visit"]')) el.click()
+  window.open = real
+  return opened
+})
 /** The whole sign-in, as a person does it; ends at the list of files. */
 async function signIn(page, cloud, service) {
   await shown(page, 'fm-cloud-key')
@@ -144,7 +154,15 @@ await Promise.all(['dropbox', 'drive'].map((service) => scenario(service, async 
   cloud.opts.withdrawn = false
   cloud.opts.pending = 0
   await page.click(q('file-signin'))
-  await signIn(page, cloud, service)
+  if (service === 'drive') {
+    // What somebody meets every week whose app at Google is still in testing.
+    await shown(page, 'fm-cloud-key')
+    const words = await page.textContent(q('fm-step'))
+    t.ok(/leave both fields empty/.test(words), n + 'the form says that the keys are still there')
+    t.ok(/every 7 days/.test(words) && /Publish app/.test(words), n + 'and what to do when Google asks for a sign-in every week')
+    t.eq(await links(page), [AUDIENCE], n + 'with the page where that is done, and without the directions for a new app')
+    await page.click(q('fm-cloud-begin'))
+  } else await signIn(page, cloud, service)
   t.ok(await until(() => titles(cloud.text(id)).includes('After it was withdrawn')), n + 'and after a new sign-in the change goes out')
 
   // stop
@@ -234,6 +252,53 @@ await scenario('refusals', async (n, cloud) => {
   t.ok(await until(async () => (await said()).includes('no room')), n + 'an account without room says so')
 })
 
+await scenario('directions for Google Drive', async (n, cloud) => {
+  const page = await device(cloud)
+  await form(page, 'drive')
+  await shown(page, 'fm-cloud-steps')
+  const steps = await page.locator(q('fm-cloud-steps') + ' > li').allTextContents()
+  const step = (words) => steps.findIndex((x) => x.includes(words))
+  const order = ['Google Drive API', 'External', '/auth/drive.file', 'Publish app', 'TVs and Limited Input devices'].map(step)
+  t.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), n + 'a step each, in the order Google wants them', order)
+  t.ok(/every 7 days/.test(steps[step('Publish app')]), n + 'publishing says what happens without it')
+  t.ok(/right away/.test(steps[step('TVs and Limited Input devices')]), n + 'the secret is to be copied while Google still shows it')
+  const console_ = 'https://console.cloud.google.com/'
+  t.eq(await links(page), ['projectcreate', 'apis/library/drive.googleapis.com', 'auth/overview', 'auth/scopes', 'auth/audience', 'auth/clients'].map((x) => console_ + x), n + 'every step opens the page it is done on, in a tab that learns nothing about this one')
+  t.eq(await page.evaluate(() => {
+    const real = window.open
+    let opened = 0
+    window.open = () => void opened++
+    for (const x of ['https://elsewhere.invalid/', 'constructor', '', undefined]) window.planfile.file.cloud.visit(x)
+    window.open = real
+    return opened
+  }), 0, n + 'and nothing but those pages can be opened that way')
+  t.eq(cloud.log.length + cloud.strays.length, 0, n + 'and showing them sends nothing')
+
+  // the client was deleted at Google, or its secret replaced: the directions are needed again
+  await signIn(page, cloud, 'drive')
+  await page.waitForSelector(q('fm-cloud-create'), { timeout: 15000 })
+  await page.click(q('fm-cloud-signout'))
+  await form(page, 'drive')
+  await shown(page, 'fm-cloud-key')
+  t.eq(await page.locator(q('fm-cloud-steps')).count(), 0, n + 'with the keys kept, the directions are gone')
+  await page.fill(q('fm-cloud-secret'), 'an old secret')
+  await page.click(q('fm-cloud-begin'))
+  await shown(page, 'fm-cloud-steps')
+  t.ok(!/leave both fields empty/.test(await page.textContent(q('fm-step'))), n + 'keys that Google does not take bring them back')
+  t.ok(await page.evaluate(() => {
+    const box = document.querySelector('[data-test="fm-cloud-error"]').getBoundingClientRect()
+    return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight
+  }), n + 'and what went wrong is in sight')
+
+  const ctx = await b.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+  cloud.contexts.push(ctx)
+  await cloud.join(ctx)
+  const phone = await openApp(ctx, plan, { view: 'board', init: NO_PICKERS })
+  await form(phone, 'drive')
+  await shown(phone, 'fm-cloud-steps')
+  t.eq(await phone.evaluate(() => [...document.querySelectorAll('[data-test="fm-cloud-visit"]')].map((a) => Math.round(a.getBoundingClientRect().height)).filter((x) => x < 40)), [], n + 'on a touch screen each of them is at least 40 px high')
+})
+
 await scenario('a narrow phone', async (n, cloud) => {
   cloud.add('dropbox', 'A_long_name_without_a_space_'.repeat(4) + '.html', text)
   const page = await device(cloud)
@@ -246,6 +311,7 @@ await scenario('a narrow phone', async (n, cloud) => {
     if (id !== 'webdav') await page.click(q('fm-back'))
     await form(page, id)
     t.eq(await wide(), [0, 0], n + 'the form for ' + id + ' fits into 320 px')
+    if (id === 'drive') t.eq(await page.evaluate(() => { const box = document.querySelector('[data-test="fm-step"]').getBoundingClientRect(); return [box.top >= 0, box.top < innerHeight] }), [true, true], n + 'and starts at its directions, not below them')
   }
   await signIn(page, cloud, 'dropbox')
   await shown(page, 'fm-cloud-use')

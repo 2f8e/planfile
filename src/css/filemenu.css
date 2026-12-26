@@ -43,6 +43,8 @@ button.pf-file:hover, button.pf-file[aria-expanded="true"] { background-image: l
 .pf-fm-step-title { margin: 0; font: 600 14px/20px var(--pf-font); }
 .pf-fm-fine { margin: 0 0 8px; overflow-wrap: anywhere; }
 .pf-fm-fine[data-test="fm-left-behind"] { padding: 8px 10px; border-radius: var(--pf-r-ctl); background: var(--pf-warn-soft); }
+.pf-fs-lines.pf-fm-steps li { margin: 0 0 8px; }
+.pf-fm-step .pf-dlg-link { font-size: 14px; text-align: left; }
 .pf-fm-check { margin: 0 0 4px; font-weight: 500; }
 .pf-fm-own { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--pf-line); }
 .pf-fm-field { display: block; margin: 0 0 8px; }
