@@ -230,7 +230,9 @@ export function createLayers(opts = {}) {
       }
       if (!mark.isConnected) el.insertBefore(mark, toastsEl)
       mark.style.left = box.offsetLeft + 'px'
-      mark.style.width = getComputedStyle(box).width // to the fraction of a pixel, which offsetWidth leaves out
+      // to the fraction of a pixel, which offsetWidth leaves out. The browser lays out in 64ths and says them with three
+      // decimals: 269.0625 comes back as "269.062px", which taken as it stands is one 64th less
+      mark.style.width = Math.round(parseFloat(getComputedStyle(box).width) * 64) / 64 + 'px'
       mark.style.top = (edge === 'up' ? box.offsetTop : box.offsetTop + box.offsetHeight - mark.offsetHeight) + 'px'
     }
   }

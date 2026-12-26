@@ -57,7 +57,9 @@ jobs:
           PATH="$RUNNER_TEMP/zig/bin:$PATH" sh tools/native/build-all.sh "$RUNNER_TEMP/programs"
       - name: Test the one that runs here
         if: steps.version.outputs.new == 'true'
-        run: PLANFILE_TOOL="$RUNNER_TEMP/programs/planfile-linux-x64" node tests/unit/m4-cli.test.mjs
+        env:
+          PLANFILE_TOOL: ${{ runner.temp }}/programs/planfile-linux-x64
+        run: node tests/unit/m4-cli.test.mjs && node tests/unit/m17-program.test.mjs
       - uses: actions/upload-artifact@v7
         if: steps.version.outputs.new == 'true'
         with:

@@ -1365,6 +1365,26 @@ async function tall() {
     const btn = await S(page, 'box', 'app-menu')
     t.eq([top.scroll[0], top.scroll[1] > 0, Math.round(top.box.top - btn.bottom), top.box.bottom <= 392, top.box.top >= bar.bottom - 4], [0, true, 4, true, true], 'X11: at 360 px (' + theme + ') the "⋯" menu is taller than its room (' + top.scroll[1] + ' px more than fit): it stays under its button, ends inside the window and scrolls inside itself')
     t.eq([top.up, top.down && [top.down.image, top.down.line, top.down.through, top.down.hidden, Math.round(top.down.box.bottom - top.box.bottom), top.down.box.left, top.down.box.width]], [null, ['linear-gradient', ['0px', '2px', 'solid'], 'none', 'true', 0, top.box.left, top.box.width]], 'its lower edge shows that more lies below: the rows fade out towards a line of 2 px, as wide as the menu, which takes no press and says nothing to a screen reader; nothing at its upper edge')
+    const off = await page.evaluate(async () => {
+      const [box, out] = [document.querySelector('.pf-pop'), []]
+      const was = box.style.width
+      for (let n = 0; n < 64; n++) {
+        box.style.width = 270 + n / 64 + 'px'
+        // a small scroll and back makes the edges look again
+        for (const top of [40, 0]) {
+          box.scrollTop = top
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        }
+        const mark = document.querySelector('.pf-more')
+        if (!mark || mark.getBoundingClientRect().width !== box.getBoundingClientRect().width) out.push(n)
+      }
+      box.style.width = was
+      box.scrollTop = 1
+      box.scrollTop = 0
+      return out
+    })
+    t.eq(off, [], 'and it is exactly as wide at every width a menu can have (the last row names the build, so each build has another)')
+    await still(page)
     await shot(page, 'tall-360-' + theme + '-menu-top')
     // with the keyboard: End goes to the last row, which comes into view
     await page.keyboard.press('End')

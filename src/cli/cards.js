@@ -21,7 +21,8 @@ import { titleOf } from '../core/format.js'
 import { COLORS } from '../core/registry.js'
 import { context, count, fail, oneLine, openWorkspace, save, usageError } from './files.js'
 
-const fold = (text) => oneLine(text).toLowerCase()
+// NFC: an accent typed as a character of its own (as some systems do) is the same letter
+const fold = (text) => oneLine(text).toLowerCase().normalize('NFC')
 const say = (name) => '"' + oneLine(name) + '"'
 const away = (store, rec) => store.value(rec, 'archived') === true
 const nameOf = (store, rec) => (rec ? store.value(rec, rec.type === 'card' ? 'title' : rec.type === 'check' ? 'text' : 'name') || '' : '')
