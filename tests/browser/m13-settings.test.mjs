@@ -237,7 +237,7 @@ async function connections() {
 }
 
 async function about() {
-  const github = { tag: 'v99.0.0' }
+  const github = { tag: 'v9999.0.0' }
   const page = await start(github)
   const pages = []
   page.context().on('page', (p) => pages.push(p))
@@ -257,14 +257,14 @@ async function about() {
   github.down = false
   await page.click(q('upd-check'))
   await page.waitForSelector(q('upd-get'))
-  t.eq([await page.textContent(q('upd-latest')), await page.locator(q('upd-error')).count()], ['Planfile 99.0.0 is available.', 0], 'a new version is found without a connected file')
-  for (const [button, url] of [['set-page-notes', '/releases/tag/v99.0.0'], ['set-page-home', ''], ['set-page-report', '/issues/new']]) {
+  t.eq([await page.textContent(q('upd-latest')), await page.locator(q('upd-error')).count()], ['Planfile 9999.0.0 is available.', 0], 'a new version is found without a connected file')
+  for (const [button, url] of [['set-page-notes', '/releases/tag/v9999.0.0'], ['set-page-home', ''], ['set-page-report', '/issues/new']]) {
     const [opened] = await Promise.all([page.context().waitForEvent('page'), page.click(q(button))])
     await opened.waitForLoadState()
     t.eq([opened.url(), await opened.evaluate(() => window.opener)], ['https://github.com/2f8e/planfile' + url, null], button + ' opens its page')
     await opened.close()
   }
-  t.eq(await page.textContent(q('set-tab-about') + ' ' + q('set-badge')), '99.0.0', 'the tab carries the number of the new version')
+  t.eq(await page.textContent(q('set-tab-about') + ' ' + q('set-badge')), '9999.0.0', 'the tab carries the number of the new version')
   t.eq(page.errors.filter((e) => !/Failed to load resource/.test(e)), [], 'no errors in the page')
   await page.context().close()
 }

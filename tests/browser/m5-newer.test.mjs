@@ -113,7 +113,7 @@ try {
     return { ids, text: await window.__t.read(name), schema: p.schema, version: p.version, status: p.file.status }
   }, { next, name: 'planfile-next.html' })
   const madeData = parseDataText(extractDataText(made.text))
-  t.eq([made.schema, made.version, madeData.schema, made.status.state, made.status.dirty, maker.errors], [NEXT, '99.0.0', NEXT, 'linked', false, []], 'the starting point: the --test-next variant made and saved a schema-' + NEXT + ' workspace through its own store')
+  t.eq([made.schema, made.version, madeData.schema, made.status.state, made.status.dirty, maker.errors], [NEXT, '9999.0.0', NEXT, 'linked', false, []], 'the starting point: the --test-next variant made and saved a schema-' + NEXT + ' workspace through its own store')
 
   // Added in Node, so that each refused maintenance call would have had something to do: an orphan card
   // (adoptOrphans), two live cards with one number (repairNumbers), a card deleted 200 days ago (maintain),

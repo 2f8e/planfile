@@ -799,7 +799,7 @@ function tracker() {
   const RESERVED = ['id', 'type', 'c', 'fu']
   const CSS = ['body{margin:0}', '\n', '/* c */', 'a>b{}', '.x::after{content:"\\3c"}', '\u00e9', '$&', '  ', '@media (min-width:1px){a{b:c}}', '<title>', '<meta name="planfile-build" content="fake">']
   const JS = ['const a = 1;', '\n', '"use strict";', "'</scr' + 'ipt>'", MARK, '<title>t</title>', '<style id="planfile-css">', '<script id="planfile-js">', '$&', '$1', '`${x}`', '\u00e9\ud83d\ude00', 'a<b', '<!DOCTYPE html>', '</head>', '<meta name="planfile-schema" content="77">', ' ']
-  const BUILDS = ['0.1.0+3fa9c1d2e4b6', '99.0.0+abcdef012345', '1.2.3-beta.1+0123456789ab', 'a&b"c<d>']
+  const BUILDS = ['0.1.0+3fa9c1d2e4b6', '9999.0.0+abcdef012345', '1.2.3-beta.1+0123456789ab', 'a&b"c<d>']
   let records = 0
   let chars = 0
   let unknownTypes = 0

@@ -696,7 +696,7 @@ try {
     await d.T('btn-update-app').click()
     await until(p, () => window.__wb.texts('notice-event').some((x) => x.includes('Reload required')))
     t.ok((await wb(p, 'texts', 'notice-event')).some((x) => x.includes('Reload required')), 'btn-update-app replaces the app in the file and the workbench asks for a reload')
-    t.ok(String(await buildIn('copy.html')).startsWith('99.0.0+'), 'btn-update-app: the file now holds the picked app', String(await buildIn('copy.html')))
+    t.ok(String(await buildIn('copy.html')).startsWith('9999.0.0+'), 'btn-update-app: the file now holds the picked app', String(await buildIn('copy.html')))
     t.eq(await boardsIn('copy.html'), ['Gamma', 'Merged in'], 'btn-update-app: the data is kept')
 
     await d.T('btn-overwrite').click()
@@ -706,12 +706,12 @@ try {
     // opt-force: an older app is refused unless the box is ticked
     await d.T('btn-update-app').click()
     await message(p, 'ok', 'Update app')
-    t.ok(String(await buildIn('copy.html')).startsWith('99.0.0+'), 'btn-update-app again: the file holds the newer app once more', String(await buildIn('copy.html')))
+    t.ok(String(await buildIn('copy.html')).startsWith('9999.0.0+'), 'btn-update-app again: the file holds the newer app once more', String(await buildIn('copy.html')))
     await p.evaluate(([name, text]) => window.__t.seed(name, text), ['old.html', html])
     await next('open', 'old.html')
     await d.T('btn-update-app').click()
     const older = await message(p, 'error', 'Update app')
-    t.ok(older[1].includes('E_OLDER_BUILD') && String(await buildIn('copy.html')).startsWith('99.0.0+'), 'btn-update-app refuses an older build and says E_OLDER_BUILD', JSON.stringify(older))
+    t.ok(older[1].includes('E_OLDER_BUILD') && String(await buildIn('copy.html')).startsWith('9999.0.0+'), 'btn-update-app refuses an older build and says E_OLDER_BUILD', JSON.stringify(older))
     await d.T('opt-force').check()
     await d.T('btn-update-app').click()
     await message(p, 'ok', 'Update app')

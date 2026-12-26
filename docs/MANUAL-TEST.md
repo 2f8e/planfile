@@ -28,7 +28,7 @@ mkdir -p /mnt/c/Users/necrogami/planfile-test
 /bin/cp -f dist/planfile.html dist/planfile-next.html /mnt/c/Users/necrogami/planfile-test/
 ```
 
-Expect: each build prints its file, size and build id. `planfile-next.html` is a pretend newer app (version 99.0.0, schema 2) and is only used in step 11. If the folder already holds files from an earlier run, delete them first.
+Expect: each build prints its file, size and build id. `planfile-next.html` is a pretend newer app (version 9999.0.0, schema 2) and is only used in step 11. If the folder already holds files from an earlier run, delete them first.
 
 ## 2. Link with the picker
 
@@ -116,7 +116,7 @@ This step comes last and uses a copy, because the newer app changes the data to 
 
 1. Open `copy.html` in a new tab. Expect: `state linked · file copy.html` without a file picker, at once or after **Reconnect**: the browser has remembered this file since step 9 saved into it, although that tab moved on to other files.
 2. Click **Update app** and choose `planfile-next.html`. Expect: the notice `Reload required (app-updated).` and the message line `Update app: linked`.
-3. Press F5 (reconnect if asked). Expect: `build 99.0.0+… · schema 2`, the same boards and cards (those of step 9.1), and `saved` once the state is `linked`.
+3. Press F5 (reconnect if asked). Expect: `build 9999.0.0+… · schema 2`, the same boards and cards (those of step 9.1), and `saved` once the state is `linked`.
 4. Click **Update app** and choose `planfile.html`. Expect: `Update app failed. E_NEWER_SCHEMA: the source app understands schema 1 but the data is schema 2`.
 5. Run `node tools/planfile.mjs validate /mnt/c/Users/necrogami/planfile-test/copy.html`. Expect: it fails with `E_NEWER_SCHEMA` and exit code 1.
 

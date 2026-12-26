@@ -65,7 +65,7 @@ function open(data = smallWorkspace(3)) {
   t.eq([sizeWords(0), sizeWords(1), sizeWords(840), sizeWords(12345), sizeWords(3400000), sizeWords('x')], ['0 characters', '1 character', '840 characters', '12 KB', '3.4 MB', '0 characters'], 'sizeWords: characters, KB, MB')
   t.eq([buildWords('0.1.0+85a9719fcbb2'), buildWords('2.0.0'), buildWords(''), buildWords(null)], ['version 0.1.0 (build 85a9719fcbb2)', 'version 2.0.0', 'an unknown version', 'an unknown version'], 'buildWords: the version, then the build')
   t.eq(
-    [compareBuilds('99.0.0+aaa', '0.1.0+bbb'), compareBuilds('0.0.9+aaa', '0.1.0+bbb'), compareBuilds('0.1.0+bbb', '0.1.0+bbb'), compareBuilds('0.1.0+ccc', '0.1.0+bbb'), compareBuilds('0.10.0+a', '0.9.0+a')],
+    [compareBuilds('9999.0.0+aaa', '0.1.0+bbb'), compareBuilds('0.0.9+aaa', '0.1.0+bbb'), compareBuilds('0.1.0+bbb', '0.1.0+bbb'), compareBuilds('0.1.0+ccc', '0.1.0+bbb'), compareBuilds('0.10.0+a', '0.9.0+a')],
     ['newer', 'older', 'same', 'rebuilt', 'newer'],
     'compareBuilds: newer, older, the very same build, the same version built again; numbers are compared as numbers',
   )

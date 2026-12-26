@@ -1,5 +1,5 @@
 // M5, browser test 2 (spec 16.3): "Migration at boot". Schema-1 data, made through the real store and saved by
-// the real app, is placed in the `--test-next` shell (rule B5: version 99.0.0, schema + 1, and the test migration
+// the real app, is placed in the `--test-next` shell (rule B5: version 9999.0.0, schema + 1, and the test migration
 // that adds `note: "migrated"` to the workspace record).
 //   B5  the variant in a real browser: its version, its schema, its migration
 //   V1  the migrated field is stamped with the record's `c` and client `0mig`; two devices that migrate the same
@@ -162,8 +162,8 @@ try {
   const ws = data.records.find((r) => r.id === 'ws')
 
   t.eq(page.errors, [], 'schema-' + SCHEMA + ' data in the schema-' + NEXT + ' shell boots with no console errors')
-  t.eq([seen.version, seen.schema, seen.build, String(seen.schema)], ['99.0.0', NEXT, nextParts.build, seen.metaSchema], 'B5 the page is the test-next variant: version 99.0.0, schema ' + NEXT + ', its own build id')
-  t.ok(seen.build.startsWith('99.0.0+') && seen.build === seen.metaBuild, 'B5, B2 planfile.build is the variant\'s build id from the meta tag', seen.build)
+  t.eq([seen.version, seen.schema, seen.build, String(seen.schema)], ['9999.0.0', NEXT, nextParts.build, seen.metaSchema], 'B5 the page is the test-next variant: version 9999.0.0, schema ' + NEXT + ', its own build id')
+  t.ok(seen.build.startsWith('9999.0.0+') && seen.build === seen.metaBuild, 'B5, B2 planfile.build is the variant\'s build id from the meta tag', seen.build)
   t.eq(data.schema, NEXT, 'V2 the store shows the migrated data: its schema is ' + NEXT)
   t.eq([ws.note, ws.fu && ws.fu.note], ['migrated', v1ws.c.slice(0, 11) + '0mig'], 'V1 `ws` has note "migrated", stamped with the record\'s `c` with the client part replaced by 0mig')
   t.eq(json(ws), json(wantWs), 'V1 nothing else on the workspace record changed: its other fields and their stamps are as saved')

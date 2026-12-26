@@ -20,7 +20,7 @@ import { nextMigration } from '../lib/next-migration.js'
 
 const t = suite('m6-newer-on-disk')
 const html = distText()
-const nextHtml = distText('planfile-next.html') // rule B5: version 99.0.0, SCHEMA + 1, the test migration
+const nextHtml = distText('planfile-next.html') // rule B5: version 9999.0.0, SCHEMA + 1, the test migration
 const NEXT = SCHEMA + 1
 const FILE = 'planfile.html'
 const WORKSPACE = 'Newer on disk'
@@ -273,7 +273,7 @@ try {
     }
   }, FILE)
   t.ok(published === nextText && offered.text === nextText, 'd: W4, S9 the old tab never wrote: the published file, and the file after that tab closed, are the outside writer\'s')
-  t.eq(offered.app, ['99.0.0', NEXT, extractParts(nextHtml).build], 'd: the reloaded page is the --test-next app, schema ' + NEXT)
+  t.eq(offered.app, ['9999.0.0', NEXT, extractParts(nextHtml).build], 'd: the reloaded page is the --test-next app, schema ' + NEXT)
   t.ok(offered.state === 'linked' || offered.state === 'unlinked', 'd: V3 the newer app reads the file normally: not read-only', offered.state)
   t.eq([offered.found.length, offered.found[0] && typeof offered.found[0].at, offered.found[0] && offered.found[0].baseMatches], [1, 'string', false], 'd: K3 draft-found was emitted once, with the draft\'s time; its base is the old schema ' + SCHEMA + ' text, not this file')
   t.eq(offered.draft, offered.found[0], 'd: K3 file.draft says the same to a late listener')

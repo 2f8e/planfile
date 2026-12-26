@@ -23,7 +23,7 @@ import vm from 'node:vm'
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const ENTRY = 'src/app/main.js'
 export const MAX_BYTES = 2 * 1024 * 1024 // B4 as amended (DECISIONS 49): a guard against accidents, to be raised when a feature needs it
-export const NEXT_VERSION = '99.0.0'
+export const NEXT_VERSION = '9999.0.0'
 
 const VERSION_FILE = 'src/core/version.js'
 const FORMAT_FILE = 'src/core/format.js'

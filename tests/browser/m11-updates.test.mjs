@@ -50,17 +50,17 @@ const downloaded = async (page, press) => {
 }
 
 {
-  const { ctx, log, page } = await open(NO_PICKERS, { tag: 'v99.0.0', file: newer('99.0.0') })
+  const { ctx, log, page } = await open(NO_PICKERS, { tag: 'v9999.0.0', file: newer('9999.0.0') })
   await page.waitForTimeout(5000)
   t.eq([log.length, await page.evaluate(() => window.planfile.updates.info.auto)], [0, false], 'a browser driven by a program does not look for new versions by itself')
   await ctx.close()
 }
 {
-  const { ctx, log, page } = await open(LINKED, { tag: 'v99.0.0', file: newer('99.0.0') })
+  const { ctx, log, page } = await open(LINKED, { tag: 'v9999.0.0', file: newer('9999.0.0') })
   await switchOn(page)
   await page.waitForSelector(q('banner-update'), { timeout: 9000 })
   t.eq(log, [{ url: 'https://api.github.com/repos/2f8e/planfile/releases/latest', said: [] }], 'a few seconds after the load the page asks once, and says nothing about itself')
-  t.ok((await page.textContent(q('banner-update'))).includes('Planfile 99.0.0 is available'), 'and a notice names the new version')
+  t.ok((await page.textContent(q('banner-update'))).includes('Planfile 9999.0.0 is available'), 'and a notice names the new version')
   await page.click(q('file-update'))
   await page.waitForSelector(q('settings'))
   await page.click(q('upd-get'))
@@ -68,12 +68,12 @@ const downloaded = async (page, press) => {
   await page.waitForSelector(q('upd-reload'))
   t.eq([await page.isVisible(q('set-about')), await page.locator(q('upd-get')).count()], [true, 0], 'Settings stays open: its page offers the reload, and no longer the version it just fetched')
   const file = await page.evaluate(async () => (await window.__fake.getFile()).text())
-  t.eq([extractParts(file).build, parseDataText(extractDataText(file)).records.length], ['99.0.0+0123456789ab', parseDataText(extractDataText(text)).records.length], 'three clicks later the connected file carries the new app and the same workspace')
+  t.eq([extractParts(file).build, parseDataText(extractDataText(file)).records.length], ['9999.0.0+0123456789ab', parseDataText(extractDataText(text)).records.length], 'three clicks later the connected file carries the new app and the same workspace')
   t.eq([await page.locator(q('banner-update')).count(), await page.locator(q('banner-reload')).count()], [0, 1], 'and the notice asks for the reload instead')
   await ctx.close()
 }
 {
-  const { ctx, log, page } = await open(NO_PICKERS, { tag: 'v99.0.0', file: newer('99.0.0') })
+  const { ctx, log, page } = await open(NO_PICKERS, { tag: 'v9999.0.0', file: newer('9999.0.0') })
   await switchOn(page)
   await page.waitForSelector(q('banner-update'), { timeout: 9000 })
   await page.evaluate(() => {
@@ -85,7 +85,7 @@ const downloaded = async (page, press) => {
   await page.waitForSelector(q('upd-copy'))
   t.eq(await page.locator(q('upd-go')).count(), 0, 'without a file it can write, the page does not offer to write one')
   const copy = await downloaded(page, q('upd-copy'))
-  t.ok(extractParts(copy).build === '99.0.0+0123456789ab' && copy.includes('Written before the update'), 'it offers a copy with the new app and everything in this workspace')
+  t.ok(extractParts(copy).build === '9999.0.0+0123456789ab' && copy.includes('Written before the update'), 'it offers a copy with the new app and everything in this workspace')
   await page.click(q('upd-auto'))
   await page.keyboard.press('Escape')
   await page.waitForSelector(q('settings'), { state: 'detached' })
@@ -111,8 +111,8 @@ const downloaded = async (page, press) => {
   t.ok(await latest('runs the newest version'), 'an older release is not offered')
   github.down = true
   t.ok(await latest('GitHub could not be reached'), 'no network: says so')
-  Object.assign(github, { down: false, tag: 'v99.0.0', file: newer('98.0.0') })
-  t.ok(await latest('99.0.0 is available'), 'a newer release is offered')
+  Object.assign(github, { down: false, tag: 'v9999.0.0', file: newer('9998.0.0') })
+  t.ok(await latest('9999.0.0 is available'), 'a newer release is offered')
   await page.click(q('upd-get'))
   await page.waitForSelector(q('upd-error'))
   t.eq([await page.locator(q('upd-go')).count(), await page.evaluate(async () => (await window.__fake.getFile()).text())], [0, text], 'a file that is not the version it should be is not used')

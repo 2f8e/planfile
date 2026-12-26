@@ -1095,11 +1095,11 @@ try {
   const nextParts = extractParts(next.html)
   const register = moduleVar('src/core/migrate.js') + '.migrations[' + SCHEMA + '] = ' + moduleVar('tests/lib/next-migration.js') + '.nextMigration;'
   const entryStart = 'const ' + moduleVar(ENTRY) + ' = (() => {'
-  t.eq([next.version, next.build.split('+')[0], nextParts.build], ['99.0.0', '99.0.0', next.build], 'B5 the variant has version 99.0.0')
-  t.eq(nextParts.build, '99.0.0+' + sha12(nextParts.css + nextParts.js), 'B5 the variant has its own build id (B2)')
+  t.eq([next.version, next.build.split('+')[0], nextParts.build], ['9999.0.0', '9999.0.0', next.build], 'B5 the variant has version 9999.0.0')
+  t.eq(nextParts.build, '9999.0.0+' + sha12(nextParts.css + nextParts.js), 'B5 the variant has its own build id (B2)')
   t.eq([next.schema, nextParts.schema], [SCHEMA + 1, SCHEMA + 1], 'B5 the variant has schema = the real schema + 1')
   t.eq(parseDataText(extractDataText(next.html)).schema, SCHEMA + 1, "B5 the variant's data block says the variant's schema")
-  t.ok(next.js.includes("const APP_VERSION = '99.0.0'\n") && next.js.includes('const SCHEMA = ' + (SCHEMA + 1) + '\n'), 'B5 APP_VERSION and SCHEMA are rewritten inside the bundled text of src/core/version.js')
+  t.ok(next.js.includes("const APP_VERSION = '9999.0.0'\n") && next.js.includes('const SCHEMA = ' + (SCHEMA + 1) + '\n'), 'B5 APP_VERSION and SCHEMA are rewritten inside the bundled text of src/core/version.js')
   t.ok(readFileSync(join(REPO, 'src', 'core', 'version.js'), 'utf8').includes("export const APP_VERSION = '" + APP_VERSION + "'"), 'B5 the source file src/core/version.js is not touched')
   t.ok(next.modules.includes('src/core/migrate.js') && next.modules.includes('tests/lib/next-migration.js') && next.modules[next.modules.length - 1] === ENTRY, 'B5 migrate.js and the test migration are in the variant, before the entry module')
   {
@@ -1140,7 +1140,7 @@ try {
     const ws = ((out.data && out.data.records) || []).find((r) => r.id === 'ws') || {}
     t.eq([out.migrated, out.data && out.data.schema, ws.note, ws.fu], [true, SCHEMA + 1, 'migrated', { note: '000000000000mig' }], 'B5 the registered migration adds note "migrated" to the workspace record of real-schema data')
     const pf = page.window.planfile || {}
-    t.eq([page.error, pf.version, pf.schema, pf.build], [null, '99.0.0', SCHEMA + 1, variant.build], 'B5 the variant app runs and reports version 99.0.0, the next schema and its build id')
+    t.eq([page.error, pf.version, pf.schema, pf.build], [null, '9999.0.0', SCHEMA + 1, variant.build], 'B5 the variant app runs and reports version 9999.0.0, the next schema and its build id')
   }
   {
     // The same through an app that uses the migration at start-up, built both ways.
@@ -1157,7 +1157,7 @@ try {
     const normal = runScript(bundleSources({ root }).js).window.seen
     t.eq(
       [variant.version, variant.schema, variant.registered, variant.data.schema, variant.data.records[0].note],
-      ['99.0.0', SCHEMA + 1, [String(SCHEMA)], SCHEMA + 1, 'migrated'],
+      ['9999.0.0', SCHEMA + 1, [String(SCHEMA)], SCHEMA + 1, 'migrated'],
       'B5 an entry module that migrates at start-up finds the test migration in the variant',
     )
     t.eq([normal.version, normal.schema, normal.registered, normal.data], [APP_VERSION, SCHEMA, [], null], 'B5 the same tree built normally has no migration registered')
@@ -1456,7 +1456,7 @@ try {
     const nextFile = join(dir, 'next.html')
     const variant = run(['--keep-comments', '--test-next', '--out', nextFile])
     const variantParts = variant.status === 0 ? extractParts(readFileSync(nextFile, 'utf8')) : { js: '', build: '' }
-    t.ok(variantParts.build.startsWith('99.0.0+') && variantParts.build !== next.build && variantParts.js.length > next.js.length && codeOf(variantParts.js) === codeOf(next.js), 'CLI --keep-comments --test-next builds the variant with its comments: the same tokens as the variant without them', variant.stderr)
+    t.ok(variantParts.build.startsWith('9999.0.0+') && variantParts.build !== next.build && variantParts.js.length > next.js.length && codeOf(variantParts.js) === codeOf(next.js), 'CLI --keep-comments --test-next builds the variant with its comments: the same tokens as the variant without them', variant.stderr)
   }
   {
     const root = tree({}, { core: true })
@@ -1467,7 +1467,7 @@ try {
     t.ok(res.status === 0 && readFileSync(join(root, 'dist', 'planfile.html'), 'utf8') === built.html, 'CLI without flags writes dist/planfile.html, creating dist', res.stderr)
     const resNext = run(['--test-next', '--root', root])
     const nextText = resNext.status === 0 ? readFileSync(join(root, 'dist', 'planfile-next.html'), 'utf8') : ''
-    t.ok(nextText === (await buildHtml({ root, testNext: true })).html && extractParts(nextText).build.startsWith('99.0.0+'), 'CLI --test-next writes dist/planfile-next.html by default', resNext.stderr)
+    t.ok(nextText === (await buildHtml({ root, testNext: true })).html && extractParts(nextText).build.startsWith('9999.0.0+'), 'CLI --test-next writes dist/planfile-next.html by default', resNext.stderr)
     t.eq(readdirSync(join(root, 'dist')).sort(), ['planfile-next.html', 'planfile.html'], 'CLI dist holds the two builds and nothing else')
   }
   {

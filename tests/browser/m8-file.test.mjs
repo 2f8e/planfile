@@ -257,7 +257,7 @@ const otherBoard = otherWorkspace.records.find((r) => r.type === 'board' && r.de
 const app = extractParts(html)
 const nextApp = extractParts(nextHtml)
 const olderHtml = html.replace('content="' + app.build + '"', 'content="0.0.1+' + app.build.split('+')[1] + '"')
-if (!extractParts(olderHtml) || !extractParts(olderHtml).build.startsWith('0.0.1+') || !nextApp.build.startsWith('99.0.0+')) throw new Error('the app fixtures are not what this test takes them for')
+if (!extractParts(olderHtml) || !extractParts(olderHtml).build.startsWith('0.0.1+') || !nextApp.build.startsWith('9999.0.0+')) throw new Error('the app fixtures are not what this test takes them for')
 
 // A browser that refuses IndexedDB, and a file with an entry that cannot be read and a card whose list is gone.
 const NO_IDB = 'IDBFactory.prototype.open = function () { throw new DOMException("The operation is insecure.", "SecurityError") };'

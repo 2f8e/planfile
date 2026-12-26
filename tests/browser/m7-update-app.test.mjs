@@ -47,10 +47,10 @@ const NAME = 'Upgrade <me> & "keep" ✓'
 const NAME2 = NAME + ' (renamed by the old app)'
 const TRICKY = 'closing </scr' + 'ipt> tag, <!' + '-- comment, ünïcødé'
 const PLAIN = '<!DOCTYPE html>\n<html><head><title>x</title></head><body>hello</body></html>\n'
-// The 99.0.0 app under an older version number: older than the running build, with a schema the migrated data fits.
-const olderNext = nextHtml.replace('content="' + nextApp.build + '"', 'content="98.0.0+' + nextApp.build.split('+')[1] + '"')
+// The 9999.0.0 app under an older version number: older than the running build, with a schema the migrated data fits.
+const olderNext = nextHtml.replace('content="' + nextApp.build + '"', 'content="9998.0.0+' + nextApp.build.split('+')[1] + '"')
 const olderNextApp = extractParts(olderNext)
-if (!olderNextApp || !olderNextApp.build.startsWith('98.0.0+') || olderNextApp.schema !== SCHEMA + 1 || app.schema !== SCHEMA || !nextApp.build.startsWith('99.0.0+')) {
+if (!olderNextApp || !olderNextApp.build.startsWith('9998.0.0+') || olderNextApp.schema !== SCHEMA + 1 || app.schema !== SCHEMA || !nextApp.build.startsWith('9999.0.0+')) {
   throw new Error('fixture: dist/planfile.html and dist/planfile-next.html are not the builds this test expects; run both builds')
 }
 
@@ -271,7 +271,7 @@ try {
   t.eq(r3.events, ['reload-required:app-updated', 'reload-required:app-updated', 'reload-required:app-updated'], '12.3 step 4: every replacement emitted reload-required')
   t.eq(old.errors, [], 'no console errors in the old page')
 
-  // ---- (b) publish and reload: the 99.0.0 app boots, migrates, links again and saves ----
+  // ---- (b) publish and reload: the 9999.0.0 app boots, migrates, links again and saves ----
   const published = await publish(old, b.server)
   const fresh = await openApp(ctx, '/planfile.html', { init })
   const boot = await fresh.evaluate(async () => ({ ready: window.__seen.ready, atReady: await window.__seen.atReady, meta: document.querySelector('meta[name="planfile-build"]').content }))
@@ -281,7 +281,7 @@ try {
   {
     const disk = dataIn(r4.text)
     t.ok(published === r3.text, 'the reload boots from what updateApp left in the file')
-    t.eq([r4.app, boot.meta], [[nextApp.build, '99.0.0', SCHEMA + 1], nextApp.build], 'test 21: the published file boots as the 99.0.0 app: planfile.build is the next build\'s id')
+    t.eq([r4.app, boot.meta], [[nextApp.build, '9999.0.0', SCHEMA + 1], nextApp.build], 'test 21: the published file boots as the 9999.0.0 app: planfile.build is the next build\'s id')
     t.eq(boot.ready && [boot.ready.state, boot.ready.dirty, boot.ready.fileName], ['linked', true, FILE], 'P1, spec 11: at `ready` the remembered handle is linked again (the boot text equals the file) and the workspace is dirty from the migration')
     t.ok(boot.atReady === r3.text, 'spec 11: boot wrote nothing: at `ready` the file is still what updateApp left')
     t.eq(r4.records, migrated, 'test 21 (V2, V1): the store shows the same records plus the migration\'s note on ws, stamped by 0mig')
@@ -328,7 +328,7 @@ try {
   t.ok(late.drafted, 'W4, K1 the late change is kept as a draft under planfile:draft:<docId>: nothing is lost')
   t.eq(old.errors, [], 'no console errors in the old page, to the end')
 
-  // ---- (c) from the 99.0.0 page, whose data is schema 2 ----
+  // ---- (c) from the 9999.0.0 page, whose data is schema 2 ----
   for (const [what, source, options, code] of [
     ['the normal build (its schema is older than the data\'s; that check comes before the build check)', html, undefined, 'E_NEWER_SCHEMA'],
     ['the normal build with { force: true } (force never overrides the schema check)', html, { force: true }, 'E_NEWER_SCHEMA'],
@@ -336,7 +336,7 @@ try {
     ['a plain HTML page, even with { force: true }', PLAIN, { force: true }, 'E_NOT_PLANFILE'],
   ]) {
     const res = await again.evaluate(tryUpdate, { source, options, name: FILE })
-    t.eq([res.ok, res.code, res.untouched, settled(res.status), res.events], [false, code, true, ['linked', false, false, null], []], '12.3 step 1, from the 99.0.0 page: ' + what + ' is refused with ' + code + '; the file is byte-identical')
+    t.eq([res.ok, res.code, res.untouched, settled(res.status), res.events], [false, code, true, ['linked', false, false, null], []], '12.3 step 1, from the 9999.0.0 page: ' + what + ' is refused with ' + code + '; the file is byte-identical')
   }
   await again.evaluate(() => window.__t.sleep(1300))
   const r6 = await again.evaluate(look, FILE)
@@ -344,7 +344,7 @@ try {
   t.eq(again.errors, [], 'a refused updateApp is not a console error')
 
   // ---- (e) build.mjs --into on a copy of the saved file, then served ----
-  // The copy holds the 99.0.0 app and schema-1 data (what updateApp left), so the current build is older: --force.
+  // The copy holds the 9999.0.0 app and schema-1 data (what updateApp left), so the current build is older: --force.
   {
     fs.writeFileSync(at('into.html'), r3.text)
     const no = node([BUILD, '--into', at('into.html')], tmp)

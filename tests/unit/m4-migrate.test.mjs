@@ -325,8 +325,8 @@ withMigrations({ [SCHEMA]: nextMigration }, () => {
     ['1.2', '1.2.0', 0],
     ['1.2', '1.2.1', -1],
     ['1.2.1', '1.2', 1],
-    ['0.1.0+3fa9c1d2e4b6', '99.0.0+000000000000', -1],
-    ['99.0.0+000000000000', '0.1.0+3fa9c1d2e4b6', 1],
+    ['0.1.0+3fa9c1d2e4b6', '9999.0.0+000000000000', -1],
+    ['9999.0.0+000000000000', '0.1.0+3fa9c1d2e4b6', 1],
     ['1.x.3', '1.0.3', 0],
     ['', '0', 0],
   ]
@@ -340,7 +340,7 @@ withMigrations({ [SCHEMA]: nextMigration }, () => {
 {
   const current = await buildHtml()
   const next = await buildHtml({ testNext: true })
-  t.ok(next.schema === NEXT && next.build.startsWith('99.0.0+'), 'B5 the --test-next build is version 99.0.0 at schema + 1')
+  t.ok(next.schema === NEXT && next.build.startsWith('9999.0.0+'), 'B5 the --test-next build is version 9999.0.0 at schema + 1')
   t.ok(next.js.includes('nextMigration') && !current.js.includes('nextMigration'), 'B5 only the --test-next build carries the test migration')
   t.eq(Object.keys(migrations), [], 'building the --test-next variant does not register anything in this process')
 

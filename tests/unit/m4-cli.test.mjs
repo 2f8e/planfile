@@ -1018,7 +1018,7 @@ function gitFixture(dir) {
   const parts = extractParts(after)
   t.ok(r.code === 0 && r.err === '' && r.out.includes(built.build) && r.out.includes(next.build), 'update-app: exit 0 and names the old and the new build', flat(show(r)))
   t.eq(parts.build, next.build, 'update-app: the build id is now the source\'s')
-  t.ok(parts.build !== built.build && parts.build.startsWith('99.0.0+'), 'update-app: the build id changed')
+  t.ok(parts.build !== built.build && parts.build.startsWith('9999.0.0+'), 'update-app: the build id changed')
   t.eq(parts.schema, SCHEMA + 1, 'update-app: the app schema is the source\'s')
   t.ok(parts.js === next.js && parts.css === next.css, 'update-app: the app code is the source\'s')
   t.eq(extractDataText(after), dataText, 'update-app keeps the data text character for character (header included: no rev bump)')

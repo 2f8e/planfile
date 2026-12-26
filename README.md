@@ -35,7 +35,7 @@ node tools/build.mjs            # writes dist/planfile.html
 node tools/build.mjs --check    # builds twice, compares, checks the module rules and the size limit; writes nothing
 ```
 
-The build is deterministic: the same sources give the same bytes, and the build id (`<version>+<12 hex digits>`) is a hash of the app code. Two more options: `--test-next` builds a pretend newer app (version 99.0.0, schema 2) that the tests use for migration and update, and `--into <file>` replaces the app in an existing workspace file and keeps its data.
+The build is deterministic: the same sources give the same bytes, and the build id (`<version>+<12 hex digits>`) is a hash of the app code. Two more options: `--test-next` builds a pretend newer app (version 9999.0.0, schema 2) that the tests use for migration and update, and `--into <file>` replaces the app in an existing workspace file and keeps its data.
 
 ## Try it
 
@@ -186,6 +186,17 @@ For S3 and Nextcloud the form asks whether to keep the secret in this browser. K
 ## New versions
 
 Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. Settings, "About and updates", fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
+
+### Version numbers
+
+A version is numbered by when it came out: **year.month.release**. `2026.12.1` is the first release of December 2026, `2026.12.2` the second, and `2027.1.1` the first of January 2027.
+
+- The number tells you how old your copy is. A higher one is always newer, read part by part: `2026.12.10` comes after `2026.12.9`.
+- It does not tell you how much changed. The [release notes](CHANGELOG.md) do, and when something you relied on works differently, they say so in the first line.
+- Your files do not depend on it. The format of the data has a number of its own, the schema, and that is what decides whether a copy can open a file. It is 1 in every version so far.
+- The versions before this were numbered 0.2.0 to 0.4.1. They update to the new numbers as usual.
+
+### Publishing one
 
 To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
 

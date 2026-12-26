@@ -386,7 +386,7 @@ $ node tools/planfile.mjs update-app site.html --from dist/planfile.html
 site.html already has the app build 0.1.0+afe4c38f9b44
 
 $ node tools/planfile.mjs update-app site.html --from dist/planfile-next.html
-replaced the app in site.html: build 0.1.0+afe4c38f9b44 → 99.0.0+0ee8cd06238a (app schema 2)
+replaced the app in site.html: build 0.1.0+afe4c38f9b44 → 9999.0.0+0ee8cd06238a (app schema 2)
 ```
 
 (`dist/planfile-next.html` is the test-only variant this repository builds with `node tools/build.mjs --test-next`; it stands in for a newer release here.)
@@ -397,10 +397,10 @@ replaced the app in site.html: build 0.1.0+afe4c38f9b44 → 99.0.0+0ee8cd06238a 
 
 ```
 $ node tools/planfile.mjs update-app site.html --from dist/planfile.html
-planfile: dist/planfile.html: the source build 0.1.0+afe4c38f9b44 is older than 99.0.0+0ee8cd06238a (use --force to install it anyway) (E_OLDER_BUILD)
+planfile: dist/planfile.html: the source build 0.1.0+afe4c38f9b44 is older than 9999.0.0+0ee8cd06238a (use --force to install it anyway) (E_OLDER_BUILD)
 
 $ node tools/planfile.mjs update-app site.html --from dist/planfile.html --force
-replaced the app in site.html: build 99.0.0+0ee8cd06238a → 0.1.0+afe4c38f9b44 (app schema 1)
+replaced the app in site.html: build 9999.0.0+0ee8cd06238a → 0.1.0+afe4c38f9b44 (app schema 1)
 ```
 
 An app that has the file open notices that the app code changed and suggests a reload.

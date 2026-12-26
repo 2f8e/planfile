@@ -153,7 +153,7 @@ Rules:
 - **B2 Build id.** `<version>+<first 12 hex of sha256(css + js)>`, where version is `APP_VERSION` in `src/core/version.js`. `SCHEMA` (an integer, starting at 1) lives in the same file.
 - **B3 Safe embedding.** The build fails if the script contains `</script` or `<!--`, or the CSS contains `</style`, in any letter case.
 - **B4 `--check`.** Builds twice in memory, compares, runs B3 and the module rules, and fails if the output exceeds 2 MB. *(Amended, DECISIONS 38 and 49: version 2 said 400 KB, a limit set when this spec covered the engine alone.)*
-- **B5 `--test-next --out <file>`.** Builds a variant for tests only: version `99.0.0`, `SCHEMA + 1`, and `tests/lib/next-migration.js` registered as the migration from the current schema. That migration adds the field `note: "migrated"` to the workspace record.
+- **B5 `--test-next --out <file>`.** Builds a variant for tests only: version `9999.0.0`, `SCHEMA + 1`, and `tests/lib/next-migration.js` registered as the migration from the current schema. That migration adds the field `note: "migrated"` to the workspace record.
 - **B6 `--into <file>`** (added in M7). Replaces the app in an existing workspace file and keeps its data, using the code from section 12.3.
 - **B7 No comments in the output** (added, DECISIONS 40). The built script and the built CSS hold the code of the sources without their comments and are otherwise unchanged: no name is shortened, two lines are never joined. In the script a tab stands for every two spaces of indentation *(DECISIONS 48)*.
   - A line that held only a comment is dropped. A comment at the end of a line goes with the spaces before it; a comment at the start of a line goes with the spaces after it, and the indentation stays.
