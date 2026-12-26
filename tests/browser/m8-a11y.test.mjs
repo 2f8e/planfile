@@ -1276,6 +1276,9 @@ async function gallery(width, height, theme, mode = 'audit') {
   await there('diag-back')
   await look('diagnostics', '.pf-diag-bar')
   await T('diag-back').click()
+  await there('settings')
+  await press('Escape')
+  await gone('settings')
   await there('canvas')
 
   const s = book.sum
@@ -2395,9 +2398,12 @@ async function legMenu() {
   await k.shown('diag-back')
   await k.held('Diagnostics opened', 'diag-back')
   await k.press('Enter')
+  await k.shown('settings')
+  await k.held('Back from Diagnostics', 'set-tab-trouble')
+  await k.press('Escape')
   await k.shown('canvas')
-  await k.held('Back from Diagnostics', 'app-menu')
-  t.eq([await A(page, 'shown', 'diag-back'), await A(page, 'shown', 'canvas')], [0, 1], name + ': Diagnostics is opened from Settings with the focus on "Back"; Enter there returns to the board and to the menu button')
+  await k.held('Settings closed after Diagnostics', 'app-menu')
+  t.eq([await A(page, 'shown', 'diag-back'), await A(page, 'shown', 'canvas')], [0, 1], name + ': Diagnostics is opened from Settings with the focus on "Back"; Enter there returns to Settings, and Escape from there to the menu button')
 
   // the other rows: each opens its layer, and Escape gives the focus back to the menu button
   for (const [row, layer] of [['menu-boards', 'boards-sheet'], ['menu-settings', 'settings'], ['menu-file', 'file-menu']]) {

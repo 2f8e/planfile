@@ -2,6 +2,15 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 0.4.2
+
+What you start in Settings now stays in Settings.
+
+- **Connecting to storage:** the forms for Dropbox, Google Drive, Nextcloud, S3 and WebDAV open on the "Connections" page itself, and the list is back when you are done. "Sign in" in a notice on the board leads to the same form.
+- **Restoring a snapshot** leaves the "History" page open.
+- **Updating the app** leaves "About and updates" open, and the page then offers the reload.
+- **Diagnostics** still takes the whole window, but its way back leads to Settings when you opened it there.
+
 ## 0.4.1
 
 Settings is now the one place for everything you set once or look up, and the menus are short again.

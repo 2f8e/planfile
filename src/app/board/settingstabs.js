@@ -3,15 +3,16 @@
 //   group             where what is set there lives. Tabs of one group stand together
 //   note              the line under the title
 //   badge(env)        optional: a short text beside the name, '' for none. `env` is what filewords.js describes
-//   page(ctx, tools)  called when the page is first shown → { kids, draw, show, hide }: what stands on the page, and
+//   page(ctx, tools)  called when the page is first shown → { kids, draw, show, hide, go }: what stands on the page, and
 //                     draw(), which brings it up to date: called when the page is shown and whenever anything changes.
 //                     show() and hide(), both optional: the page comes on screen, and leaves it (another tab, or the
-//                     window closes)
+//                     window closes). go(what), optional: openSettings(tab, what) wants this part of the page
 //   tools             redraw(); isOpen(); home(), to put the focus on the tab; leave(fn), to go on in another window
 // A setting shown here may have another place in the interface as well: both read and write the same thing.
 import { CLEANUP_DAYS, ageText, archiveDays, expiredCards, setArchiveDays } from './actions-archive.js'
 import { renameWorkspace } from './actions-board.js'
 import { UNITS, UNIT_MAX, estimateUnit, setEstimateUnit } from './actions-looks.js'
+import { connectionsPage } from './connections.js'
 import { button, fill, h } from './dom.js'
 import { fileBar } from './filebar.js'
 import { fieldDef } from '../../core/registry.js'
@@ -53,36 +54,6 @@ function general({ state }) {
       theme.value = state.get('theme')
       single.checked = state.get('singleKeys') !== false
     },
-  }
-}
-
-function connections(ctx, tools) {
-  const { file } = ctx.planfile
-  const list = h('ul', { class: 'pf-fs-list', test: 'set-services' })
-  let forgetting = '' // the service whose "Forget" was pressed once
-
-  function row({ id, name }) {
-    const { at } = file.server
-    const cloud = id !== 'webdav'
-    const used = !!at && (cloud ? at.cloud === id : !at.cloud)
-    const { known, signedIn } = cloud ? file.cloud.info(id) : {}
-    const sub = used ? 'This page saves there now' + (cloud ? '' : ': ' + at.host) : signedIn ? 'Signed in' : known ? 'Its keys are kept, without a sign-in' : 'Not connected'
-    const sure = forgetting === id
-    const go = used ? 'Manage\u2026' : signedIn ? 'Choose file\u2026' : 'Connect\u2026'
-    return h(
-      'li',
-      { class: 'pf-fs-item', id },
-      h('div', { class: 'pf-fs-item-main' }, h('div', { class: 'pf-fs-item-title' }, name), h('div', { class: 'pf-fs-item-sub', test: 'set-service-state' }, sub)),
-      h('div', { class: 'pf-set-buttons' }, known && !used && button(sure ? 'Forget for good' : 'Forget', { class: sure ? 'pf-btn pf-fm-danger' : 'pf-btn', test: 'set-forget', label: (sure ? 'Forget for good: ' : 'Forget ') + name, onclick: () => {
-        if (sure) file.cloud.forget(id)
-        forgetting = sure ? '' : id
-        tools.redraw()
-      } }), button(go, { class: 'pf-btn', test: 'set-connect', label: go + ' ' + name, disabled: ctx.frozen() || file.status.state === 'readonly-newer', onclick: () => tools.leave(() => ctx.hooks.openStore(id)) })),
-    )
-  }
-  return {
-    kids: [list, quiet('\u201cForget\u201d takes the keys and the sign-in out of this browser. Files in the storage stay as they are.')],
-    draw: () => fill(list, [...file.cloud.services, { id: 'webdav', name: 'WebDAV server' }].map(row)),
   }
 }
 
@@ -145,7 +116,7 @@ const misfits = (env) => (env.problems || 0) + (env.orphans || 0)
 function trouble(ctx, tools) {
   const facts = h('dl', { class: 'pf-fs-facts' })
   return {
-    kids: [facts, h('div', { class: 'pf-fs-actions' }, button('Open diagnostics', { class: 'pf-btn', test: 'set-diagnostics', icon: 'pulse', onclick: () => tools.leave(() => ctx.showDiagnostics(true)) })), quiet('Diagnostics is the plain view of everything in this file, record by record.')],
+    kids: [facts, h('div', { class: 'pf-fs-actions' }, button('Open diagnostics', { class: 'pf-btn', test: 'set-diagnostics', icon: 'pulse', onclick: () => tools.leave(() => ctx.showDiagnostics(true, () => ctx.hooks.openSettings('trouble'))) })), quiet('Diagnostics is the plain view of everything in this file, record by record.')],
     draw() {
       const now = fileBar(ctx).env()
       const n = misfits(now)
@@ -162,7 +133,7 @@ function trouble(ctx, tools) {
 
 export const TABS = [
   { id: 'general', group: BROWSER, label: 'General', icon: 'screen', note: 'Kept in this browser only.', page: general },
-  { id: 'connections', group: BROWSER, label: 'Connections', icon: 'cloud', note: 'Where this page can save its file, so that your other devices see the same work.', page: connections },
+  { id: 'connections', group: BROWSER, label: 'Connections', icon: 'cloud', note: 'Where this page can save its file, so that your other devices see the same work.', page: connectionsPage },
   { id: 'workspace', group: WORKSPACE, label: 'Workspace', icon: 'board', note: IN_FILE, page: workspace },
   { id: 'members', group: WORKSPACE, label: 'Members', icon: 'user', note: 'The people of this workspace. There are no accounts: a member is a name you agree on, to put on cards.', page: (ctx, tools) => ctx.hooks.membersPage(tools) },
   { id: 'labels', group: WORKSPACE, label: 'Labels', icon: 'tag', note: 'Shared by all boards of this workspace.', page: (ctx, tools) => ctx.hooks.labelsPage(tools) },

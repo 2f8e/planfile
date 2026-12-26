@@ -859,6 +859,7 @@ try {
     await press('n', 'Shift+Slash', 'ArrowDown', 'ArrowRight')
     t.eq([await K(page, 'focus'), await K(page, 'count', 'shortcuts')], [['diag-back', null], 0], 'on the diagnostics screen the keys rest')
     await T('diag-back').click()
+    await press('Escape') // Settings, where it was opened
     t.eq([await K(page, 'count', 'composer'), await version(page), await log(page)], [0, v, []], 'back on the board, nothing was opened or changed meanwhile')
     // text being composed, and AltGr: no real input can make these, so the events are synthetic
     await card(a2).focus()

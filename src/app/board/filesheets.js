@@ -96,7 +96,11 @@ export function mountSheets(ctx, bar) {
       busy = true
       try {
         const n = await file.restoreSnapshot(snap.id)
-        tools.leave(() => restored(n, when))
+        restored(n, when)
+        picked = null
+        await load(true)
+        const again = Array.from(listEl.querySelectorAll('[data-test="snap-item"]')).find((el) => el.getAttribute('data-id') === String(snap.id))
+        if (open && again) again.querySelector('[data-test="snap-pick"]').focus()
       } catch (err) {
         failed = failure(err, 'snapshot', 'restore that copy')
         picked = null
@@ -462,13 +466,15 @@ export function mountSheets(ctx, bar) {
         file.downloadCopy({ app: picked.text })
         layers.toast('A copy with the newer app and everything in this workspace was downloaded. Open that file from now on, in place of this one.', { key: 'file-update' })
       })
-    const go = () =>
-      wait('update', 'update the app', async () => {
-        const mine = picked
-        const st = await file.updateApp(mine.text)
-        bar.appInFile(mine.build)
-        tools.leave(() => layers.toast('The app in ' + fileWords(st && st.fileName) + ' is now ' + buildWords(mine.build) + '. Reload this page to start using it.', { key: 'file-update', action: 'Reload', onAction: () => bar.run('reload') }))
+    const go = async () => {
+      await wait('update', 'update the app', async () => {
+        await file.updateApp(picked.text)
+        bar.appInFile(picked.build)
+        picked = null
       })
+      const reload = state.querySelector('[data-test="upd-reload"]')
+      if (reload && tools.isOpen()) reload.focus()
+    }
 
     function draw() {
       const now = bar.env()
@@ -484,6 +490,7 @@ export function mountSheets(ctx, bar) {
       }
       const best = 'pf-btn' + (verdict === 'newer' ? ' pf-primary' : '')
       const why = whyNoUpdate(now)
+      const written = !!(other && now.reload && !picked) // the file has the new app already: a reload runs it
       const shut = now.state === 'readonly-newer' // nor can a copy be made then: the reload, or another page, comes first
       auto.checked = info.auto
       from.hidden = shut
@@ -499,13 +506,14 @@ export function mountSheets(ctx, bar) {
           picked && h('dt', null, '\u201c' + closedName(picked.name) + '\u201d carries'),
           picked && h('dd', { test: 'upd-picked' }, buildWords(picked.build)),
         ),
-        h('p', { class: 'pf-fs-text', test: 'upd-latest', role: 'status' }, busy ? 'One moment\u2026' : info.newer ? 'Planfile ' + info.version + ' is available.' : !info.at ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This page runs the newest version (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ').'),
+        h('p', { class: 'pf-fs-text', test: 'upd-latest', role: 'status' }, busy ? 'One moment\u2026' : written ? 'The app in ' + fileWords(now.fileName) + ' is now ' + buildWords(other) + '. Reload this page to start using it.' : info.newer ? 'Planfile ' + info.version + ' is available.' : !info.at ? 'Planfile has not looked for a new version yet.' : info.version === null ? 'No version has been released yet.' : 'This page runs the newest version (looked ' + ago(new Date(info.at).toISOString(), ctx.now()) + ').'),
         picked && h('p', { class: 'pf-fs-verdict', test: 'upd-verdict', 'data-verdict': verdict, role: 'status' }, words[verdict]),
         failed && h('p', { class: 'pf-fs-alert', test: 'upd-error', role: 'alert' }, failed),
         h(
           'div',
           { class: 'pf-fs-actions' },
-          info.newer && !picked && !shut && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
+          written && button('Reload this page', { class: 'pf-btn pf-primary', test: 'upd-reload', icon: 'sync', disabled: busy, onclick: () => bar.run('reload') }),
+          info.newer && !picked && !shut && !written && button('Get version ' + info.version, { class: 'pf-btn pf-primary', test: 'upd-get', icon: 'download', disabled: busy, onclick: load }),
           picked && why && button('Download a copy with this app', { class: best, test: 'upd-copy', icon: 'download', disabled: busy || shut || verdict === 'older', onclick: copy }),
           picked && !why && button('Update the app in ' + closedName(now.fileName || 'the file'), { class: best, test: 'upd-go', disabled: busy, onclick: go }),
           button('Check now', { class: 'pf-btn', test: 'upd-check', icon: 'sync', disabled: busy, onclick: ask }),

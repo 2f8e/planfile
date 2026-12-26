@@ -384,6 +384,7 @@ export async function publish(page, server, name = 'planfile.html', urlPath = '/
 /** Go to one page of Settings by the "\u22ef" menu, from the board or from an open menu. `press`: 'click' or 'tap'. */
 export async function toSettings(page, tab, press = 'click') {
   const el = (name) => page.locator('[data-test="' + name + '"]')
+  if (await el('settings').count()) return el('set-tab-' + tab)[press]()
   if (await el('file-menu').count()) await page.keyboard.press('Escape')
   if (!(await el('app-menu-list').count())) await el('app-menu')[press]()
   await el('menu-settings')[press]()
@@ -394,4 +395,18 @@ export async function toSettings(page, tab, press = 'click') {
 export async function toStore(page, id) {
   await toSettings(page, 'connections')
   await page.locator('[data-test="set-services"] li[data-id="' + id + '"] [data-test="set-connect"]').click()
+}
+
+/**
+ * Wait until the form for a storage is done and the list of connections is back, then close Settings.
+ * → what the row of the storage `id` says, or null when Settings did not stay open.
+ */
+export async function backFromStore(page, id) {
+  const el = (name) => page.locator('[data-test="' + name + '"]')
+  await el('fm-step').waitFor({ state: 'detached' })
+  if (!(await el('set-services').count()) || !(await el('set-services').isVisible())) return null
+  const said = await page.locator('[data-test="set-services"] li[data-id="' + id + '"] [data-test="set-service-state"]').textContent()
+  await el('fs-close').click()
+  await el('settings').waitFor({ state: 'detached' })
+  return said
 }

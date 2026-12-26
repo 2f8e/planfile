@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
+import { backFromStore, distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
 import { fakeCloud } from '../lib/cloud.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -103,7 +103,7 @@ await Promise.all(['dropbox', 'drive'].map((service) => scenario(service, async 
   t.ok(await linked(page), n + 'signed in, and this workspace was put there as a new file')
   const [id] = Array.from(cloud.files.keys())
   t.eq([cloud.files.size, (await at(page)).host, (await at(page)).cloud], [1, host, service], n + 'one file was made, and the page is connected to it')
-  await page.waitForSelector(q('file-menu'), { state: 'detached' })
+  t.eq(await backFromStore(page, service), 'This page saves there now', n + 'Settings is still open, at the list of connections, which says so')
   t.ok((await page.textContent(q('file-chip'))).includes(' on ' + host) , n + 'the chip names the service')
   await add(page, 'Zażółć 計画')
   t.ok(await until(() => titles(cloud.text(id)).includes('Zażółć 計画')), n + 'a change is saved there, in any script')
@@ -149,7 +149,7 @@ await Promise.all(['dropbox', 'drive'].map((service) => scenario(service, async 
 
   // stop
   await linked(page)
-  await page.waitForSelector(q('file-menu'), { state: 'detached' })
+  t.eq(await backFromStore(page, service), 'This page saves there now', n + '"Sign in" on the board leads to the same form in Settings, and it stays open too')
   await page.click(q('file-chip'))
   await page.click(q('fm-leave'))
   await until(async () => (await at(page)) === null)
@@ -187,6 +187,7 @@ await scenario('an empty page', async (n, cloud) => {
   await page.click(q('fm-cloud-open'))
   t.ok(await until(async () => (await page.evaluate(() => window.planfile.store.docId)) === 'w_another_workspace'), n + 'opens the workspace that is in the cloud, after it said that it is another one')
   await linked(page)
+  t.eq(await backFromStore(page, 'dropbox'), 'This page saves there now', n + 'with Settings still open')
   await page.reload()
   t.ok(await until(async () => (await page.evaluate(() => window.planfile.store.docId)) === 'w_another_workspace' && (await status(page)).state === 'linked'), n + 'and goes back to it when it is loaded again')
   t.eq(await page.evaluate(() => window.planfile.file.draft), null, n + 'with nothing left over')
@@ -217,8 +218,8 @@ await scenario('refusals', async (n, cloud) => {
   await page.fill(q('fm-cloud-secret'), 'x')
   await page.click(q('fm-cloud-begin'))
   t.ok((await said()).includes('TVs and Limited Input devices'), n + 'a client ID Google does not take: says which type it has to be')
-  await page.click(q('fm-cloud-back'))
-  await page.click(q('fm-cloud-dropbox'))
+  await page.click(q('fm-back'))
+  await form(page, 'dropbox')
   await page.fill(q('fm-cloud-key'), cloud.KEYS.dropbox)
   await page.click(q('fm-cloud-begin'))
   await page.fill(q('fm-cloud-paste'), 'a wrong code')

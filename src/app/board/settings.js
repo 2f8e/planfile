@@ -1,7 +1,8 @@
 // The Settings window (docs/DECISIONS.md 47 and 50): a sheet with tabs at its side, one page each. What stands on the
 // pages is in settingstabs.js: a new page is one more entry of TABS there, and nothing here has to change.
 //
-// Hooks: openSettings(tab) (with no tab named, the one that was open last), openAbout().
+// Hooks: openSettings(tab, what) (with no tab named, the one that was open last; `what` is a part of that page, which
+// its go() opens), openAbout().
 import { fill, h, icon } from './dom.js'
 import { fileBar } from './filebar.js'
 import { keepFocus, sheetFrame } from './filesheets.js'
@@ -14,8 +15,8 @@ export function mountSettings(ctx) {
   let sheet = null
   let last = TABS[0].id
 
-  function open(at) {
-    if (sheet && sheet.isOpen()) return sheet.select(at)
+  function open(at, what) {
+    if (sheet && sheet.isOpen()) return sheet.select(at, what)
     let shown = null
 
     /** The numbers beside the names of the tabs: what waits there to be looked at. */
@@ -87,7 +88,7 @@ export function mountSettings(ctx) {
       shown.el.focus()
     }
 
-    const offs = [planfile.on('change', redraw), planfile.on('status', redraw), planfile.on('update', redraw), state.subscribe(redraw)]
+    const offs = [planfile.on('change', redraw), planfile.on('status', redraw), planfile.on('update', redraw), planfile.on('reload-required', redraw), state.subscribe(redraw)]
     sheet = layers.sheet(
       (body, close) => {
         const rail = h('div', { class: 'pf-set-tabs', test: 'set-tabs', role: 'tablist', 'aria-label': 'Settings', 'aria-orientation': 'vertical', onkeydown })
@@ -108,14 +109,14 @@ export function mountSettings(ctx) {
       },
     )
     /** Settings is asked for while it is open already: go to that page. */
-    sheet.select = (id) => {
+    sheet.select = (id, part) => {
       if (id) select(id)
       shown.el.focus({ preventScroll: true })
+      if (part) shown.page.go(part)
     }
-    select(at || last)
-    shown.el.focus({ preventScroll: true })
+    sheet.select(at || last, what)
   }
 
-  ctx.hooks.openSettings = (tab) => open(typeof tab === 'string' ? tab : '')
+  ctx.hooks.openSettings = (tab, what) => open(typeof tab === 'string' ? tab : '', what)
   ctx.hooks.openAbout = () => open('about')
 }

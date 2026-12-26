@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
+import { backFromStore, distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { NC, S3, startStores } from '../lib/stores.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -61,6 +61,7 @@ async function twoDevices(id) {
   await one.click(q('fm-cloud-begin'))
   await one.click(q('fm-cloud-create'))
   t.ok(await saved(one), name + 'this workspace becomes a new file there')
+  t.eq(await backFromStore(one, id), 'This page saves there now', name + 'Settings is still open, and the row says that this page saves there')
   t.eq(server.files.size, 1, name + 'one file')
 
   await form(two, id, values, false)
@@ -88,6 +89,7 @@ async function twoDevices(id) {
   await two.fill(q('fm-cloud-secret'), values.secret)
   await two.click(q('fm-cloud-begin'))
   t.ok((await saved(two)) && (await has(two, 'left')), name + 'and goes on in the same file')
+  t.eq(await backFromStore(two, id), 'This page saves there now', name + 'back at the list of connections in Settings')
   t.eq([...one.errors, ...two.errors].filter((e) => !/Failed to load resource/.test(e)), [], name + 'no errors in the pages')
   await Promise.all([one.context().close(), two.context().close()])
   server.close()

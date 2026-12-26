@@ -769,7 +769,7 @@ try {
     // diagnostics: the workbench in the same page, and back
     await toSettings(page, 'trouble')
     await T('set-diagnostics').click()
-    t.eq([await B(page, 'visible', 'diag-screen'), await B(page, 'visible', 'board-screen'), await B(page, 'focus')], [true, false, 'diag-back'], '"Diagnostics" swaps the board for the diagnostics screen, with the focus on "Back to board"')
+    t.eq([await B(page, 'visible', 'diag-screen'), await B(page, 'visible', 'board-screen'), await B(page, 'focus')], [true, false, 'diag-back'], '"Diagnostics" swaps the board for the diagnostics screen, with the focus on the way back')
     t.eq(await inPage(page, () => [!!document.querySelector('[data-test="diag-screen"] [data-test="tree"]'), !!document.querySelector('[data-test="diag-screen"] [data-test="btn-undo"]')]), [true, true], 'the workbench is in it, unchanged')
     const shared = await inPage(page, () => {
       const namesIn = (root) => new Set(Array.from(root.querySelectorAll('[data-test]')).map((el) => el.getAttribute('data-test')))
@@ -779,7 +779,8 @@ try {
     })
     t.eq(shared, [true, []], 'rule 10: with both screens in one page, no data-test name of the board is one the workbench uses')
     await T('diag-back').click()
-    t.eq([await B(page, 'visible', 'diag-screen'), await B(page, 'visible', 'board-screen'), await B(page, 'focus')], [false, true, 'app-menu'], '"Back to board" returns, with the focus on the menu button')
+    await page.keyboard.press('Escape') // the way back leads to Settings, where it was opened
+    t.eq([await B(page, 'visible', 'diag-screen'), await B(page, 'visible', 'board-screen'), await B(page, 'focus')], [false, true, 'app-menu'], 'the way back returns, with the focus on the menu button')
     const id = lists[0][2][0]
     await card(id).locator(q('card-done')).click()
     await until(page, (x) => window.__b.card(x).done === 'true', id)

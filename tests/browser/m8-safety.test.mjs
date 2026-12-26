@@ -2146,6 +2146,7 @@ try {
     t.eq(shown, [held[0], true, true, true, 2, true], '"Problems" opens the diagnostics screen: every entry in quarantine is a row that shows its id, the reason and the entry itself as text; the tree shows the hostile names as text; the conflict journal shows what was lost as text')
     t.eq(await scan(page), [], 'nothing but text came of it, and nothing it shows is cut through the middle of a character')
     await T(page, 'diag-back').click()
+    await page.keyboard.press('Escape') // Settings, where it was opened
     await leave(page)
   })
 } finally {

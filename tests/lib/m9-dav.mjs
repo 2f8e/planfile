@@ -2,7 +2,7 @@
 // file on a server that takes writes, and a file at an address the person typed. What a gesture did is read off the
 // server: what it holds, and which requests it saw. Three test files share this body (globalThis.__m9dav).
 import { suite } from './assert.mjs'
-import { distDir, distText, fileWith, launch, openApp, toStore } from './browser.mjs'
+import { backFromStore, distDir, distText, fileWith, launch, openApp, toStore } from './browser.mjs'
 import { startDav } from './dav.mjs'
 import { smallWorkspace } from './fixtures.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -257,6 +257,7 @@ await scenario('address', async (n) => {
   t.eq((await server(page)).at.own, false, n + 'as a file elsewhere')
   await add(page, 'Across origins')
   t.ok((await until(() => holds(d, 'Across origins'))) && (await settled(page)), n + 'and changes are saved there')
+  t.eq(await backFromStore(page, 'webdav'), 'This page saves there now: ' + new URL(d.origin).host, n + 'Settings is still open, and its list of connections says where')
   const kept = await page.evaluate(async () => {
     const out = [JSON.stringify(Object.entries(localStorage)), JSON.stringify(Object.entries(sessionStorage))]
     for (const { name } of await indexedDB.databases()) {
@@ -290,12 +291,13 @@ await scenario('address of something else', async (n) => {
   t.eq(d.count('PUT'), 0, n + 'nor written over')
   await page.locator(q('fm-server-open')).click()
   t.ok(await until(async () => (await page.evaluate(() => window.planfile.store.docId)) === 'w_another_workspace'), n + 'it can be opened instead')
-  await page.locator(q('file-menu')).waitFor({ state: 'detached' })
+  await page.locator(q('fm-step')).waitFor({ state: 'detached' })
+  t.eq(await page.isVisible(q('set-services')), true, n + 'and Settings stays open')
   await form(page, d.origin + '/plans/new.html')
   t.eq(await refusal(page, 'no file at that address'), true, n + 'an empty address is said')
   await page.locator(q('fm-server-create')).click()
   t.ok((await until(() => d.get('/plans/new.html') !== undefined)) && (await inState(page, 'linked')), n + '"Put this workspace there" makes the file')
-  await page.locator(q('file-menu')).waitFor({ state: 'detached' })
+  await page.locator(q('fm-step')).waitFor({ state: 'detached' })
   t.eq(d.log.filter((e) => e.method === 'PUT').map((e) => e.ifNoneMatch), ['*'], n + 'only when there is none')
   d.opts.exposeTag = false
   await form(page, d.origin + '/plans/new.html')

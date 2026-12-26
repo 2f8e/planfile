@@ -9,7 +9,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 
 - **Board** (`src/app/board/render.js`, `mountBoard(planfile, root)`): the default screen for people.
 - **Diagnostics** (`src/app/workbench.js`, `mountWorkbench`): the engine's test bench. Reached from Settings
-  ("Troubleshooting"), with a "Back to board" control. Nothing about it changes.
+  ("Troubleshooting"), with a control that leads back there, or to the board when a notice opened it.
 - `src/app/main.js` picks the screen: `window.__planfileView === 'workbench'` mounts the workbench, anything else
   the board. The address (`location.href`) is never used for this: it is part of the draft key (K1) and of the
   remembered-handle check (P1).
@@ -70,7 +70,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/lists.js` | list columns, cards, the card composer, "add another list" |
 | `src/app/board/drag.js` | pointer drag engine for cards and lists: mouse, long-press touch, edge auto-scroll, Escape cancels |
 | `src/app/board/popover.js` | popover and menu primitives, toasts, focus return, layering |
-| `src/app/board/filebar.js` | file status chip, the banners (not connected, needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems), the file menu with its forms for a WebDAV server and cloud storage, which Settings, "Connections", opens |
+| `src/app/board/filebar.js` | file status chip, the banners (not connected, needs permission, draft found, conflict, read-only, reload required, storage unavailable, problems), the file menu; `connections.js` and `filecloud.js`: the page "Connections" of Settings with the forms for a WebDAV server and cloud storage |
 | `src/app/board/menus.js` | list menu, card menu, board menu, filter menu |
 | `src/app/board/dialog.js` | card dialog: title, description, labels, due date, checklist, timestamps |
 | `src/app/board/markdown.js` | Markdown to DOM nodes (rule 5), Node-testable with a tiny DOM stand-in or tested in the browser |
@@ -115,9 +115,9 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `openArchive()`: open the archive drawer. `archiveCards(cardIds)` (an array, one card or many) and
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
-- `openStore(id)`: open the file menu at the form for one storage: the id of a cloud service, or `webdav`.
+- `openStore(id)`: open Settings, "Connections", at the form for one storage: the id of a cloud service, or `webdav`.
 - `updater(tools)`, `historyPage(tools)`, `membersPage(tools)`, `labelsPage(tools)`: pages of Settings that other modules make, `{ kids, draw, show, hide }`; the head of `settingstabs.js` says what each of them is for.
-- `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`,
+- `openSettings(tab, what)`: open Settings at that tab, and there at the part `what` when the page has a `go()` (`general`, `connections`, `workspace`,
   `members`, `labels`, `archive`, `history`, `about`, `trouble`), or at the
   one that was open last. `openAbout()`: the same, at `about`. A new page is one entry of `TABS` in `settingstabs.js`.
 - `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:

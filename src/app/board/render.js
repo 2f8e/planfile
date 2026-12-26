@@ -87,7 +87,8 @@ function failure(label, err, explain) {
  *                        give the words) and the promise resolves to false; otherwise it resolves to what `fn` gave
  *   schedule()           ask for a repaint at the next animation frame
  *   onPaint(fn)          call `fn(board)` after every paint
- *   showDiagnostics(on)  swap between the board and the diagnostics screen
+ *   showDiagnostics(on, back)  swap between the board and the diagnostics screen. With back(), which opens Settings
+ *                        again, the way out of that screen says so and calls it
  */
 export function mountBoard(planfile, root) {
   const store = planfile.store
@@ -101,6 +102,7 @@ export function mountBoard(planfile, root) {
   let renamingFrom = '' // what that input showed when it opened
   let diagMounted = false
   let diagOpen = false
+  let diagBack = null // where the diagnostics screen was opened from, when that was Settings
   let unsay = () => {} // closes the Undo toast that is on show, if any
   let emptyHead = null // the heading and the line under it in the empty state, once it is built
 
@@ -483,11 +485,17 @@ export function mountBoard(planfile, root) {
   const main = h('main', { class: 'pf-main' }, ctx.lists.el, emptyEl)
   const screen = h('div', { class: 'pf-screen', test: 'board-screen' }, top, filebar.banners, main)
   const diagBody = h('div', { class: 'pf-diag-body' })
-  const backBtn = button('Back to board', { class: 'pf-btn pf-quiet', test: 'diag-back', icon: 'back', onclick: () => showDiagnostics(false) })
+  const backBtn = button('Back to board', { class: 'pf-btn pf-quiet', test: 'diag-back', icon: 'back', onclick: () => {
+    const back = diagBack
+    showDiagnostics(false)
+    if (back) back()
+  } })
   const diag = h('div', { class: 'pf-diag', test: 'diag-screen', hidden: true }, h('header', { class: 'pf-diag-bar' }, backBtn, h('h1', null, 'Diagnostics'), h('p', null, 'The plain view of everything in this file, for looking into problems.')), diagBody)
 
-  function showDiagnostics(on) {
+  function showDiagnostics(on, back) {
     if (on === diagOpen) return
+    diagBack = back || null
+    backBtn.querySelector('span').textContent = back ? 'Back to Settings' : 'Back to board'
     if (ctx.drag.active()) ctx.drag.cancel()
     layers.close(false)
     if (on && !diagMounted) {

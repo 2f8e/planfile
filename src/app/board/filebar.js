@@ -24,8 +24,8 @@ const BARS = new WeakMap() // board context → what its file bar offers the fil
  *                   reload, details, dismiss; `name` is the notice a dismiss puts away)
  *   watch(fn)       call fn() whenever anything a notice or the menu shows may have changed
  *   buttons         key → the label of that button
- *   openers         { journal, server }: set by the file menu: a toast of the bar can open the journal, and the
- *                   sign-in for a server the form it stands in
+ *   openers         { journal, update }: set by the file menu: a toast of the bar can open the journal, and
+ *                   the notice of a new version the page that updates
  *   journalShown(on) the conflict journal opened or closed: while it is open no toast points at it
  *   appInFile(b)    remember that the app in the file is now the build `b`
  */
@@ -44,7 +44,7 @@ export function mountFilebar(ctx) {
   const drawn = new Map() // banner name → { el, sig }
   const put = new Set() // the notices put away for this visit
   const watchers = []
-  const openers = { journal: null, server: null, cloud: null, update: null }
+  const openers = { journal: null, update: null }
   let reload = null // why a reload is asked for: 'app-updated', 'newer-schema' or 'app-changed'
   let storageOff = false
   let skew = null // { stamp, at, time } of the last clock-skew event
@@ -115,11 +115,11 @@ export function mountFilebar(ctx) {
 
   const RUN = {
     connect: () => ctx.act('Connect file', () => file.pickAndLink(), explain('connect')),
-    // The browser asks for the sign-in of the server this page came from. For another server this page asks, in the menu.
+    // The browser asks for the sign-in of the server this page came from. For another server this page asks, in Settings.
     signin: () => {
       const { at } = file.server
-      if (at && at.cloud && openers.cloud) return openers.cloud()
-      if (at && !at.own && openers.server) return openers.server()
+      if (at && at.cloud) return ctx.hooks.openStore(at.cloud)
+      if (at && !at.own) return ctx.hooks.openStore('webdav')
       return ctx.act(
         'Sign in',
         async () => {

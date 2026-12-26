@@ -1,6 +1,6 @@
 # The Planfile engine API
 
-App version 0.4.1, schema 1.
+App version 0.4.2, schema 1.
 
 This document describes `window.planfile`, the one object through which an interface uses the Planfile engine: the record store, the file engine, a few pure functions, and events. The workbench in this repository uses nothing else, and the product interface that will replace it must not either.
 
@@ -30,7 +30,7 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 | Member | Value |
 | --- | --- |
-| `version` | The app version, a string such as `'0.4.1'`. |
+| `version` | The app version, a string such as `'0.4.2'`. |
 | `build` | The build id from the page's `planfile-build` meta element: `<version>+<12 hex digits>`. |
 | `schema` | The highest data schema this app understands, an integer. |
 | `store` | The record store ([section 4](#4-the-store)). |
@@ -42,9 +42,9 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 ```js browser
 await planfile.whenReady
-planfile.version              // → '0.4.1'
+planfile.version              // → '0.4.2'
 planfile.schema               // → 1
-planfile.build.startsWith('0.4.1+')   // → true
+planfile.build.startsWith('0.4.2+')   // → true
 Object.keys(planfile)         // → ['version', 'build', 'schema', 'store', 'file', 'core', 'journal', 'on', 'whenReady']
 planfile.file.status.state    // → 'unlinked'
 planfile.journal              // → []
@@ -853,7 +853,7 @@ const source = await (await appHandle.getFile()).text()   // another Planfile fi
 const status = await planfile.file.updateApp(source)
 status.state     // → 'linked'
 reason           // → 'app-updated'
-planfile.version // → '0.4.1'
+planfile.version // → '0.4.2'
 ```
 
 ## 6. planfile.core

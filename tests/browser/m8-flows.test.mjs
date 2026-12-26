@@ -1615,6 +1615,8 @@ try {
         await toSettings(p, 'history')
         await d.T('snap-pick').first().click()
         await d.T('snap-go').click()
+        await until(p, () => !document.querySelector('[data-test="snap-confirm"]'))
+        await d.press('Escape')
         await until(p, () => window.__f.sheets().length === 0)
       },
     })
