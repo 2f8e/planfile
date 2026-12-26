@@ -4,8 +4,10 @@ A Planfile workspace is one HTML file with its data in a JSON block. This docume
 
 There are two ways to do it:
 
-1. **The command-line tool**, `node tools/planfile.mjs`. It stamps what it writes and updates the file's header, so every other copy of the workspace, and an app that has the file open, merges the change correctly. **Use this whenever you can.**
+1. **The command-line tool**: `planfile`, one small program for Linux, macOS and Windows, or `node tools/planfile.mjs` in this repository. It stamps what it writes and updates the file's header, so every other copy of the workspace, and an app that has the file open, merges the change correctly. **Use this whenever you can.**
 2. **Editing the JSON by hand** in the file. It works, within the limits described under [Editing the file by hand](#editing-the-file-by-hand). Read that section before you do it.
+
+Every Planfile file says the short form of this in a note at its top, for whoever opens one without knowing this document.
 
 The file format itself is described in `docs/FORMAT.md`.
 
@@ -13,6 +15,7 @@ The file format itself is described in `docs/FORMAT.md`.
 
 - [Quick reference](#quick-reference)
 - [Running the tool](#running-the-tool)
+- [Cards, lists and boards by name](#cards-lists-and-boards-by-name): show, card, find, add, edit, move, done, archive, delete, comment, check, boards, lists, labels, members, name
 - [Commands](#commands): [new](#new), [info](#info), [validate](#validate), [list](#list), [get](#get), [apply](#apply), [export](#export), [merge](#merge), [git-merge](#git-merge), [update-app](#update-app)
 - [Operations for apply](#operations-for-apply)
 - [What a write does to the file](#what-a-write-does-to-the-file)
@@ -20,6 +23,22 @@ The file format itself is described in `docs/FORMAT.md`.
 - [Editing the file by hand](#editing-the-file-by-hand)
 
 ## Quick reference
+
+```
+planfile show <file> [board] [--all] [--json]
+planfile card <file> <card> [--json]
+planfile find <file> [text] [--label t]... [--due overdue|week|none] [--open | --done] [--json]
+planfile add <file> <title>... [--list l] [--desc t] [--due d] [--label t]... [--check <item>]... [--json]
+planfile edit <file> <card>... [--title t] [--desc t] [--due d] [--label t]... [--unlabel t]... [--json]
+planfile move <file> <card>... --list l [--top | --before <card>]
+planfile done | undone | archive | unarchive | delete | restore <file> <card>...
+planfile comment <file> <card> <text | -> [--as <member>]
+planfile check <file> <card> [--add <item>]... [--done <item>]... [--undone <item>]... [--delete <item>]...
+planfile boards | lists | labels | members <file> [--add n | --edit n --to n | --delete n | ...]
+planfile name <file> [new name]
+```
+
+For scripts, on records:
 
 ```
 node tools/planfile.mjs new <out.html> --name <name> [--from <html>] [--force]
@@ -34,20 +53,32 @@ node tools/planfile.mjs update-app <file> --from <html> [--force]
 node tools/planfile.mjs export <file> --json | --md
 ```
 
-- `info`, `validate`, `list`, `get` and `export` never write.
-- `apply` is the one command for changing data. All its operations succeed together or nothing is written.
+- `show`, `card`, `find`, `info`, `validate`, `list`, `get` and `export` never write.
+- A command that changes data does all it was asked to or writes nothing. `apply` takes any number of changes of any kind as one.
 - Exit code 0 means success, 1 a failure (the file is as it was), 2 a mistake in the command line.
 - After any hand edit, run `validate`.
 
 ## Running the tool
 
-The tool needs Node 20 or later and nothing else. Run it from the repository root:
+**As a program.** The [releases](https://github.com/2f8e/planfile/releases/latest) hold one file for each system: `planfile-linux-x64`, `planfile-linux-arm64`, `planfile-macos-arm64` (Apple chips), `planfile-macos-x64`, `planfile-windows-x64.exe`. It needs nothing installed. For example, on Linux:
+
+```
+curl -fL -o planfile https://github.com/2f8e/planfile/releases/latest/download/planfile-linux-x64
+chmod +x planfile
+./planfile help
+```
+
+The programs are not signed. A Mac refuses one that a browser downloaded; one that `curl` fetched runs. On Windows, SmartScreen may ask first.
+
+The program holds the app of its own version, for `new`, and for `update-app` when `--from` is left out.
+
+**In this repository** the same tool runs in Node 20 or later. Run it from the repository root:
 
 ```
 node tools/planfile.mjs --help
 ```
 
-`new` copies the app from `dist/planfile.html` unless `--from` names another file, so build once first:
+The two take the same commands. Below, `planfile` stands for either. In Node, `new` copies the app from `dist/planfile.html` unless `--from` names another file, so build once first:
 
 ```
 node tools/build.mjs
@@ -56,6 +87,59 @@ node tools/build.mjs
 Options can be written `--name value` or `--name=value`. A lone `--` ends the options, for an argument that starts with a dash.
 
 The examples below were run in this order on one file, `site.html`. The output shown is the real output. Ids, stamps and the build id will differ on your machine.
+
+## Cards, lists and boards by name
+
+These commands do what a person does on the board, through the same code: finishing a repeating card makes the next one, and a card moved into the list that completes its cards is done.
+
+- **A card** is its number (`12` or `#12`), its id, or its whole title. A list, board, label, member or checklist item is its id or its whole name. Capitals do not matter.
+- A part of a name is never taken for the name; the message says what is close. A name that fits two things is refused, with what tells them apart: use the number or the id, or add `--board`.
+- Several cards can be named at once. They all change in one save, or none does.
+- `--json` prints the cards that were changed, as `card --json` shows them.
+
+```
+$ planfile new site.html --name 'Website redesign'
+$ planfile boards site.html --add Website --starter
+added the board "Website"
+$ planfile labels site.html --add Bug --color red
+added the label "Bug"
+$ planfile add site.html 'About page' 'Contact page' --label bug --due +3d --check 'Find a photo'
+added #1 About page  to To do
+added #2 Contact page  to To do
+$ planfile move site.html 2 --list doing
+moved #2 Contact page  to Doing
+$ planfile show site.html
+Website redesign
+
+Board: Website
+  To do (1)
+    [ ] #1 About page  (due 2027-01-04; Bug; 0/1)
+  Doing (1)
+    [ ] #2 Contact page  (due 2027-01-04; Bug; 0/1)
+  Done (0)
+```
+
+| Command | Does |
+| --- | --- |
+| `show <file> [board]` | Boards in use with their lists and cards. `--all`: what is archived too |
+| `card <file> <card>` | Everything on one card |
+| `find <file> [text]` | Cards whose title, description, labels, checklist or comments hold the text. `--board`, `--list`, `--label` and `--member` (several: any of them), `--due overdue`, `week` or `none`, `--open`, `--done`, `--archived` |
+| `add <file> <title>...` | One card per title, with the card options below, at the end of `--list` (the first list when it is left out) or at its `--top`. `--check` adds a checklist item |
+| `edit <file> <card>...` | The card options, and `--title`, `--unlabel`, `--unmember` |
+| `move <file> <card>... --list <l>` | To the end of the list, to its `--top`, or in front of a card with `--before` |
+| `done`, `undone` | As the tick on the board |
+| `archive`, `unarchive` | An archived card is kept and not shown |
+| `delete`, `restore` | `delete` prints the id with which `restore` brings a card back |
+| `comment <file> <card> <text>` | `--as <member>` says who wrote it |
+| `check <file> <card>` | `--add`, `--done`, `--undone`, `--delete`, each with the text of an item and as often as needed |
+| `boards`, `lists`, `labels`, `members` | Listed, or one of `--add`, `--edit … --to …`, `--archive`, `--unarchive` (boards and lists), `--delete`. `--color` for labels and members, `--desc` for a board, `--starter` for a new board with To do, Doing and Done |
+| `name <file> [new name]` | The name of the workspace |
+
+**Card options:** `--desc <text>`, `--due <date>`, `--start <date>`, `--repeat <rule>`, `--label <name>`, `--member <name>`, `--estimate <number>`. A text of `-` is read from standard input. A date is `2027-01-15`, `2027-01-15T14:00`, `today`, `tomorrow`, `+3d` or `+2w`; `none` clears it. A rule is `daily`, `weekday`, `weekly`, `two-weeks`, `monthly`, `yearly` or `never`.
+
+A label or a member has to exist before a card gets it, so that a slip of the keyboard does not make a new one.
+
+What these commands do not reach (connections between cards, sprints, settings) goes through [apply](#apply).
 
 ## Commands
 
@@ -549,7 +633,9 @@ planfile: cannot read nowhere.html: no such file or directory (ENOENT)
 | `E_NOT_PLANFILE` | The file has no data block, or the block is not valid Planfile JSON, or the file is not UTF-8. For `update-app` and `new`, also a `--from` file that spells the data block's marker more than once: no file Planfile wrote does. |
 | `E_NEWER_SCHEMA` | The data's schema is newer than this tool: use a newer tool. For `update-app`: the data is newer than the app being installed. For a writing command on older data: the tool migrated the data, but the app in the file is too old to read the result; run `update-app` first. |
 | `E_VALIDATION` | A value is not valid for its field, an operation is malformed, or `--ops` is not a JSON array. |
-| `E_NOT_FOUND` | No live record has that id. |
+| `E_NOT_FOUND` | No live record has that id, or nothing has that name. |
+| `E_CONFLICT` | Something else saved the file while the command ran, such as the app. Nothing was written; run the command again. |
+| `E_NO_APP` | `new` in Node: there is no built file to take the app from. |
 | `E_REQUIRED` | A required field is missing from a new record, or an update tries to clear one. |
 | `E_REF` | A reference names no live record of the right type. |
 | `E_EXISTS` | The id is already used; or, for `new`, the output file already exists. |
@@ -572,7 +658,7 @@ The data is plain JSON inside the element `<script type="application/planfile+js
 
 ### What to leave alone
 
-- **The stamps: `c` and `fu`.** Do not edit, copy or invent them. A stamp that is wrong makes a field win or lose merges for no reason. A new record has none; a changed value keeps the old ones.
+- **The stamps: `c` and `fu`**, but for the one entry described under [Changing a value while no app has the file open](#changing-a-value-while-no-app-has-the-file-open). A stamp that is wrong makes a field win or lose merges for no reason. A new record has none; a changed value keeps the old ones.
 - **The header**: the first line of the data, with `format`, `schema`, `docId`, `rev`, `savedAt`, `savedBy` and `hlc`. An untouched header is exactly how an app recognises a hand edit (see the next section). Changing `docId` makes the file a different workspace.
 - **`id` and `type`** of an existing record. A changed id is a different record; everything that referred to the old one is orphaned.
 - **The counters**: `num` on cards and `cardSeq` on the workspace record. `cardSeq` never goes down: a lower value written by hand is overruled by any other copy.
@@ -586,6 +672,16 @@ Keep the data valid JSON. Every record line but the last ends with a comma; the 
 - **An app has the file open (linked).** It notices the change within about a second (it checks once a second while its tab is visible, and when its window gets the focus). Because the header is the one it last wrote, it knows the change was made by hand on top of the data it knows. It gives every changed value a fresh stamp, gives new records their stamps, treats a record whose line is gone as deleted, and saves the file again, now with stamps and a new header. A hand edit made this way wins over an unsaved change to the same field in the app.
 - **No app has the file open.** The file simply holds your values. The next app or tool that loads it reads them as they are and fills in the missing stamps of new records. Changed values keep their old stamps.
 - **The file is in git and merged with the [git-merge](#git-merge) driver.** A side whose header equals the common ancestor's is treated like the first case: its hand edits are stamped and its removed lines become deletions.
+
+### Changing a value while no app has the file open
+
+A changed value that keeps its old stamp can lose against another copy (a second device, a storage, a backup that is merged later). To make it win, say when it was changed: put an entry for the field into the record's `fu` object, and make the object if there is none.
+
+```
+{"id":"c_docs","type":"card","list":"l_todo","title":"Write the docs","c":"…","fu":{"title":"0my11a9ci00zzzz"}}
+```
+
+The stamp is the first 11 characters of the header's `hlc` followed by `zzzz`. It is later than every change this file has seen, and earlier than every change made in it from now on. The same goes for `"deleted":true` (`"fu":{"deleted":"…"}`) and for a field cleared with `null`. The note at the top of every file describes this way, and `tests/unit/m17-guide.test.mjs` tries each of these edits.
 
 ### Deleting a record by removing its line
 

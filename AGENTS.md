@@ -9,6 +9,7 @@ To change a *workspace* (somebody's boards and cards) and not the code, read `do
 ```sh
 node tools/build.mjs            # writes dist/planfile.html
 node tools/build.mjs --check    # builds twice, checks the module rules and the 2 MB limit; writes nothing
+node tools/build.mjs --cli      # the command-line tool as one script, for tools/native
 node tools/test.mjs m13         # builds, then runs the test files whose path contains this text
 node tools/test.mjs             # builds, then runs everything
 node tests/unit/m1-clock.test.mjs    # one file alone, against the last build
@@ -26,7 +27,8 @@ node tests/unit/m1-clock.test.mjs    # one file alone, against the last build
 | `src/platform/` | saving to a file, WebDAV, S3, Nextcloud, Dropbox, Google Drive; drafts, snapshots, updates |
 | `src/app/board/` | the board: one module per part of the interface, and the `actions-*.js` that write |
 | `src/css/` | styles, joined in the order of `order.txt` |
-| `tools/planfile.mjs` | the command-line tool |
+| `src/cli/` | what the command-line tool does; written under the same module rules |
+| `tools/planfile.mjs`, `tools/native/` | the tool in Node, and as one program for each system (DECISIONS 60) |
 | `tests/unit/`, `tests/browser/` | named `m<milestone>-<topic>.test.mjs`; stand-ins for servers are in `tests/lib/` |
 
 ## Read before you change
@@ -40,7 +42,7 @@ Parts of `INTERNALS.md` and `BOARD.md` speak of owners, rounds and a coordinator
 
 ## Rules that are easy to break
 
-- **No dependencies.** Plain JavaScript, no framework. `tools/` and `tests/` use only what Node has built in.
+- **No dependencies.** Plain JavaScript, no framework. `tools/` and `tests/` use only what Node has built in. The one exception is `tools/native`, the programs of a release.
 - **Modules:** single-line named relative imports; exports are declarations; no default export, no dynamic import, no cycles. The build refuses anything else.
 - **`src/core` is pure:** no browser objects, no clock, no random numbers. `now` and `rand` are passed in.
 - **Never write `</script` or `<!--` in `src/`**, nor a marker of the file format (` id="planfile-…"`) as one literal.
@@ -76,4 +78,4 @@ To publish:
 2. Put the number into `package.json`, `src/core/version.js`, `README.md` and `docs/API.md`.
 3. Build, make the screenshots, commit, and do the full local run on that commit.
 4. Fast-forward `main` to it and push `main` only.
-5. When the workflow is done, compare the SHA-256 of the released `planfile.html` with the local `dist/planfile.html`. They must be equal.
+5. When the workflow is done, compare the SHA-256 of the released `planfile.html` with the local `dist/planfile.html`. They must be equal. Then run the released `planfile-linux-x64`: `version`, and `show` on a file.

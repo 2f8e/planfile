@@ -7,6 +7,7 @@ import { suite } from '../lib/assert.mjs'
 import { SEED_STAMP, makeStamp } from '../../src/core/clock.js'
 import { PlanfileError } from '../../src/core/errors.js'
 import { BOOKKEEPING, HEADER_ORDER, contentKey, emptyData, extractDataText, extractParts, headerOf, locateDataBlock, parseDataText, renderFile, sameHeader, serializeData, sortRecords, spliceFile, titleOf } from '../../src/core/format.js'
+import { GUIDE } from '../../src/core/guide.js'
 import { canonRecord, recordLine } from '../../src/core/record.js'
 import { TYPES, defaultOf } from '../../src/core/registry.js'
 
@@ -268,7 +269,7 @@ const SAMPLE_TEXT = SAMPLE_LINES.join('\n')
   t.ok(JSON.parse(text).records[0].name === nasty, 'F6 a plain JSON.parse reads the escaped text')
   t.ok(roundTrip(text) === text, 'F4 escaped data text round-trips byte for byte')
   const file = renderFile({ css: 'b{}', js: 'x()', build: '0.1.0+000000000000', schema: 1, title: titleOf(data), dataText: text })
-  t.ok(count(file, CLOSE) === 2 && !file.includes('<!--'), 'F4 a file holding such strings still has exactly two closing script tags and no comment opener')
+  t.ok(count(file, CLOSE) === 2 && count(file, '<!--') === 1 && file.startsWith('<!DOCTYPE html>\n<!--'), 'F4 a file holding such strings still has exactly two closing script tags and no comment opener but the one of the note at the top')
   t.ok(extractDataText(file) === text && extractParts(file).title === nasty, 'F4 F5 data text and title come back out of the file unchanged')
   for (const s of ['</script>', '</SCRIPT>', '<!--', '<', LS, PS, '<script>', '<![CDATA[', LS + '<' + PS]) {
     const d = { ...emptyData(1), records: [canonRecord({ id: 'c_1', type: 'card', title: s, c: C1 })], quarantine: [s] }
@@ -450,6 +451,7 @@ const FILE = renderFile(PARTS)
 {
   const want = [
     '<!DOCTYPE html>',
+    '<' + '!--' + GUIDE + '--' + '>',
     '<html lang="en">',
     '<head>',
     '<meta charset="utf-8">',
@@ -577,7 +579,7 @@ const TEXT2 = serializeData({ ...sample(), rev: 43, records: sample().records.ma
   const marked = spliceFile(FILE, TEXT2, title)
   t.ok(marked.includes('<title>A &lt;b&gt; &amp; &quot;C&quot; &lt;/title&gt;&lt;script id=&quot;planfile-data&quot;&gt;{&quot;format&quot;:&quot;evil&quot;}&lt;/script&gt;&lt;!--</title>'), 'F5 a title with <, & and " is HTML-escaped')
   t.ok(extractDataText(marked) === TEXT2 && marked.slice(locateDataBlock(marked).start, locateDataBlock(marked).end) === '\n' + TEXT2 + '\n', 'F5 such a title does not break locateDataBlock')
-  t.ok(extractParts(marked).title === title && !marked.includes('<!--'), 'F5 such a title reads back exactly')
+  t.ok(extractParts(marked).title === title && marked.split('<!--').length === 2 && marked.indexOf('<!--') === FILE.indexOf('<!--'), 'F5 such a title reads back exactly')
   t.ok(spliceFile(marked, PARTS.dataText, PARTS.title) === FILE, 'F5 splicing the old title and data back restores the file byte for byte')
 
   // A card title that looks like the marker.

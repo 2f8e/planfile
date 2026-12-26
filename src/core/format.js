@@ -2,6 +2,7 @@
 // (F2, F3, F5) and the file template (6.1, F7). Works on text only, so it runs in Node and the browser.
 import { SEED_STAMP } from './clock.js'
 import { PlanfileError } from './errors.js'
+import { GUIDE } from './guide.js'
 import { cmp, escapeForScript, escapeHtml } from './json.js'
 import { canonRecord, recordLine, valueOf } from './record.js'
 import { compareRecords } from './registry.js'
@@ -28,8 +29,9 @@ const SCHEMA_OPEN = '<meta name="planfile' + '-schema" content="'
 const CSS_OPEN = '<style id="planfile' + '-css">'
 const JS_OPEN = '<script id="planfile' + '-js">'
 
-// The template of spec 6.1, cut where the six variable parts go.
-const T_HEAD = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' + BUILD_OPEN
+// The template of spec 6.1, cut where the six variable parts go. The signs of the comment are in halves as well (B3).
+const T_GUIDE = '<' + '!--' + GUIDE + '--' + '>\n'
+const T_HEAD = '<!DOCTYPE html>\n' + T_GUIDE + '<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' + BUILD_OPEN
 const T_SCHEMA = '">\n' + SCHEMA_OPEN
 const T_TITLE = '">\n' + TITLE_OPEN
 const T_CSS = TITLE_CLOSE + '\n' + CSS_OPEN

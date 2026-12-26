@@ -119,7 +119,7 @@ src/platform/*.js       browser APIs: file handles, IndexedDB, localStorage, she
 src/app/*.js            the workbench (section 14)
 tools/build.mjs         writes dist/planfile.html
 tools/test.mjs          test runner
-tools/planfile.mjs      command-line tool (section 13)
+tools/planfile.mjs      command-line tool (section 13), what it does is in src/cli/
 tests/unit/*.test.mjs   Node tests of src/core and the CLI
 tests/browser/*.test.mjs  Playwright tests of the built file
 tests/lib/              assertion helper, test server, fake handle, fixture generator
@@ -174,6 +174,9 @@ Rules:
 
 ```html
 <!DOCTYPE html>
+<!--
+PLANFILE: … a note for whoever reads the file as text …
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -509,7 +512,7 @@ In this order, before the first render:
 
 ## 13. Command-line tool
 
-`node tools/planfile.mjs <command>` (Node 20 or later, no dependencies) uses `src/core` directly. It is how scripts and coding agents change a workspace without hand-editing JSON: it stamps what it writes and updates the header, so a running app that has the file linked merges the change correctly (G9). Published in `docs/AGENTS.md` with examples.
+`node tools/planfile.mjs <command>` (Node 20 or later, no dependencies) uses `src/core` directly. (Since DECISIONS 60 the commands are in `src/cli`, there are more of them, and a release holds the tool as one program for each system.) It is how scripts and coding agents change a workspace without hand-editing JSON: it stamps what it writes and updates the header, so a running app that has the file linked merges the change correctly (G9). Published in `docs/AGENTS.md` with examples.
 
 | Command | Does |
 | --- | --- |

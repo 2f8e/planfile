@@ -6,6 +6,7 @@
 //   node tools/build.mjs --test-next        B5: the test-only variant (default output dist/planfile-next.html)
 //   node tools/build.mjs --into <file>      B6: replace the app in a workspace file and keep its data (spec 12.3);
 //                                           with --test-next the variant goes in; --force installs an older build
+//   node tools/build.mjs --cli              the command-line tool as one script, for tools/native (dist/planfile-cli.js)
 //   node tools/build.mjs --root <dir>       build another source tree (used by the unit tests)
 //   node tools/build.mjs --keep-comments    leave the comments of the sources in the output (goes with every form above)
 //
@@ -22,6 +23,8 @@ import vm from 'node:vm'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const ENTRY = 'src/app/main.js'
+/** The entry of the command-line tool as one script (DECISIONS 60). */
+export const CLI_ENTRY = 'src/cli/native.js'
 export const MAX_BYTES = 2 * 1024 * 1024 // B4 as amended (DECISIONS 49): a guard against accidents, to be raised when a feature needs it
 export const NEXT_VERSION = '9999.0.0'
 
@@ -33,7 +36,7 @@ const ENV_FILE = 'src/core/env.js'
 const CSS_DIR = 'src/css'
 const CSS_ORDER = 'src/css/order.txt'
 const TITLE = 'Planfile'
-const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--into <file> [--force]] [--root <dir>] [--keep-comments]'
+const USAGE = 'usage: node tools/build.mjs [--out <file>] [--test-next] [--check] [--cli] [--into <file> [--force]] [--root <dir>] [--keep-comments]'
 
 /** Every failure the build reports on purpose. `problems` is the list of one-line messages. */
 export class BuildError extends Error {
@@ -1143,6 +1146,60 @@ function leanModule(mod) {
 }
 
 /**
+ * The modules of `order` as one script: { js, where, unsure }. `where` holds { rel, first, count, lines }: which lines
+ * of the script hold which module's text, and (when the comments are left out) the source line of each of them.
+ * `before` maps a module to lines that go in front of it; `last` is the script's last statement, after the modules.
+ */
+function wrapModules(mods, order, { keepComments = false, before = null, last = null } = {}) {
+  const lines = ['', '(function () {', "'use strict';"]
+  const where = []
+  const unsure = []
+  for (const rel of order) {
+    const lean = keepComments ? null : leanModule(mods.get(rel))
+    const mod = lean ? lean.mod : mods.get(rel)
+    if (lean && lean.unsure) unsure.push(lean.unsure)
+    if (before && before[rel]) lines.push(...before[rel])
+    // the two lines the bundler writes itself: they are what names the module in the built file
+    lines.push('// ' + rel, 'const ' + moduleVar(rel) + ' = (() => {')
+    const text = transformModule(mod)
+    if (text.head) lines.push(text.head)
+    const body = text.body.split('\n')
+    where.push({ rel, first: lines.length + 1, count: body.length, lines: lean ? lean.lines : null })
+    for (const line of body) lines.push(line)
+    lines.push('return {' + (mod.exports.length ? ' ' + mod.exports.map((e) => e.name).join(', ') + ' ' : '') + '};', '})();')
+  }
+  if (last) lines.push(last)
+  lines.push('})();', '')
+  return { js: lines.join('\n'), where, unsure }
+}
+
+/** The script must at least parse. This catches anything the tokenizer misread, and syntax errors in the sources. */
+function parseBundle(js, where) {
+  try {
+    new vm.Script(js, { filename: 'planfile-bundle' })
+  } catch (err) {
+    const m = /planfile-bundle:(\d+)/.exec(String(err && err.stack))
+    const line = m ? Number(m[1]) : 0
+    const seg = where.find((w) => line >= w.first && line < w.first + w.count)
+    const at = seg ? seg.rel + ':' + (seg.lines ? seg.lines[line - seg.first] : line - seg.first + 1) : 'bundle line ' + line
+    throw new BuildError(at + ': the bundled script does not parse: ' + (err && err.message))
+  }
+}
+
+/**
+ * The command-line tool as one script (DECISIONS 60): { js, version, modules }. Its value is the exit code; it needs
+ * the `HOST` of tools/native. The same rules hold for its modules as for the app's.
+ */
+export function buildCli({ root = ROOT } = {}) {
+  const { version, problems: wrong } = readVersion(root)
+  const { mods, order, problems } = collectModules(root, [CLI_ENTRY])
+  if (wrong.length + problems.length) throw new BuildError(formatProblems([...wrong, ...problems]))
+  const { js, where } = wrapModules(mods, order, { last: 'return ' + moduleVar(CLI_ENTRY) + '.runNative(HOST);' })
+  parseBundle(js, where)
+  return { js, version, modules: order }
+}
+
+/**
  * Steps 1 to 3 of spec 5.2, without the HTML: check the sources, order and wrap the modules, concatenate the CSS.
  * Returns { css, js, version, schema, realSchema, modules, unsure } and throws BuildError on any rule violation.
  * With `testNext` (rule B5) `version` and `schema` are the variant's and `realSchema` is the one in the sources.
@@ -1175,27 +1232,7 @@ export function bundleSources({ root = ROOT, testNext = false, keepComments = fa
   }
   if (problems.length) throw new BuildError(formatProblems(problems))
 
-  const lines = ['', '(function () {', "'use strict';"]
-  // { rel, first, count, lines }: which bundle lines hold which module's text, and (when the comments are left out)
-  // the source line of each of them
-  const where = []
-  const unsure = []
-  for (const rel of order) {
-    const lean = keepComments ? null : leanModule(mods.get(rel))
-    const mod = lean ? lean.mod : mods.get(rel)
-    if (lean && lean.unsure) unsure.push(lean.unsure)
-    if (register && rel === ENTRY) lines.push('// --test-next (rule B5): the test migration from the real schema', register)
-    // the two lines the bundler writes itself: they are what names the module in the built file
-    lines.push('// ' + rel, 'const ' + moduleVar(rel) + ' = (() => {')
-    const text = transformModule(mod)
-    if (text.head) lines.push(text.head)
-    const body = text.body.split('\n')
-    where.push({ rel, first: lines.length + 1, count: body.length, lines: lean ? lean.lines : null })
-    for (const line of body) lines.push(line)
-    lines.push('return {' + (mod.exports.length ? ' ' + mod.exports.map((e) => e.name).join(', ') + ' ' : '') + '};', '})();')
-  }
-  lines.push('})();', '')
-  const js = lines.join('\n')
+  const { js, where, unsure } = wrapModules(mods, order, { keepComments, before: register && { [ENTRY]: ['// --test-next (rule B5): the test migration from the real schema', register] } })
   const css = style.css
 
   // B3 on the final text (the per-file check above gives the line; this one is the rule itself).
@@ -1205,16 +1242,7 @@ export function bundleSources({ root = ROOT, testNext = false, keepComments = fa
   for (const m of css.matchAll(CSS_FORBIDDEN)) unsafe.push(cssProblem(m[0]))
   if (unsafe.length) throw new BuildError(unsafe)
 
-  // The bundle must at least parse. This catches anything the tokenizer misread, and syntax errors in the sources.
-  try {
-    new vm.Script(js, { filename: 'planfile-bundle' })
-  } catch (err) {
-    const m = /planfile-bundle:(\d+)/.exec(String(err && err.stack))
-    const line = m ? Number(m[1]) : 0
-    const seg = where.find((w) => line >= w.first && line < w.first + w.count)
-    const at = seg ? seg.rel + ':' + (seg.lines ? seg.lines[line - seg.first] : line - seg.first + 1) : 'bundle line ' + line
-    throw new BuildError(at + ': the bundled script does not parse: ' + (err && err.message))
-  }
+  parseBundle(js, where)
   return { css, js, version, schema, realSchema: real.schema, modules: order, unsure }
 }
 
@@ -1287,6 +1315,7 @@ export async function checkBuild({ root = ROOT, testNext = false, maxBytes = MAX
       while (first.html[i] === second.html[i]) i++
       problems.push('B1: two builds of the same sources differ (first at character ' + i + ')')
     }
+    if (isFile(root, CLI_ENTRY) && buildCli({ root }).js !== buildCli({ root }).js) problems.push('B1: two builds of the command-line tool differ')
     const bytes = Buffer.byteLength(first.html, 'utf8')
     if (!keepComments && bytes > maxBytes) problems.push('B4: the output is ' + bytes + ' bytes, above the limit of ' + maxBytes)
   } catch (err) {
@@ -1377,7 +1406,7 @@ function writeAtomic(file, text) {
 }
 
 function parseArgs(argv) {
-  const opts = { out: null, check: false, testNext: false, into: null, force: false, root: null, keepComments: false, help: false }
+  const opts = { out: null, check: false, testNext: false, into: null, force: false, root: null, keepComments: false, cli: false, help: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const value = () => {
@@ -1390,6 +1419,7 @@ function parseArgs(argv) {
     else if (arg === '--root') opts.root = value()
     else if (arg === '--check') opts.check = true
     else if (arg === '--test-next') opts.testNext = true
+    else if (arg === '--cli') opts.cli = true
     else if (arg === '--force') opts.force = true
     else if (arg === '--keep-comments') opts.keepComments = true
     else if (arg === '--help' || arg === '-h') opts.help = true
@@ -1397,6 +1427,7 @@ function parseArgs(argv) {
   }
   if (opts.check && opts.out !== null) throw new BuildError('--check writes nothing; it cannot be combined with --out')
   if (opts.into !== null && (opts.check || opts.out !== null)) throw new BuildError('--into changes an existing file; it cannot be combined with --out or --check')
+  if (opts.cli && (opts.check || opts.into !== null || opts.testNext || opts.keepComments)) throw new BuildError('--cli only goes with --out and --root')
   if (opts.force && opts.into === null) throw new BuildError('--force only goes with --into')
   return opts
 }
@@ -1427,6 +1458,13 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     if (opts.into !== null) {
       const res = await intoFile(resolve(opts.into), { root, testNext: opts.testNext, force: opts.force, keepComments: opts.keepComments })
       out(shown(res.file) + '  ' + (res.wrote ? 'app replaced: build ' + res.from + ' → ' + res.to : 'already has the app build ' + res.to + ': nothing written'))
+      return 0
+    }
+    if (opts.cli) {
+      const res = buildCli({ root })
+      const file = opts.out !== null ? resolve(opts.out) : join(root, 'dist', 'planfile-cli.js')
+      writeAtomic(file, res.js)
+      out(shown(file) + '  ' + Buffer.byteLength(res.js, 'utf8') + ' bytes  version ' + res.version)
       return 0
     }
     if (opts.check) {

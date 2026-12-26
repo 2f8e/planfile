@@ -23,6 +23,8 @@ const t = suite('m4-cli')
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CLI = join(ROOT, 'tools', 'planfile.mjs')
+// PLANFILE_TOOL=<path>: the same checks on the small program of a release (tools/native) in place of the one in Node
+const [TOOL, FIRST] = process.env.PLANFILE_TOOL ? [process.env.PLANFILE_TOOL, []] : [process.execPath, [CLI]]
 const DIR = mkdtempSync(join(tmpdir(), 'planfile-cli-'))
 process.on('exit', () => rmSync(DIR, { recursive: true, force: true }))
 
@@ -38,11 +40,11 @@ const tempFiles = (dir = DIR) => readdirSync(dir).filter((f) => f.endsWith('.tmp
 
 /** Run the real CLI in the temp directory. */
 function cli(...args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: DIR, encoding: 'utf8' })
+  const r = spawnSync(TOOL, [...FIRST, ...args], { cwd: DIR, encoding: 'utf8' })
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
 function cliWithInput(input, ...args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: DIR, encoding: 'utf8', input })
+  const r = spawnSync(TOOL, [...FIRST, ...args], { cwd: DIR, encoding: 'utf8', input })
   return { code: r.status, out: r.stdout, err: r.stderr }
 }
 const apply = (file, ops, ...more) => cli('apply', file, '--ops', JSON.stringify(ops), ...more)
@@ -159,7 +161,9 @@ write('next.html', next.html)
   t.ok(failed(cli('export', 'seed.html', '--json', '--md'), 2, /exactly one/), 'C2 export with both --json and --md is a usage error')
   t.ok(failed(cli('new', 'x.html', '--from', 'seed.html'), 2, /--name is required/), 'C2 new without --name is a usage error')
   t.ok(failed(cli('new', 'x.html', '--name', '  ', '--from', 'seed.html'), 2), 'C2 new with a blank name is a usage error')
-  t.ok(failed(cli('update-app', 'seed.html'), 2, /--from is required/), 'C2 update-app without --from is a usage error')
+  // the program brings its own app, so there it is a command that works
+  if (process.env.PLANFILE_TOOL) t.eq(cli('update-app', 'seed.html').code, 0, 'update-app without --from puts in the app of the program')
+  else t.ok(failed(cli('update-app', 'seed.html'), 2, /--from is required/), 'C2 update-app without --from is a usage error')
   t.ok(failed(cli('merge', 'seed.html'), 2), 'C2 merge with one file is a usage error')
   t.ok(failed(cli('git-merge', 'seed.html', 'seed.html'), 2), 'C2 git-merge with two files is a usage error')
   t.ok(!existsSync(p('x.html')), 'C2 a usage error creates no file')
@@ -440,7 +444,7 @@ let shipId = null
   const seen = new Set()
   const timer = setInterval(() => seen.add(read('big.html')), 1)
   const done = await new Promise((res) => {
-    const child = spawn(process.execPath, [CLI, 'apply', 'big.html', '--ops', '@big-ops.json'], { cwd: DIR, stdio: 'ignore' })
+    const child = spawn(TOOL, [...FIRST, 'apply', 'big.html', '--ops', '@big-ops.json'], { cwd: DIR, stdio: 'ignore' })
     child.on('close', res)
   })
   clearInterval(timer)

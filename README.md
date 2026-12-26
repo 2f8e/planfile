@@ -74,13 +74,28 @@ The browser's own file picker cannot be driven by a script. `docs/MANUAL-TEST.md
 
 ## Command-line tool
 
+`planfile` does from a terminal what you do on the board. It is one small program, for Linux, macOS and Windows, that needs nothing installed: take the one for your system from the [latest release](https://github.com/2f8e/planfile/releases/latest).
+
+```sh
+planfile new plan.html --name "My plan"
+planfile boards plan.html --add Website --starter          # with the lists To do, Doing and Done
+planfile add plan.html "About page" --due +3d --check "Find a photo"
+planfile done plan.html 1                                  # a card by its number, or by its title
+planfile show plan.html
+planfile help                                              # everything else
+```
+
+You can use it while the file is open in the browser: the page takes the change over. Scripts and AI assistants can use it too, and every Planfile file has a note at its top that tells them how.
+
+In this repository the same tool runs in Node:
+
 ```sh
 node tools/planfile.mjs new plan.html --name "My plan"     # a new workspace file, with the app from dist/planfile.html
 node tools/planfile.mjs apply plan.html --ops '[{"op":"create","type":"board","fields":{"name":"Sprint"}}]'
 node tools/planfile.mjs info plan.html                     # header, app build, record counts, problems
 ```
 
-The other commands are `validate`, `list`, `get`, `merge`, `git-merge`, `update-app` and `export`. `docs/AGENTS.md` describes all of them, and how to edit a workspace file by hand safely.
+`docs/AGENTS.md` describes all commands, and how to edit a workspace file by hand safely.
 
 ## Repository layout
 
@@ -92,10 +107,12 @@ src/core/              pure logic, runs in Node and in the browser: stamps, ids,
 src/platform/          browser APIs: the file engine, drafts, snapshots, remembered file handles, WebDAV, cloud storage
 src/app/               boot (main.js) and the workbench (workbench.js), the Diagnostics screen
 src/app/board/         the board: one module per part of the interface, and the actions each of them writes with
+src/cli/               what the command-line tool does
 src/css/               styles, joined in the order given by order.txt
 tools/build.mjs        the build
 tools/test.mjs         the test runner
-tools/planfile.mjs     the command-line tool
+tools/planfile.mjs     the command-line tool in Node
+tools/native/          the command-line tool as one program for each system (Rust)
 tools/release-notes.mjs  the text of a release, out of CHANGELOG.md
 tools/screenshots.mjs  makes the pictures and the page in docs/screenshots
 tests/unit/            Node tests of src/core, the build, the command-line tool and the board's actions
@@ -237,7 +254,7 @@ A version is numbered by when it came out: **year.month.release**. `2026.12.1` i
 
 ### Publishing one
 
-To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
+To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and the programs of the command-line tool, and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
 
 ## What the tests do not prove
 
