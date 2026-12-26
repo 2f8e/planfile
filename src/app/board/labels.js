@@ -1,5 +1,6 @@
-// Labels (docs/BOARD.md): the picker that ticks labels on a card, and the editor of the workspace's labels. Both are
-// one popover with two panes that swap in place: the list (a search field, one coloured row per label, "Create a
+// Labels (docs/BOARD.md): the picker that ticks labels on a card, a popover, and the page of Settings that edits the
+// labels of the workspace. Both are made of two panes that swap in place:
+// the list (a search field, one coloured row per label, "Create a
 // new label") and the editor (name, the nine colours of the registry, Save, Delete).
 //
 // The store is the only source of truth (rule 2). The popover keeps ids and what is being typed, nothing else: after
@@ -7,7 +8,7 @@
 // left alone. A row is an element that lives as long as its label, so the focus and the search text survive every
 // repaint. A label renamed or deleted elsewhere changes in place; a card deleted elsewhere closes the popover.
 //
-// On a read-only workspace the hooks do nothing: there is nothing here that does not write.
+// On a read-only workspace the picker does not open, and the page only shows the labels.
 import { cardsWithLabel, createLabel, deleteLabel, editLabel, freeColor, setCardLabel } from './actions-labels.js'
 import { button, fill, h, icon } from './dom.js'
 import { cut } from './text.js'
@@ -99,7 +100,7 @@ export function openPicker(ctx, anchorEl, opts, build) {
 export function pickerHead(name, text, onBack, onClose) {
   const title = h('h2', { class: 'pf-picker-title', test: name + '-title' }, text)
   const back = button('', { class: 'pf-icon-btn', test: name + '-back', icon: 'left', label: 'Back', hidden: true, onclick: onBack })
-  const close = button('', { class: 'pf-icon-btn', test: name + '-close', icon: 'x', label: 'Close', onclick: onClose })
+  const close = onClose && button('', { class: 'pf-icon-btn', test: name + '-close', icon: 'x', label: 'Close', onclick: () => onClose() })
   // The arrow keys do nothing up here: the popover would walk them through controls that are not on screen.
   const quiet = (event) => {
     if (isArrow(event)) event.stopPropagation()
@@ -142,7 +143,7 @@ export function mountLabels(ctx) {
   function makeRow(id) {
     const row = { id, rec: null, on: null }
     row.name = h('span', { class: 'pf-lab-name', test: 'label-name' })
-    row.bar = h('button', { type: 'button', class: 'pf-lab-bar', test: view.cardId ? 'label-toggle' : 'label-open', onclick: () => (view.cardId ? toggle(id) : openEditor(id)) }, row.name, h('span', { class: 'pf-lab-mark' }, icon(view.cardId ? 'check' : 'pen')))
+    row.bar = view.still ? h('div', { class: 'pf-lab-bar', test: 'label-still' }, row.name) : h('button', { type: 'button', class: 'pf-lab-bar', test: view.cardId ? 'label-toggle' : 'label-open', onclick: () => (view.cardId ? toggle(id) : openEditor(id)) }, row.name, h('span', { class: 'pf-lab-mark' }, icon(view.cardId ? 'check' : 'pen')))
     // With a card, the row ticks and the pencil edits; without one the whole row edits.
     row.pen = view.cardId ? button('', { class: 'pf-icon-btn', test: 'label-edit', icon: 'pen', onclick: () => openEditor(id) }) : null
     row.el = h('li', { class: 'pf-lab-row', test: 'label-row', id }, row.bar, row.pen)
@@ -153,10 +154,11 @@ export function mountLabels(ctx) {
     const name = store.value(label, 'name') || ''
     row.rec = label
     row.on = on
-    row.name.textContent = name
+    row.name.textContent = view.still ? name || spoken(label) : name
     row.bar.setAttribute('data-color', store.value(label, 'color'))
-    row.bar.setAttribute('aria-label', view.cardId ? spoken(label) : 'Edit the label ' + spoken(label))
     row.bar.title = name
+    if (view.still) return
+    row.bar.setAttribute('aria-label', view.cardId ? spoken(label) : 'Edit the label ' + spoken(label))
     if (view.cardId) {
       row.bar.setAttribute('aria-pressed', String(on))
       row.pen.setAttribute('aria-label', 'Edit the label ' + spoken(label))
@@ -219,7 +221,7 @@ export function mountLabels(ctx) {
 
   /** The arrow keys in the list: up and down through the search field, the rows and "Create a new label"; sideways between a row and its pencil. */
   function listKeys(event) {
-    if (!isArrow(event)) return
+    if (!isArrow(event) || view.still) return // a list that is only shown has nothing to go through
     event.stopPropagation()
     const key = event.key
     const el = document.activeElement
@@ -293,6 +295,7 @@ export function mountLabels(ctx) {
 
   /** Open the editor in place: on the label `id`, or empty (null) for a new one that starts with the search text as its name. */
   function openEditor(id) {
+    if (view.still) return
     const label = labelOf(id)
     if (id && !label) return
     const e = { id: label ? label.id : null, rec: label, color: label ? store.value(label, 'color') : freeColor(store), touched: { name: false, color: false } }
@@ -322,6 +325,8 @@ export function mountLabels(ctx) {
     paintEditor()
     view.head.title.textContent = label ? 'Edit label' : 'New label'
     view.head.back.hidden = false
+    view.head.el.hidden = false
+    if (!view.cardId) view.offEscape = ctx.layers.onEscape(() => closeEditor(view.edit.id, true)) // in Settings Escape leaves the editor; the next one closes the window
     view.listPane.hidden = true
     view.editPane.hidden = false
     fit()
@@ -329,15 +334,22 @@ export function mountLabels(ctx) {
     e.name.select()
   }
 
-  /** Back to the list. The focus goes to the row of the label `focusId`, to its pencil when it was only looked at, else to the search field. */
-  function closeEditor(focusId, onPen) {
+  function showList() {
     view.edit = null
     view.mode = 'list'
+    if (view.offEscape) view.offEscape()
+    view.offEscape = null
     fill(view.editPane)
     view.head.title.textContent = view.title
     view.head.back.hidden = true
+    view.head.el.hidden = !view.cardId // the page of Settings has a title of its own
     view.editPane.hidden = true
     view.listPane.hidden = false
+  }
+
+  /** Back to the list. The focus goes to the row of the label `focusId`, to its pencil when it was only looked at, else to the search field. */
+  function closeEditor(focusId, onPen) {
+    showList()
     refresh()
     if (!view) return
     const row = focusId ? view.rows.get(focusId) : null
@@ -422,26 +434,46 @@ export function mountLabels(ctx) {
     fit(painted === true)
   }
 
+  /** What stands in `pop`: the list and the editor. `cardId` is the card whose labels are ticked, or null in Settings. */
+  function make(pop, cardId, title) {
+    const next = { pop, cardId, title, still: ctx.frozen(), mode: 'list', edit: null, rows: new Map(), height: 0, offEscape: null }
+    next.head = pickerHead('label', title, () => closeEditor(view.edit.id, true), cardId ? () => pop.close(true) : null)
+    next.search = h('input', { class: 'pf-input', test: 'label-search', type: 'text', placeholder: 'Search labels', 'aria-label': 'Search labels', autocomplete: 'off', oninput: refresh, onkeydown: searchKeys })
+    next.list = h('ul', { class: 'pf-lab-list', test: 'label-list' })
+    next.none = h('p', { class: 'pf-picker-note', test: 'label-none', hidden: true })
+    next.create = button('Create a new label', { class: 'pf-btn pf-lab-create', test: 'label-create', icon: 'plus', hidden: next.still, onclick: () => openEditor(null) })
+    next.listPane = h('div', { class: 'pf-picker-pane', test: 'label-list-pane', onkeydown: listKeys }, next.search, next.list, next.none, next.create)
+    next.editPane = h('div', { class: 'pf-picker-pane', test: 'label-editor', hidden: true, onkeydown: editorKeys })
+    pop.box.append(next.head.el, next.listPane, next.editPane)
+    return next
+  }
+
   function open(cardId, anchorEl) {
-    if (ctx.frozen() || !anchorEl || (cardId !== null && !cardOf(cardId))) return
-    const title = cardId ? 'Labels' : 'Edit labels'
-    const opened = openPicker(ctx, anchorEl, { test: 'label-picker', label: title, card: cardId, focus: '[data-test="label-search"]' }, (pop) => {
-      const next = { pop, cardId, title, mode: 'list', edit: null, rows: new Map(), height: 0 }
-      next.head = pickerHead('label', title, () => closeEditor(view.edit.id, true), () => pop.close(true))
-      next.search = h('input', { class: 'pf-input', test: 'label-search', type: 'text', placeholder: 'Search labels', 'aria-label': 'Search labels', autocomplete: 'off', oninput: refresh, onkeydown: searchKeys })
-      next.list = h('ul', { class: 'pf-lab-list', test: 'label-list' })
-      next.none = h('p', { class: 'pf-picker-note', test: 'label-none', hidden: true })
-      next.create = button('Create a new label', { class: 'pf-btn pf-lab-create', test: 'label-create', icon: 'plus', onclick: () => openEditor(null) })
-      next.listPane = h('div', { class: 'pf-picker-pane', test: 'label-list-pane', onkeydown: listKeys }, next.search, next.list, next.none, next.create)
-      next.editPane = h('div', { class: 'pf-picker-pane', test: 'label-editor', hidden: true, onkeydown: editorKeys })
-      pop.box.append(next.head.el, next.listPane, next.editPane)
-      view = next
-      paintList(cardId ? cardOf(cardId) : null)
+    if (ctx.frozen() || !anchorEl || !cardOf(cardId)) return
+    const opened = openPicker(ctx, anchorEl, { test: 'label-picker', label: 'Labels', card: cardId, focus: '[data-test="label-search"]' }, (pop) => {
+      view = make(pop, cardId, 'Labels')
+      paintList(cardOf(cardId))
     })
     if (opened) fit()
   }
 
+  /** The page "Labels" of Settings (settingstabs.js): the same list and editor, on a page in place of a popover. */
+  function labelsPage(tools) {
+    const box = h('div', { class: 'pf-picker pf-lab-page', test: 'labels-page' })
+    const mine = make({ box, isOpen: tools.isOpen, room: () => 0, place() {}, close() {} }, null, 'Labels')
+    mine.head.el.hidden = true
+    return {
+      kids: box,
+      draw: () => refresh(),
+      show: () => void (view = mine),
+      hide() {
+        if (view === mine && mine.edit) showList()
+        view = null
+      },
+    }
+  }
+
   ctx.hooks.labelPicker = (cardId, anchorEl) => open(cardId, anchorEl)
-  ctx.hooks.editLabels = (anchorEl) => open(null, anchorEl)
+  ctx.hooks.labelsPage = labelsPage
   ctx.onPaint(() => refresh(true))
 }

@@ -136,8 +136,9 @@ const GALLERY = [
       for (const title of ['Write the pricing page', 'Book the photographer', 'Navigation with the keyboard']) await tile(page, title).click({ modifiers: ['Control'] })
     }],
   ]],
-  ['Members, templates and the archive', 'Who works on it, cards to start from, and where finished cards go.', [
-    ['members', 'The members of the workspace', TALL, click('app-menu', 'menu-members')],
+  ['Members, labels, templates and the archive', 'Who works on it, how cards are marked, what they start from, and where finished ones go.', [
+    ['members', 'The members of the workspace', TALL, click('app-menu', 'menu-settings', 'set-tab-members')],
+    ['labels', 'The labels of the workspace', TALL, click('app-menu', 'menu-settings', 'set-tab-labels')],
     ['templates', 'The templates a new card can be made from', TALL, async (page) => {
       await page.locator(q('list-column'), { hasText: 'Book the photographer' }).locator(q('template-open')).click()
     }],
@@ -149,6 +150,7 @@ const GALLERY = [
   ]],
   ['Settings and shortcuts', 'Settings has a tab for each area. The board can be used with the keyboard alone.', [
     ['settings', 'Settings, at the tab with the version and updates', TALL, settings('about')],
+    ['menu', 'The menu of the board', TALL, click('app-menu')],
     ['shortcuts', 'The list of keyboard shortcuts', TALL, click('app-menu', 'menu-shortcuts')],
   ]],
   ['On a phone', 'One list at a time; a long press picks a card up.', [

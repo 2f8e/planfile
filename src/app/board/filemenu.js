@@ -13,7 +13,6 @@ import { fileBar } from './filebar.js'
 import { cloudStep } from './filecloud.js'
 import { mountSheets } from './filesheets.js'
 import { closedName, errorWords, fileWords, leftBehind, menuRows, notices, placeName, statusWords, unsavedFate } from './filewords.js'
-import { menuLabel } from './popover.js'
 import { fieldDef } from '../../core/registry.js'
 
 /** While the menu is open, "Saved 2 minutes ago" is brought up to date this often (ms). */
@@ -126,8 +125,10 @@ export function mountFileMenu(ctx) {
     'save-as': () => enter('save-as'),
     open: () => (unsavedFate(bar.env()) === 'park' ? enter('open') : openOther()),
     create: () => enter('create'),
-    cloud: () => enter('cloud'),
-    server: () => enter('server'),
+    connections: () => {
+      shut(true)
+      ctx.hooks.openSettings('connections')
+    },
     leave: () => {
       const now = bar.env()
       const where = now.server.at ? now.server.at.host : 'the file in the cloud'
@@ -154,22 +155,10 @@ export function mountFileMenu(ctx) {
       shut(true)
       sheets.merge()
     },
-    snapshots: () => {
-      shut(true)
-      sheets.snapshots()
-    },
-    update: () => {
-      shut(true)
-      ctx.hooks.openAbout()
-    },
-    journal: () => {
-      shut(true)
-      sheets.journal()
-    },
-    problems: () => {
-      shut(false)
-      if (typeof ctx.showDiagnostics === 'function') ctx.showDiagnostics(true)
-    },
+  }
+  const details = () => {
+    shut(false)
+    ctx.showDiagnostics(true)
   }
 
   // ---- the steps: a second look before something that cannot simply be undone ----
@@ -368,7 +357,7 @@ export function mountFileMenu(ctx) {
     offEscape = null
     if (!menu) return
     draw()
-    const row = refocus && rowEls.get(from)
+    const row = refocus && (rowEls.get(from) || rowEls.get('connections')) // the forms of Settings are steps without a row
     if (row && row.el.isConnected) row.el.focus()
   }
 
@@ -380,7 +369,6 @@ export function mountFileMenu(ctx) {
   const head = h('div', { class: 'pf-fm-status', test: 'fm-status', role: 'status' }, headIcon, h('div', { class: 'pf-fm-status-main' }, headTitle, headText))
   const notesEl = h('div', { class: 'pf-fm-notes', test: 'fm-notes' })
   const rowsEl = h('div', { class: 'pf-fm-rows' })
-  const moreLabel = menuLabel('More')
   const whyEl = h('p', { class: 'pf-fm-why', test: 'fm-why', role: 'status' })
   const descEl = h('div', { hidden: true })
 
@@ -394,7 +382,7 @@ export function mountFileMenu(ctx) {
         'div',
         { class: 'pf-fm-note-main' },
         h('p', { class: 'pf-fm-note-text' }, h('strong', null, notice.title), ' ', notice.text),
-        keys.length > 0 && h('div', { class: 'pf-fm-actions' }, keys.map((key) => button(bar.buttons[key], { class: 'pf-btn', test: 'fm-note-' + key, onclick: () => (key === 'details' ? ACT.problems() : bar.run(key, notice.name)) }))),
+        keys.length > 0 && h('div', { class: 'pf-fm-actions' }, keys.map((key) => button(bar.buttons[key], { class: 'pf-btn', test: 'fm-note-' + key, onclick: () => (key === 'details' ? details() : bar.run(key, notice.name)) }))),
       ),
     )
   }
@@ -405,7 +393,6 @@ export function mountFileMenu(ctx) {
       { type: 'button', class: 'pf-menu-item pf-fm-row', test: 'fm-' + row.id, 'data-row': row.id, 'aria-disabled': row.off ? 'true' : null, title: row.off, onclick: () => pick(row.id) },
       icon(row.icon),
       h('span', { class: 'pf-menu-label' }, row.label),
-      row.badge && h('span', { class: 'pf-fm-badge', test: 'fm-badge' }, row.badge),
       row.hint && h('span', { class: 'pf-fm-hint' }, row.hint),
     )
     if (row.off) el.setAttribute('aria-describedby', 'pf-fm-why-' + row.id)
@@ -464,12 +451,7 @@ export function mountFileMenu(ctx) {
     rowsNow = menuRows(now)
     const kids = []
     const descs = []
-    let inMore = false
     for (const row of rowsNow) {
-      if (row.more && !inMore) {
-        inMore = true
-        kids.push(moreLabel)
-      }
       kids.push(cached(rowEls, row.id, JSON.stringify(row), () => rowEl(row)))
       if (row.off) {
         const desc = h('span', null, 'Not available. ' + row.off)
@@ -532,13 +514,14 @@ export function mountFileMenu(ctx) {
   bar.watch(draw)
   planfile.on('change', draw)
   planfile.on('conflict', draw)
-  bar.openers.journal = () => sheets.journal()
+  bar.openers.journal = () => ctx.hooks.openSettings('history')
   bar.openers.server = () => {
     if (!menu) openMenu()
     if (menu) enter('server')
   }
   bar.openers.update = () => ctx.hooks.openAbout()
-  ctx.hooks.updater = sheets.updater // a part of Settings, not a window
+  ctx.hooks.updater = sheets.updater // two pages of Settings, not windows
+  ctx.hooks.historyPage = sheets.historyPage
   bar.openers.cloud = () => {
     if (!menu) openMenu()
     if (menu) enter('cloud')

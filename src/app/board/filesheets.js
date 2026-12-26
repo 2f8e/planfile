@@ -1,7 +1,8 @@
-// The sheets the file menu opens (docs/BOARD.md, "the file is the product's special trait"): snapshots, the
-// conflict journal and merging another file; and the part of Settings that updates the app. Each says in plain words what the engine will do
-// before it is asked to, and what it did afterwards (docs/API.md 5.5, 5.7, 5.8). The store and the file can change
-// underneath an open sheet: every sheet listens and redraws, and survives what it shows going away.
+// What the file menu and Settings show of the file (docs/BOARD.md, "the file is the product's special trait"): the
+// sheet that merges another file, and two pages of Settings: the history (the conflict journal and the snapshots) and
+// the update of the app. Each says in plain words what the engine will do before it is asked to, and what it did
+// afterwards (docs/API.md 5.5, 5.7, 5.8). The store and the file can change underneath: everything here listens and
+// redraws, and survives what it shows going away.
 import { bringBack, canPutBack, holdsValue, putBack } from './actions-file.js'
 import { button, fill, h, icon } from './dom.js'
 import { ago, buildWords, closedName, compareBuilds, count, errorWords, fileWords, journalWords, mergeWords, moment, snapshotWords, timeWords, whyNoUpdate } from './filewords.js'
@@ -49,7 +50,7 @@ export function keepFocus(root, redraw) {
   const item = inside ? inside.closest('[data-id]') : null
   const id = item && root.contains(item) ? item.getAttribute('data-id') : null
   redraw()
-  if (!inside || inside.isConnected) return
+  if (!inside || inside.isConnected || root.contains(document.activeElement)) return // still there, or the redraw saw to it itself
   const scope = id === null ? root : Array.from(root.querySelectorAll('[data-id]')).find((el) => el.getAttribute('data-id') === id)
   const next = scope && test ? scope.querySelector('[data-test="' + test + '"]') : null
   if (next) next.focus()
@@ -62,8 +63,8 @@ const timeEl = (at, text) => h('time', { datetime: at.datetime, title: at.exact 
 const failure = (err, op, what) => errorWords(err, op) || 'Could not ' + what + (err && err.message ? ': ' + err.message + '.' : '.')
 
 /**
- * The sheets of the file menu for the board `ctx`; `bar` is its file bar (src/app/board/filebar.js).
- * → { snapshots(), journal(), merge() }: each opens its sheet; and updater(tools), a part of Settings.
+ * For the board `ctx`; `bar` is its file bar (src/app/board/filebar.js).
+ * → { merge(), which opens its sheet; updater(tools) and historyPage(tools), pages of Settings (settingstabs.js) }
  */
 export function mountSheets(ctx, bar) {
   const { planfile, store, layers } = ctx
@@ -71,18 +72,18 @@ export function mountSheets(ctx, bar) {
 
   // ---- snapshots ----
 
-  function snapshots() {
-    const offs = []
-    let open = true
+  function snapshotsPart(tools) {
+    let offs = []
+    let open = false // whether it is on screen
     let list = null // null: still being read
     let sig = ''
     let picked = null // the id of the snapshot whose "Restore" was pressed
     let failed = ''
     let busy = false
-    let root = null
-    let alertEl = null
-    let listEl = null
-    let emptyEl = null
+    const alertEl = h('p', { class: 'pf-fs-alert', test: 'snap-error', role: 'alert', hidden: true })
+    const listEl = h('ul', { class: 'pf-fs-list', test: 'snap-list', hidden: true })
+    const emptyEl = h('p', { class: 'pf-fs-empty', test: 'snap-empty' })
+    const noteEl = para('This page can only show this workspace, so a copy cannot be restored here.', 'snap-note')
     let lastSaved = file.status.lastSavedAt
 
     function restored(n, when) {
@@ -95,8 +96,7 @@ export function mountSheets(ctx, bar) {
       busy = true
       try {
         const n = await file.restoreSnapshot(snap.id)
-        sheet.close()
-        restored(n, when)
+        tools.leave(() => restored(n, when))
       } catch (err) {
         failed = failure(err, 'snapshot', 'restore that copy')
         picked = null
@@ -123,7 +123,7 @@ export function mountSheets(ctx, bar) {
             onclick: () => {
               picked = snap.id
               failed = ''
-              draw()
+              tools.redraw()
               const goBtn = listEl.querySelector('[data-test="snap-go"]')
               if (goBtn) goBtn.focus()
             },
@@ -142,7 +142,7 @@ export function mountSheets(ctx, bar) {
                 test: 'snap-cancel',
                 onclick: () => {
                   picked = null
-                  draw()
+                  tools.redraw()
                   const again = Array.from(listEl.querySelectorAll('[data-test="snap-item"]')).find((el) => el.getAttribute('data-id') === String(snap.id))
                   const pick = again && again.querySelector('[data-test="snap-pick"]')
                   if (pick) pick.focus()
@@ -154,16 +154,14 @@ export function mountSheets(ctx, bar) {
     }
 
     function draw() {
-      if (!open || !root) return
-      keepFocus(root, () => {
-        const frozen = ctx.frozen()
-        alertEl.hidden = !failed
-        alertEl.textContent = failed
-        emptyEl.hidden = list !== null && list.length > 0
-        emptyEl.textContent = list === null ? 'Looking for snapshots\u2026' : frozen ? 'No snapshots of this workspace are kept in this browser.' : bar.env().storageOff ? 'No snapshots. This browser is refusing Planfile some of its storage, so it may not be able to keep any.' : 'No snapshots yet. The first one is kept when Planfile first saves into the file.'
-        listEl.hidden = list === null || list.length === 0
-        fill(listEl, (list || []).map((snap) => itemEl(snap, frozen)))
-      })
+      const frozen = ctx.frozen()
+      noteEl.hidden = !frozen
+      alertEl.hidden = !failed
+      alertEl.textContent = failed
+      emptyEl.hidden = list !== null && list.length > 0
+      emptyEl.textContent = list === null ? 'Looking for snapshots\u2026' : frozen ? 'No snapshots of this workspace are kept in this browser.' : bar.env().storageOff ? 'No snapshots. This browser is refusing Planfile some of its storage, so it may not be able to keep any.' : 'No snapshots yet. The first one is kept when Planfile first saves into the file.'
+      listEl.hidden = list === null || list.length === 0
+      fill(listEl, (list || []).map((snap) => itemEl(snap, frozen)))
     }
 
     /** Read the list again; redraw when it changed (or when `force`). */
@@ -180,59 +178,41 @@ export function mountSheets(ctx, bar) {
       list = next
       sig = nextSig
       if (picked !== null && !list.some((snap) => snap.id === picked)) picked = null
-      if (changed || force) draw()
+      if (changed || force) tools.redraw()
     }
 
-    const sheet = layers.sheet(
-      (body, close) => {
-        root = body
-        const main = sheetFrame(body, close, 'Snapshots')
-        alertEl = h('p', { class: 'pf-fs-alert', test: 'snap-error', role: 'alert', hidden: true })
-        listEl = h('ul', { class: 'pf-fs-list', test: 'snap-list', hidden: true })
-        emptyEl = h('p', { class: 'pf-fs-empty', test: 'snap-empty' })
-        fill(
-          main,
-          para('Planfile keeps copies of this workspace in this browser while you work: when it saves (one every ten minutes at most), and just before a merge, an app update or an overwrite. The newest 20 are kept. They are in this browser, not in the file.', 'snap-intro'),
-          ctx.frozen() && para('This page can only show this workspace, so a copy cannot be restored here.', 'snap-note'),
-          alertEl,
-          listEl,
-          emptyEl,
-        )
+    return {
+      el: h('section', { test: 'history-snapshots' }, h('h4', { class: 'pf-set-head' }, 'Snapshots'), para('Planfile keeps copies of this workspace in this browser while you work: when it saves (one every ten minutes at most), and just before a merge, an app update or an overwrite. The newest 20 are kept. They are in this browser, not in the file.', 'snap-intro'), noteEl, alertEl, listEl, emptyEl),
+      draw,
+      show() {
+        open = true
+        offs = [
+          planfile.on('status', (st) => {
+            if (st.lastSavedAt === lastSaved) return
+            lastSaved = st.lastSavedAt
+            load(false)
+          }),
+          planfile.on('change', () => void load(false)),
+        ]
+        load(true)
       },
-      {
-        test: 'snap-sheet',
-        label: 'Snapshots',
-        onClose: () => {
-          open = false
-          for (const off of offs) off()
-        },
+      hide() {
+        open = false
+        for (const off of offs) off()
       },
-    )
-    offs.push(
-      planfile.on('status', (st) => {
-        if (st.lastSavedAt === lastSaved) return
-        lastSaved = st.lastSavedAt
-        load(false)
-      }),
-      planfile.on('change', () => void load(false)),
-    )
-    draw()
-    load(true)
-    return sheet
+    }
   }
 
   // ---- the conflict journal ----
 
-  function journal() {
-    const offs = []
+  function journalPart(tools) {
+    let offs = []
     const keys = new WeakMap() // journal entry → the data-id of its row
     const shown = new WeakSet() // entries whose lost value is shown in full
     let nextKey = 1
-    let open = true
     let pending = false
-    let root = null
-    let listEl = null
-    let emptyEl = null
+    const listEl = h('ul', { class: 'pf-fs-list', test: 'jr-list', hidden: true })
+    const emptyEl = h('p', { class: 'pf-fs-empty', test: 'jr-empty' }, 'Nothing of yours has been replaced since this page was opened.')
 
     function selectAll(node) {
       const range = document.createRange()
@@ -249,7 +229,7 @@ export function mountSheets(ctx, bar) {
       } catch (err) {
         // the browser does not let the page write to the clipboard: show the whole value, selected, to be copied by hand
         shown.add(entry)
-        draw()
+        tools.redraw()
         const row = Array.from(listEl.children).find((el) => el.getAttribute('data-id') === keys.get(entry))
         const block = row && row.querySelector('[data-test="jr-mine"]')
         if (block) selectAll(block)
@@ -288,14 +268,11 @@ export function mountSheets(ctx, bar) {
     }
 
     function draw() {
-      if (!open || !root) return
-      keepFocus(root, () => {
-        const entries = planfile.journal.slice().reverse()
-        const frozen = ctx.frozen()
-        emptyEl.hidden = entries.length > 0
-        listEl.hidden = entries.length === 0
-        fill(listEl, entries.map((entry) => itemEl(entry, frozen)))
-      })
+      const entries = planfile.journal.slice().reverse()
+      const frozen = ctx.frozen()
+      emptyEl.hidden = entries.length > 0
+      listEl.hidden = entries.length === 0
+      fill(listEl, entries.map((entry) => itemEl(entry, frozen)))
     }
 
     /** The entries of one merge arrive one by one, just before its change event: they are drawn together. */
@@ -304,32 +281,30 @@ export function mountSheets(ctx, bar) {
       pending = true
       Promise.resolve().then(() => {
         pending = false
-        draw()
+        if (offs.length) tools.redraw()
       })
     }
 
-    const sheet = layers.sheet(
-      (body, close) => {
-        root = body
-        const main = sheetFrame(body, close, 'Conflict journal')
-        listEl = h('ul', { class: 'pf-fs-list', test: 'jr-list', hidden: true })
-        emptyEl = h('p', { class: 'pf-fs-empty', test: 'jr-empty' }, 'Nothing of yours has been replaced since this page was opened.')
-        fill(main, para('When two copies of this workspace are joined and both changed the same thing, the later change wins. What lost is listed here, newest first, so that you can get it back. The list lasts until this page is reloaded.', 'jr-intro'), listEl, emptyEl)
+    return {
+      el: h('section', { test: 'history-journal' }, h('h4', { class: 'pf-set-head' }, 'Conflict journal'), para('When two copies of this workspace are joined and both changed the same thing, the later change wins. What lost is listed here, newest first, so that you can get it back. The list lasts until this page is reloaded.', 'jr-intro'), listEl, emptyEl),
+      draw,
+      show() {
+        offs = [planfile.on('conflict', soon)]
+        bar.journalShown(true)
       },
-      {
-        test: 'jr-sheet',
-        label: 'Conflict journal',
-        onClose: () => {
-          open = false
-          bar.journalShown(false)
-          for (const off of offs) off()
-        },
+      hide() {
+        for (const off of offs) off()
+        offs = []
+        bar.journalShown(false)
       },
-    )
-    offs.push(planfile.on('conflict', soon), planfile.on('change', soon))
-    bar.journalShown(true)
-    draw()
-    return sheet
+    }
+  }
+
+  /** The page "History" of Settings (settingstabs.js): the journal, which is short or empty, above the snapshots. */
+  function historyPage(tools) {
+    const parts = [journalPart(tools), snapshotsPart(tools)]
+    const each = (what) => () => parts.forEach((part) => part[what]())
+    return { kids: parts.map((part) => part.el), draw: each('draw'), show: each('show'), hide: each('hide') }
   }
 
   // ---- merging another file ----
@@ -387,14 +362,14 @@ export function mountSheets(ctx, bar) {
             'div',
             { class: 'pf-fs-callout', test: 'merge-conflicts' },
             para(count(w.conflicts, 'value') + ' this page held ' + (w.conflicts === 1 ? 'was' : 'were') + ' replaced by ' + (w.conflicts === 1 ? 'a later one' : 'later ones') + ' from the merged file. The conflict journal lists ' + (w.conflicts === 1 ? 'it' : 'them') + ', and lets you get ' + (w.conflicts === 1 ? 'it' : 'them') + ' back.'),
-            button('Open the conflict journal', { class: 'pf-btn', test: 'merge-journal', icon: 'text', onclick: journal }),
+            button('Open the conflict journal', { class: 'pf-btn', test: 'merge-journal', icon: 'text', onclick: () => ctx.hooks.openSettings('history') }),
           ),
         !(w.nothing && !lines.length) &&
           h(
             'div',
             { class: 'pf-fs-callout', test: 'merge-undo-note' },
             para(bar.env().storageOff ? 'A merge cannot be taken back with Undo. The workspace as it was just before should be among the snapshots, but this browser may have refused to keep it.' : 'A merge cannot be taken back with Undo. The workspace as it was just before is kept as a snapshot: restoring that is the way back.'),
-            button('Open the snapshots', { class: 'pf-btn', test: 'merge-snapshots', icon: 'history', onclick: snapshots }),
+            button('Open the snapshots', { class: 'pf-btn', test: 'merge-snapshots', icon: 'history', onclick: () => ctx.hooks.openSettings('history') }),
           ),
         h(
           'div',
@@ -543,5 +518,5 @@ export function mountSheets(ctx, bar) {
     return { kids: [state, h('label', { class: 'pf-check pf-set-check' }, auto, h('span', null, 'Look for a new version twice a day. This asks github.com and sends nothing about your work.')), from], draw }
   }
 
-  return { snapshots, journal, merge, updater }
+  return { merge, updater, historyPage }
 }

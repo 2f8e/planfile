@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distText, fileWith, launch, openApp } from '../lib/browser.mjs'
+import { distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
 import { fakeCloud } from '../lib/cloud.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -51,9 +51,7 @@ async function device(cloud, url = plan) {
   return openApp(ctx, url, { view: 'board', init: NO_PICKERS })
 }
 async function form(page, service) {
-  await page.click(q('file-chip'))
-  await page.click(q('fm-cloud'))
-  await page.click(q('fm-cloud-' + service))
+  await toStore(page, service)
 }
 /** The whole sign-in, as a person does it; ends at the list of files. */
 async function signIn(page, cloud, service) {

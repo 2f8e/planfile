@@ -682,15 +682,15 @@ async function legMembers() {
   // ---- "Manage members…": the sheet ----
   await k.to('member-manage', null, 'ArrowDown', 12)
   await k.press('Enter')
-  await opened(k, 'the sheet "Members" ("Manage members…" of the picker)', 'members-sheet', 'members-name', 'dialog', 'Members')
-  await shot(page, 'keys-members-sheet')
-  await trap(k, 'the sheet "Members"', 'members-sheet')
+  await opened(k, 'the sheet "Members" ("Manage members…" of the picker)', 'settings', 'set-tab-members', 'dialog', 'Settings')
+  await shot(page, 'keys-settings')
+  await trap(k, 'the sheet "Members"', 'settings')
 
   // rename and recolour: the pencil of a row, the name, the colours (a radio group: the arrow keys), Save
   await k.to('members-edit', bob)
   await k.press('Enter')
   await k.held('Enter on the pencil of a member', 'members-name', bob)
-  t.eq([await X(page, 'told', 'members-colors', bob), await X(page, 'roles'), await X(page, 'names', q('members-sheet'))], [['radiogroup', 'Colour'], [], []], 'X11: the form of a member is told: its colours are a radio group with a name, one of them checked, and nothing in it is without a name')
+  t.eq([await X(page, 'told', 'members-colors', bob), await X(page, 'roles'), await X(page, 'names', q('settings'))], [['radiogroup', 'Colour'], [], []], 'X11: the form of a member is told: its colours are a radio group with a name, one of them checked, and nothing in it is without a name')
   await k.type('Robert Stone')
   await k.press('Tab')
   await k.held('Tab from the name to the colours', 'members-color', bob)
@@ -706,7 +706,7 @@ async function legMembers() {
   await k.press('Escape')
   await until(page, () => window.__x.shown('members-editor') === 0)
   await k.held('Escape in the form of a member', 'members-edit', bob)
-  t.eq([await X(page, 'layers'), await X(page, 'shown', 'members-editor')], [['members-sheet'], 0], 'X11: Space opens the form of a member as Enter does, and Escape in it closes the form alone: the sheet stays')
+  t.eq([await X(page, 'layers'), await X(page, 'shown', 'members-editor')], [['settings'], 0], 'X11: Space opens the form of a member as Enter does, and Escape in it closes the form alone: the sheet stays')
 
   // "This is me": a button that says whether it is pressed; a state of this browser, not of the board
   await k.to('members-me', ann)
@@ -1449,10 +1449,10 @@ async function legQuiet() {
   await k.to('app-menu', null, 'Shift+Tab', 40)
   await k.press('Enter')
   await k.shown('app-menu-list')
-  t.eq([await told('menu-members'), await told('menu-shortcuts'), await X(page, 'names', q('app-menu-list')), await X(page, 'roles')], [['menuitem', 'Members…'], ['menuitem', 'Keyboard shortcuts'], [], []], 'X11: the menu "More" has the rows "Members…" and "Keyboard shortcuts", as menu items')
-  await k.to('menu-members', null, 'ArrowDown', 30)
+  t.eq([await told('menu-settings'), await told('menu-shortcuts'), await X(page, 'names', q('app-menu-list')), await X(page, 'roles')], [['menuitem', 'Settings…'], ['menuitem', 'Keyboard shortcuts'], [], []], 'X11: the menu "More" has the rows "Settings…" and "Keyboard shortcuts", as menu items')
+  await k.to('menu-settings', null, 'ArrowDown', 30)
   await k.press('Enter')
-  await opened(k, 'the sheet "Members" (the menu "More", "Members")', 'members-sheet', 'members-name', 'dialog', 'Members')
+  await opened(k, 'the sheet "Settings" (the menu "More", "Settings")', 'settings', 'set-tab-general', 'dialog', 'Settings')
   await k.press('Escape')
   await closed(k, 'Escape in the sheet "Members" that came from the menu "More"', [], 'app-menu')
 

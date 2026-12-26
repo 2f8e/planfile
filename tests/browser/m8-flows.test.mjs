@@ -27,7 +27,7 @@
 // which are), the two other wordings of "Card restored" (a card whose list is gone or archived), and a clean-up age
 // that deletes cards at once (its toast says that Undo does not bring those back; the age alone is undone here).
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
@@ -1501,8 +1501,7 @@ try {
       label: 'Delete label',
       text: 'Deleted the label \u201cbug\u201d, which was on 1 card',
       act: async () => {
-        await d.T('app-menu').click()
-        await d.T('menu-labels').click()
+        await toSettings(p, 'labels')
         await p.locator(q('label-row') + '[data-id="' + bug + '"] ' + q('label-open')).click()
         await d.T('label-delete').click()
       },
@@ -1613,8 +1612,7 @@ try {
         await d.press('Space')
       },
       act: async () => {
-        await d.T('file-chip').click()
-        await d.T('fm-snapshots').click()
+        await toSettings(p, 'history')
         await d.T('snap-pick').first().click()
         await d.T('snap-go').click()
         await until(p, () => window.__f.sheets().length === 0)

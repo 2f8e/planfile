@@ -132,19 +132,16 @@ function open(data = smallWorkspace(3)) {
 
 // ---- the rows of the menu: what is offered in which state, and why a row is dimmed ----
 {
-  const table = (over) => menuRows(env(over)).map((row) => row.id + (row.off ? '-' : '') + (row.more ? '' : '*')).join(' ')
-  const MORE = 'merge snapshots update journal problems'
-  const head = (text) => text.split(' ').filter((id) => id.endsWith('*')).map((id) => id.slice(0, -1)).join(' ')
-  const rest = (text) => text.split(' ').filter((id) => !id.endsWith('*')).join(' ')
-  t.eq([head(table({})), rest(table({}))], ['save save-as open create cloud server download', MORE], 'linked: Save now, Save as, Open another file, New workspace, Download a copy; then the "More" group with everything on')
-  t.eq([head(table({ state: 'error' })), rest(table({ state: 'error' }))], ['save save-as open create cloud server download', MORE], 'after a failed write: the same rows, "Save now" retries at once')
-  t.eq([head(table({ state: 'unlinked' })), rest(table({ state: 'unlinked' }))], ['connect save-as open create cloud server download', 'merge snapshots update journal problems'], 'not connected: "Connect file" in place of "Save now"')
-  t.eq([head(table({ state: 'needs-permission' })), rest(table({ state: 'needs-permission' }))], ['allow connect save-as open create cloud server download', 'merge snapshots update journal problems'], 'waiting for permission: "Allow saving" first, and another file can be connected')
-  t.eq([head(table({ state: 'conflict' })), rest(table({ state: 'conflict' }))], ['connect save-as open create cloud server download overwrite', 'merge snapshots update journal problems'], 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
-  t.eq([head(table({ state: 'readonly-newer' })), rest(table({ state: 'readonly-newer' }))], ['reload save-as- open- create- cloud- server- download', 'merge snapshots update journal problems'], 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
-  t.eq([head(table({ state: 'readonly-newer', frozen: true })), rest(table({ state: 'readonly-newer', frozen: true }))], ['connect- save-as- open- create- cloud- server- download-', 'merge- snapshots update journal problems'], 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it; snapshots, the journal and problems can be read')
-  t.eq([head(table({ state: 'unsupported', canPick: false, canSavePick: false })), rest(table({ state: 'unsupported', canPick: false, canSavePick: false }))], ['connect- save-as- open- create cloud server download', 'merge snapshots update journal problems'], 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
-  t.eq(head(table({ reload: 'app-updated' })).split(' ')[0], 'reload', 'once a reload is asked for, "Reload this page" heads the menu')
+  const table = (over) => menuRows(env(over)).map((row) => row.id + (row.off ? '-' : '')).join(' ')
+  t.eq(table({}), 'save save-as open create connections download merge', 'linked: Save now, Save as, Open another file, New workspace, Connections, Download a copy, Merge another file')
+  t.eq(table({ state: 'error' }), 'save save-as open create connections download merge', 'after a failed write: the same rows, "Save now" retries at once')
+  t.eq(table({ state: 'unlinked' }), 'connect save-as open create connections download merge', 'not connected: "Connect file" in place of "Save now"')
+  t.eq(table({ state: 'needs-permission' }), 'allow connect save-as open create connections download merge', 'waiting for permission: "Allow saving" first, and another file can be connected')
+  t.eq(table({ state: 'conflict' }), 'connect save-as open create connections download overwrite merge', 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
+  t.eq(table({ state: 'readonly-newer' }), 'reload save-as- open- create- connections- download merge', 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
+  t.eq(table({ state: 'readonly-newer', frozen: true }), 'connect- save-as- open- create- connections- download- merge-', 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it')
+  t.eq(table({ state: 'unsupported', canPick: false, canSavePick: false }), 'connect- save-as- open- create connections download merge', 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
+  t.eq(table({ reload: 'app-updated' }).split(' ')[0], 'reload', 'once a reload is asked for, "Reload this page" heads the menu')
 
   const reasons = []
   const dead = []
@@ -167,9 +164,6 @@ function open(data = smallWorkspace(3)) {
   }
   t.ok(off({ state: 'readonly-newer' }, 'open').includes('reloaded'), 'after the file became newer, the refused rows point at the reload')
   t.ok(off({ state: 'unsupported', canPick: false, canSavePick: false }, 'save-as').includes('Download a copy'), 'Save as without pickers points at "Download a copy"')
-  t.eq([menuRows(env({ journal: 3 })).find((row) => row.id === 'journal').badge, menuRows(env({})).find((row) => row.id === 'journal').badge], ['3', ''], 'the conflict journal shows its count when it is not empty')
-  t.eq([menuRows(env({ problems: 2, orphans: 1 })).find((row) => row.id === 'problems').badge, menuRows(env({})).find((row) => row.id === 'problems').hint], ['3', 'none'], 'Problems counts what could not be read and what lost its place; with nothing it says "none"')
-  t.eq(menuRows(env({ diagnostics: false })).some((row) => row.id === 'problems'), false, 'without a diagnostics screen to open there is no Problems row')
   t.eq(menuRows(env({})).find((row) => row.id === 'save').hint, 'Ctrl+S', 'Save now names its key')
 }
 
@@ -203,7 +197,6 @@ function open(data = smallWorkspace(3)) {
   const probs = one({ problems: 1 }, 'problems')
   t.ok(probs.title === '1 entry in this file could not be read.' && probs.text.includes('Nothing is lost') && probs.actions.join() === 'details,dismiss', 'one problem: singular, nothing is lost, "Show details" first', probs.title + ' ' + probs.text)
   t.ok(one({ problems: 2, orphans: 3 }, 'problems').title === '2 entries in this file could not be read, and 3 items have lost the list or board they belong to.', 'problems and orphans are said together', one({ problems: 2, orphans: 3 }, 'problems').title)
-  t.eq(one({ problems: 1, diagnostics: false }, 'problems').actions, ['dismiss'], 'without a diagnostics screen there is no "Show details"')
   t.ok(one({ state: 'error', error: { code: 'NoModificationAllowedError', message: 'x' } }, 'error').text.includes('write-protected'), 'the error notice carries the reason in words')
   t.ok(one({ state: 'error', error: { code: 'E_BRAND_NEW', message: 'the disk said: no' } }, 'error').text.includes('the disk said: no'), 'and the engine\u2019s own message for a code nobody knows')
   t.eq(one({ state: 'conflict' }, 'conflict').actions, ['download', 'options'], 'a conflict offers a copy and the way to the other ways out')

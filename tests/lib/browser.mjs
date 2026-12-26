@@ -380,3 +380,18 @@ export async function publish(page, server, name = 'planfile.html', urlPath = '/
   server.put(urlPath, text)
   return text
 }
+
+/** Go to one page of Settings by the "\u22ef" menu, from the board or from an open menu. `press`: 'click' or 'tap'. */
+export async function toSettings(page, tab, press = 'click') {
+  const el = (name) => page.locator('[data-test="' + name + '"]')
+  if (await el('file-menu').count()) await page.keyboard.press('Escape')
+  if (!(await el('app-menu-list').count())) await el('app-menu')[press]()
+  await el('menu-settings')[press]()
+  await el('set-tab-' + tab)[press]()
+}
+
+/** Open the form for one storage, by Settings, Connections: the id of a cloud service, or 'webdav'. */
+export async function toStore(page, id) {
+  await toSettings(page, 'connections')
+  await page.locator('[data-test="set-services"] li[data-id="' + id + '"] [data-test="set-connect"]').click()
+}

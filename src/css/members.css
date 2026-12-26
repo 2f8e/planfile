@@ -5,8 +5,6 @@
 
 /* ---- the sheet "Members" ---- */
 .pf-mem { padding: 12px 20px 16px; }
-.pf-mem-head { display: flex; align-items: center; gap: 8px; margin-right: -8px; }
-.pf-mem-head h2 { flex: 1; min-width: 0; margin: 0; font: 700 18px/24px var(--pf-font); letter-spacing: -0.01em; }
 .pf-mem-note { margin: 8px 0 0; color: var(--pf-muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 
 /* a name and a colour: the form that adds a member, and the one a row turns into while it is edited */

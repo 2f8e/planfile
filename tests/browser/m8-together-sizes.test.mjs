@@ -35,7 +35,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { COLORS } from '../../src/core/registry.js'
@@ -791,7 +791,7 @@ const LAYER = {
   templates: '.pf-pop[data-test="template-picker"]',
   cardMenu: '.pf-pop[data-test="card-menu-pop"]',
   listMenu: '.pf-pop[data-test="list-menu-pop"]',
-  sheet: '.pf-sheet[data-test="members-sheet"]',
+  sheet: '.pf-sheet[data-test="settings"]',
   dialog: '.pf-sheet[data-test="card-dialog"]',
   toast: '.pf-toast:last-child',
   group: '.pf-pop[data-test="lanes-pop"]',
@@ -958,7 +958,7 @@ async function look(width, height, theme, part = 'extras') {
       await press(T('app-menu'))
       if (!offered) {
         const menu = await check('appMenu', 'the button "More" of the top bar' + own, part === 'select' ? 'select-app-menu' : 'app-menu')
-        if (menu) t.eq(['menu-lanes-none', 'menu-lanes-label', 'menu-lanes-member', 'menu-members'].filter((name) => !menu.names.includes(name)), [], 'X11: ' + at + ': on the phone the menu of the app has the rows of the extras among its own: "Group cards" by nothing, by label and by member, and "Members…"' + own)
+        if (menu) t.eq(['menu-lanes-none', 'menu-lanes-label', 'menu-lanes-member'].filter((name) => !menu.names.includes(name)), [], 'X11: ' + at + ': on the phone the menu of the app has the rows of the extras among its own: "Group cards" by nothing, by label and by member' + own)
       } else await until(page, (s) => !!document.querySelector(s), LAYER.appMenu)
       await press(T('menu-lanes-' + row))
     } else {
@@ -1341,7 +1341,7 @@ async function look(width, height, theme, part = 'extras') {
     await until(page, (s) => !!document.querySelector(s), LAYER.sheet)
     await calm()
     const sheet = await X(page, 'texts', LAYER.sheet)
-    if (mode !== theme) await pic('members-sheet', mode)
+    if (mode !== theme) await pic('settings', mode)
     await escape(LAYER.sheet)
     await cardMenu(fx.ids.full)
     await press(T('card-menu-due'))
@@ -1472,7 +1472,7 @@ async function look(width, height, theme, part = 'extras') {
     await check('members', 'the tile, with the key m')
   }
   await press(T('member-manage'))
-  await check('sheet', '"Manage members…" of the picker', 'members-sheet')
+  await check('sheet', '"Manage members…" of the picker', 'settings')
   await scrollAll('sheet', 'the picker')
   await escape(LAYER.sheet)
 
@@ -1612,8 +1612,7 @@ async function look(width, height, theme, part = 'extras') {
   await escape(LAYER.dialog)
 
   // the sheet "Members" from the menu of the app
-  await press(T('app-menu'))
-  await press(T('menu-members'))
+  await toSettings(page, 'members', phone ? 'tap' : 'click')
   await check('sheet', 'the menu of the app')
   await escape(LAYER.sheet)
 

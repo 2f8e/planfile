@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distText, fileWith, launch, openApp } from '../lib/browser.mjs'
+import { distText, fileWith, launch, openApp, toStore } from '../lib/browser.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { NC, S3, startStores } from '../lib/stores.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -42,9 +42,7 @@ async function device() {
   return openApp(ctx, pathToFileURL(plan).href, { view: 'board', init: NO_PICKERS })
 }
 async function form(page, id, values, keep) {
-  await page.click(q('file-chip'))
-  await page.click(q('fm-cloud'))
-  await page.click(q('fm-cloud-' + id))
+  await toStore(page, id)
   for (const name of Object.keys(values)) await page.fill(q('fm-cloud-' + name), values[name])
   if (keep) await page.check(q('fm-cloud-keep'))
   await page.click(q('fm-cloud-begin'))
@@ -85,7 +83,7 @@ async function twoDevices(id) {
   t.ok(await until(async () => (await status(two)).state === 'needs-permission'), name + 'without it, the page asks again')
   t.ok(!(await two.evaluate(() => JSON.stringify(localStorage))).includes(values.secret), name + 'nothing of it was kept')
   await two.click(q('file-chip'))
-  await two.click(q('fm-cloud'))
+  await two.click(q('fm-allow'))
   t.ok(await until(() => two.evaluate(() => document.activeElement.getAttribute('data-test') === 'fm-cloud-secret')), name + 'the caret is in the field that is missing')
   await two.fill(q('fm-cloud-secret'), values.secret)
   await two.click(q('fm-cloud-begin'))

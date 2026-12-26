@@ -648,7 +648,7 @@ export function mountSelect(ctx) {
     const rows = new Map() // record id → { el, box, text, name, state, sig }
     let drawn = '' // the ids of the rows, in the order they stand in
     const list = h('div', { class: 'pf-sel-rows', test: labels ? 'select-label-rows' : 'select-member-rows' })
-    const none = h('p', { class: 'pf-menu-note', test: labels ? 'select-label-none' : 'select-member-none' }, labels ? 'No labels yet. They are made under “⋯”, “Labels…”.' : 'No members yet. They are made under “⋯”, “Members…”.')
+    const none = h('p', { class: 'pf-menu-note', test: labels ? 'select-label-none' : 'select-member-none' }, labels ? 'No labels yet. They are made in Settings, under “Labels”.' : 'No members yet. They are made in Settings, under “Members”.')
     const head = menuLabel(labels ? 'Labels' : 'Members')
 
     /** What a toast calls the record: its name between quotes; without a name, what it is. */

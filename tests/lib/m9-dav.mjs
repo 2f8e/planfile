@@ -2,7 +2,7 @@
 // file on a server that takes writes, and a file at an address the person typed. What a gesture did is read off the
 // server: what it holds, and which requests it saw. Three test files share this body (globalThis.__m9dav).
 import { suite } from './assert.mjs'
-import { distDir, distText, fileWith, launch, openApp } from './browser.mjs'
+import { distDir, distText, fileWith, launch, openApp, toStore } from './browser.mjs'
 import { startDav } from './dav.mjs'
 import { smallWorkspace } from './fixtures.mjs'
 import { extractDataText, parseDataText, serializeData } from '../../src/core/format.js'
@@ -231,8 +231,7 @@ await scenario('plain hosts', async (n) => {
 // ---- a file at an address the person typed ----
 async function form(page, address, user = '', password = '') {
   if (!(await page.locator(q('fm-server-address')).count())) {
-    if (!(await page.locator(q('fm-server')).count())) await page.locator(q('file-chip')).click()
-    await page.locator(q('fm-server')).click()
+    await toStore(page, 'webdav')
   }
   await page.locator(q('fm-server-address')).fill(address)
   await page.locator(q('fm-server-user')).fill(user)
@@ -247,7 +246,7 @@ await scenario('address', async (n) => {
   const ctx = await b.newContext()
   const page = await board(ctx, '/mine.html')
   await page.locator(q('file-chip')).click()
-  t.eq(await page.locator(q('fm-server')).count(), 1, n + 'the file menu offers a WebDAV server')
+  t.eq(await page.locator(q('fm-connections')).count(), 1, n + 'the file menu leads to the connections')
   await form(page, 'http://cloud.example/x.html')
   t.eq(await refusal(page, 'https://'), true, n + 'an address in the clear is refused')
   await form(page, d.origin + P, 'zoe', 'wrong')

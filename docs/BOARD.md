@@ -8,8 +8,8 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 ## Two screens
 
 - **Board** (`src/app/board/render.js`, `mountBoard(planfile, root)`): the default screen for people.
-- **Diagnostics** (`src/app/workbench.js`, `mountWorkbench`): the engine's test bench. Reached from the board's
-  menu ("Diagnostics"), with a "Back to board" control. Nothing about it changes.
+- **Diagnostics** (`src/app/workbench.js`, `mountWorkbench`): the engine's test bench. Reached from Settings
+  ("Troubleshooting"), with a "Back to board" control. Nothing about it changes.
 - `src/app/main.js` picks the screen: `window.__planfileView === 'workbench'` mounts the workbench, anything else
   the board. The address (`location.href`) is never used for this: it is part of the draft key (K1) and of the
   remembered-handle check (P1).
@@ -91,11 +91,11 @@ is wired into `render.js` (`FEATURES`) and `src/css/order.txt`: an owner fills i
 | canvas | `lists.js`, `drag.js`, `src/css/board.css` | `focusCard(cardId)` |
 | keys | `keys.js`, `src/css/keys.css` | `openShortcuts()` |
 | dialog | `dialog.js`, `actions-card.js`, `src/css/dialog.css` | `openCard(cardId, fromEl)` |
-| labels | `labels.js`, `due.js`, `actions-labels.js`, `src/css/labels.css` | `labelPicker(cardId, anchorEl)`, `duePicker(cardId, anchorEl)`, `editLabels(anchorEl)` |
+| labels | `labels.js`, `due.js`, `actions-labels.js`, `src/css/labels.css` | `labelPicker(cardId, anchorEl)`, `duePicker(cardId, anchorEl)` |
 | menus | `menus.js`, `filter.js`, `actions-list.js`, `src/css/menus.css` | `cardMenu(cardId, anchorEl)`, `listMenu(listId, anchorEl)`, `movePicker(cardId, anchorEl)`, `focusFilter()` |
 | archive | `archive.js`, `actions-archive.js`, `src/css/archive.css` | `openArchive()`, `archiveCards(cardIds)`, `archiveList(listId)` |
 | boards | `render.js`, `boards.js`, `actions-board.js`, `src/css/boards.css` | `openBoards(anchorEl)` |
-| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `updater(tools)`, `saveNow()` |
+| file | `filebar.js`, `filemenu.js`, `filecloud.js`, `src/css/filemenu.css` | `openFileMenu(anchorEl)`, `openStore(id)`, `updater(tools)`, `historyPage(tools)`, `saveNow()` |
 | settings | `settings.js`, `settingstabs.js`, `src/css/settings.css` | `openSettings(tab)`, `openAbout()` |
 
 Shared and frozen (the coordinator changes them on request): `dom.js`, `popover.js`, `state.js`, `model.js`,
@@ -110,15 +110,15 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `labelPicker(cardId, anchorEl)`: popover to tick labels on the card, and to create and edit labels.
 - `duePicker(cardId, anchorEl)`: the popover "Dates", to set, change or remove the start date, the due date and the
   repeat rule of the card. The card menu offers it as "Dates…", the list of shortcuts as "Dates" (`d`).
-- `editLabels(anchorEl)`: popover to rename, recolour, create and delete the labels of the workspace.
 - `movePicker(cardId, anchorEl)`: popover to move the card to another board, list or position.
 - `focusFilter()`: put the focus in the filter's text field (the `/` key).
 - `openArchive()`: open the archive drawer. `archiveCards(cardIds)` (an array, one card or many) and
   `archiveList(listId)`: archive in one transaction, with "Undo" in a toast.
 - `openBoards(anchorEl)`: open the board switcher. `openFileMenu(anchorEl)`: open the file menu.
 - `openStore(id)`: open the file menu at the form for one storage: the id of a cloud service, or `webdav`.
-- `updater(tools)`: the part of Settings that updates the app, `{ kids, draw }`; it is not a window of its own.
-- `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`, `archive`, `about`), or at the
+- `updater(tools)`, `historyPage(tools)`, `membersPage(tools)`, `labelsPage(tools)`: pages of Settings that other modules make, `{ kids, draw, show, hide }`; the head of `settingstabs.js` says what each of them is for.
+- `openSettings(tab)`: open Settings at that tab (`general`, `connections`, `workspace`,
+  `members`, `labels`, `archive`, `history`, `about`, `trouble`), or at the
   one that was open last. `openAbout()`: the same, at `about`. A new page is one entry of `TABS` in `settingstabs.js`.
 - `saveNow()`: what Ctrl+S does (the canvas takes the key and calls it), exactly as the button of that name does:
   "Save now" for a connected file, "Connect file" where there is no file yet, "Allow saving" where the browser wants
@@ -126,11 +126,11 @@ What the hooks do (all take effect at once and report failures as toasts; none r
 - `openShortcuts()`: show the list of keyboard shortcuts. `focusCard(cardId)`: move the keyboard focus to that card on the canvas.
 
 Other meeting points on the context: `ctx.slot` (top bar, left of the file chip: the filter control lives there),
-`ctx.menu` (functions `(close) => element` that add a row to the "⋯" menu. The menu has groups: Workspace, This
-board, Appearance, Help. A row goes to the group in `fn.group` (`'workspace'`, `'board'` or `'help'`); without it, by
-its `data-test`: `menu-labels`, `menu-file` go to Workspace, `menu-archive` to This board,
-`menu-shortcuts` to Help, anything else to This board. A row with one of these five names replaces the plain row
-`render.js` makes from the hook. Returning nothing means no row), `ctx.emptySlot` (an element under the form of the
+`ctx.menu` (functions `(close) => element` that add a row to the "⋯" menu. That menu holds what is done while
+working (DECISIONS 53): a setting, or a list that is looked after now and then, is a page of Settings instead. The rows
+stand in the order of `fn.group`: `'workspace'`, `'board'` (what a function without one gets), `'help'`. A row whose
+`data-test` is `menu-archive` or `menu-shortcuts` replaces the plain row `render.js` makes from that hook. Returning
+nothing means no row), `ctx.emptySlot` (an element under the form of the
 empty state; `boards.js` lists the archived boards there), `ctx.workspace()` (the workspace name, "Planfile" when it
 has none), `ctx.onPaint(fn)`, `ctx.act(label, fn)`, `ctx.sayUndo(text, key)` (a toast with Undo that goes at the next
 change made here, so that Undo never takes back a later action: every "done, Undo" toast is made with it or
@@ -482,7 +482,7 @@ tests in `tests/unit/m8-canvas.test.mjs`; the browser tests are `tests/browser/m
 - **The choice** is interface state, per board: `ctx.state` key `lanes` is `{ [boardId]: part key }` (no entry:
   none). It is made with the "Group" button right of the filter in `ctx.slot` (`lanes-button`; it reads
   "Group: Label" while a grouping is on; popover `lanes-pop` with the rows `lanes-by-none` and `lanes-by-<key>`).
-  At 600 px and under the button is gone and the choice is rows of the "⋯" menu, group "This board"
+  At 600 px and under the button is gone and the choice is rows of the "⋯" menu
   (`menu-lanes-none`, `menu-lanes-<key>`: "Group cards: Label"). The choices are "None" and one row for every
   part of `ctx.parts.lanes`, by `order`. A chosen part that is not there, or gives no lanes, leaves the plain
   board; what was chosen stays remembered and holds again when the part is back. Which lanes are folded is the

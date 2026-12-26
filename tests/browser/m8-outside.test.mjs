@@ -26,7 +26,7 @@
 // after the other, M8_TIMES=1 to print the seconds since the start in front of every line.
 
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, extractDataText, locateDataBlock, parseDataText, serializeData, spliceFile, titleOf } from '../../src/core/format.js'
 import { fillMissing, normaliseData } from '../../src/core/normalise.js'
@@ -1272,11 +1272,6 @@ try {
   scenario('sheets', async () => {
     const w = await world({ tab: true })
     const A = w.A
-    const fileRow = async (row, sheet) => {
-      await w.T('file-chip').click()
-      await w.T(row).click()
-      await A.waitForSelector(q(sheet))
-    }
     const shut = async () => {
       for (let i = 0; i < 3 && (await B(A, 'sheets')).length; i++) await A.keyboard.press('Escape')
       if ((await B(A, 'sheets')).length) throw new Error('the sheet did not close')
@@ -1295,16 +1290,16 @@ try {
     await shut()
 
     // ---- the file sheets ----
-    await fileRow('fm-snapshots', 'snap-sheet')
+    await toSettings(A, 'history')
     await outside.tab(w, [['update', b1.c[1], { title: 'While snapshots are open' }]])
-    t.eq([await B(A, 'sheets'), await B(A, 'tile', b1.c[1])], [['snap-sheet'], 'While snapshots are open'], '[tab] snapshots open: the other tab renames a card; the sheet stays')
+    t.eq([await B(A, 'sheets'), await B(A, 'tile', b1.c[1])], [['settings'], 'While snapshots are open'], '[tab] snapshots open: the other tab renames a card; the sheet stays')
     await outside.page(w, twenty(b1, 'Twenty'))
-    t.eq(await B(A, 'sheets'), ['snap-sheet'], '[page] snapshots open: twenty changes at once; the sheet stays')
+    t.eq(await B(A, 'sheets'), ['settings'], '[page] snapshots open: twenty changes at once; the sheet stays')
     await calm(w, 'snapshots through two outside changes')
     await shut()
-    await fileRow('fm-journal', 'jr-sheet')
+    await toSettings(A, 'history')
     await outside.disk(w, [['update', b1.c[2], { title: 'While the journal is open' }]])
-    t.eq([await B(A, 'sheets'), await B(A, 'tile', b1.c[2])], [['jr-sheet'], 'While the journal is open'], '[disk] conflict journal open: a card is retitled by hand; the sheet stays')
+    t.eq([await B(A, 'sheets'), await B(A, 'tile', b1.c[2])], [['settings'], 'While the journal is open'], '[disk] conflict journal open: a card is retitled by hand; the sheet stays')
     await calm(w, 'conflict journal through an outside change')
     await shut()
     await w.T('app-menu').click()

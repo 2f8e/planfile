@@ -98,7 +98,6 @@ export function mountFilebar(ctx) {
       orphans: lost,
       journal: planfile.journal.length,
       dismissed,
-      diagnostics: typeof ctx.showDiagnostics === 'function',
       now: ctx.now(),
       build: planfile.build,
       fileBuild,
@@ -165,7 +164,7 @@ export function mountFilebar(ctx) {
           const done = await file.restoreDraft()
           const n = (done && done.changes) || 0
           const lostNow = (done && done.conflicts) || 0
-          const lost = lostNow ? ' ' + count(lostNow, 'value') + ' here ' + (lostNow === 1 ? 'was' : 'were') + ' replaced; the conflict journal in the file menu lists ' + (lostNow === 1 ? 'it' : 'them') + '.' : ''
+          const lost = lostNow ? ' ' + count(lostNow, 'value') + ' here ' + (lostNow === 1 ? 'was' : 'were') + ' replaced; the conflict journal in Settings, under History, lists ' + (lostNow === 1 ? 'it' : 'them') + '.' : ''
           // Nothing came back and nothing was replaced: a note says why the workspace looks as it did.
           if (n) ctx.layers.toast(asToast('Unsaved changes restored: ' + count(n, 'item') + ' changed.' + lost), { key: 'draft' })
           else ctx.layers.toast(asToast('The unsaved changes held nothing that is not here already.' + lost), { kind: lostNow ? 'info' : 'note', key: 'draft' })
@@ -179,7 +178,7 @@ export function mountFilebar(ctx) {
     },
     options: openMenu,
     details: () => {
-      if (typeof ctx.showDiagnostics === 'function') ctx.showDiagnostics(true)
+      ctx.showDiagnostics(true)
     },
     dismiss: (name) => {
       if (name === 'update') planfile.updates.putAway()

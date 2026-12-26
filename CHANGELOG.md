@@ -2,6 +2,18 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 0.4.1
+
+Settings is now the one place for everything you set once or look up, and the menus are short again.
+
+- **New pages in Settings: Members, Labels, History and Troubleshooting.** History has the snapshots and the conflict journal. A number beside a tab says when something there is waiting for you: changes that were replaced, problems in the file, a new version.
+- **The "⋯" menu has five rows:** Boards, Archive, File, Keyboard shortcuts and Settings. The theme, the name of the workspace, members, labels, updates and diagnostics are in Settings.
+- **The file menu is about the file:** save, open, new, copy and merge. "Connections…" leads to cloud storage and WebDAV servers in Settings.
+- **One place to update.** The notice of a new version opens Settings, "About and updates", which also takes the app out of a file you already have.
+- Escape in a half filled in form in Settings closes the form first, and the window after that.
+
+You still tick, make and edit labels and members right on a card.
+
 ## 0.4.0
 
 ### Settings

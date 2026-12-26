@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { notesOf } from '../../tools/release-notes.mjs'
 import { nextCheck, versionOf } from '../../src/platform/updates.js'
-import { menuRows, notices } from '../../src/app/board/filewords.js'
+import { notices } from '../../src/app/board/filewords.js'
+import { TABS } from '../../src/app/board/settingstabs.js'
 
 const t = suite('m11-updates-unit')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -33,9 +34,8 @@ t.eq(files.filter((file) => parts.filter((words) => words.some((word) => file.in
 
 // the words
 const env = (over) => ({ state: 'linked', dirty: false, saving: false, fileName: 'plan.html', lastSavedAt: null, error: null, frozen: false, draft: null, canPick: true, canSavePick: true, reload: null, server: null, update: { current: '0.2.0', version: '0.3.0', newer: true, put: false, auto: true, at: 1 }, storageOff: false, skew: null, problems: 0, orphans: 0, journal: 0, dismissed: [], diagnostics: true, now: Date.now(), ...over })
-const row = (over) => menuRows(env(over)).find((r) => r.id === 'update')
+const badge = (over) => TABS.find((tab) => tab.id === 'about').badge(env(over))
 const names = (over) => notices(env(over)).map((n) => n.name)
 t.eq([names({}), names({ dismissed: ['update'] }), names({ update: { newer: false } }), names({ reload: 'app-updated' }), names({ frozen: true })], [['update'], [], [], ['reload'], ['readonly']], 'a newer version is a notice, until it is put away, or a reload is asked for')
-t.eq([row({}).badge, row({ state: 'unlinked' }).off, row({ state: 'unsupported' }).off, row({ update: { newer: false } }).badge], ['0.3.0', null, null, ''], 'the row says which version, and works without a connected file')
-t.eq([row({ state: 'unlinked', update: { newer: false } }).off, row({ state: 'readonly-newer', frozen: true }).off], [null, null], 'it is never dimmed: it leads to Settings, which says what is possible (DECISIONS 52)')
+t.eq([badge({}), badge({ update: { newer: false } })], ['0.3.0', ''], 'the tab "About and updates" says which version is waiting')
 t.done()

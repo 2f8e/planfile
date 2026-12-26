@@ -24,7 +24,7 @@
 //
 // A11Y_ONLY=<text> runs only the pages whose name holds that text; A11Y_DUMP=1 prints what every audit found.
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { COLORS } from '../../src/core/registry.js'
@@ -1242,30 +1242,27 @@ async function gallery(width, height, theme, mode = 'audit') {
   await look('file menu: save as', '.pf-pop')
   await press('Escape', 'Escape')
   await gone('file-menu')
-  for (const [row, sheet] of [['fm-snapshots', 'snap-sheet'], ['fm-journal', 'jr-sheet'], ['fm-merge', 'merge-sheet'], ['fm-update', 'settings']]) {
+  for (const [row, sheet] of [['fm-merge', 'merge-sheet']]) {
     await T('file-chip').click()
     await there('file-menu')
     await T(row).click()
     await there(sheet)
-    if (sheet === 'snap-sheet') await until(page, () => window.__a.shown('snap-item') > 0 || /No snapshots/.test(window.__a.text('snap-empty') || ''))
     await look(sheet, '.pf-sheet')
     await press('Escape')
     await gone(sheet)
   }
 
   // ---- labels of the workspace, shortcuts, diagnostics ----
-  await menu('menu-labels')
-  await there('label-picker')
-  await look('labels of the workspace', '.pf-pop')
-  await T('label-create').click()
-  await there('label-name-input')
-  await look('new label', '.pf-pop')
-  await press('Escape')
   await menu('menu-settings')
   await there('settings')
-  for (const tab of ['general', 'connections', 'workspace', 'archive', 'about']) {
+  for (const tab of ['general', 'connections', 'workspace', 'members', 'labels', 'archive', 'history', 'about', 'trouble']) {
     await T('set-tab-' + tab).click()
+    if (tab === 'history') await until(page, () => window.__a.shown('snap-item') > 0 || /No snapshots/.test(window.__a.text('snap-empty') || ''))
     await look('settings: ' + tab, '.pf-sheet')
+    if (tab !== 'labels') continue
+    await T('label-create').click()
+    await there('label-name-input')
+    await look('settings: new label', '.pf-sheet')
   }
   await press('Escape')
   await gone('settings')
@@ -1274,7 +1271,8 @@ async function gallery(width, height, theme, mode = 'audit') {
   await look('shortcuts', '.pf-sheet')
   await press('Escape')
   await gone('shortcuts')
-  await menu('menu-diagnostics')
+  await toSettings(page, 'trouble')
+  await T('set-diagnostics').click()
   await there('diag-back')
   await look('diagnostics', '.pf-diag-bar')
   await T('diag-back').click()
@@ -2331,7 +2329,7 @@ async function legFile() {
   // choosers over before the first of them is asked for.)
   const choosers = []
   page.on('filechooser', (chooser) => choosers.push(chooser))
-  for (const [row, sheet, file] of [['fm-snapshots', 'snap-sheet', null], ['fm-journal', 'jr-sheet', null], ['fm-merge', 'merge-sheet', 'merge-file'], ['fm-update', 'settings', 'upd-file']]) {
+  for (const [row, sheet, file] of [['fm-merge', 'merge-sheet', 'merge-file'], ['fm-connections', 'settings', null]]) {
     if ((await A(page, 'shown', 'file-menu')) === 0) await openMenu()
     await k.to(row, null, 'ArrowDown', 30)
     await k.press('Enter')
@@ -2365,17 +2363,6 @@ async function legMenu() {
   await k.roles('app menu')
   const rows = await k.covers('.pf-pop', 'ArrowDown')
   t.eq([await attr(page, 'app-menu', 'aria-expanded'), await attr(page, 'app-menu-list', 'role'), rows.missed, rows.outside], ['true', 'menu', [], []], name + ': the \u22ef menu opens on Enter, says so on its button, and the arrow keys reach every row')
-  // appearance
-  if (await k.attempt('theme-dark', null, 'ArrowDown', 24)) await k.press('Enter')
-  await until(page, () => window.__a.theme() === 'dark')
-  if ((await A(page, 'shown', 'app-menu-list')) === 0) {
-    await k.held('the dark theme was chosen', 'app-menu')
-    await k.press('Enter')
-    await k.shown('app-menu-list')
-  }
-  t.eq([await A(page, 'theme'), await is(page, () => ['theme-light', 'theme-dark', 'theme-system'].map((n) => [window.__a.attr(n, 'role'), window.__a.attr(n, 'aria-checked')]))], ['dark', [['menuitemradio', 'false'], ['menuitemradio', 'true'], ['menuitemradio', 'false']]], name + ': the appearance is chosen from the keyboard; the three choices are radios, and the one in force is checked')
-  if (await k.attempt('theme-system', null, 'ArrowDown', 24)) await k.press('Enter')
-  await until(page, () => window.__a.theme() === 'light')
   if ((await A(page, 'shown', 'app-menu-list')) > 0) await k.press('Escape')
   await k.hidden('app-menu-list')
   await k.held('Escape in the \u22ef menu', 'app-menu')
@@ -2399,16 +2386,21 @@ async function legMenu() {
   await k.held('Escape in the shortcuts sheet that ? opened', 'card-tile', ids.notes)
 
   // diagnostics and back
-  await k.menu('menu-diagnostics')
+  await k.menu('menu-settings')
+  await k.shown('settings')
+  await k.press('End')
+  await k.held('End in the tabs of Settings', 'set-tab-trouble')
+  await k.to('set-diagnostics', null, 'Tab', 6)
+  await k.press('Enter')
   await k.shown('diag-back')
   await k.held('Diagnostics opened', 'diag-back')
   await k.press('Enter')
   await k.shown('canvas')
   await k.held('Back from Diagnostics', 'app-menu')
-  t.eq([await A(page, 'shown', 'diag-back'), await A(page, 'shown', 'canvas')], [0, 1], name + ': Diagnostics is opened from the menu with the focus on "Back"; Enter there returns to the board and to the menu button')
+  t.eq([await A(page, 'shown', 'diag-back'), await A(page, 'shown', 'canvas')], [0, 1], name + ': Diagnostics is opened from Settings with the focus on "Back"; Enter there returns to the board and to the menu button')
 
   // the other rows: each opens its layer, and Escape gives the focus back to the menu button
-  for (const [row, layer] of [['menu-labels', 'label-picker'], ['menu-boards', 'boards-sheet'], ['menu-settings', 'settings'], ['menu-file', 'file-menu']]) {
+  for (const [row, layer] of [['menu-boards', 'boards-sheet'], ['menu-settings', 'settings'], ['menu-file', 'file-menu']]) {
     if (row === 'menu-file') await is(page, () => void (window.showSaveFilePicker = undefined)) // as in a browser that cannot save files: "Save as" is dimmed
     await k.menu(row)
     await k.shown(layer)
@@ -2565,7 +2557,7 @@ async function pageMotion() {
   await press('Escape', 'Escape')
   await T('file-chip').click()
   await measure('the file menu, as it opens')
-  await T('fm-snapshots').click()
+  await T('fm-merge').click()
   await measure('a file sheet, as it opens')
   await press('Escape')
   await T('board-picker').click()

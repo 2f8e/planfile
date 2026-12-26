@@ -17,7 +17,6 @@
 //   skew          the payload of `clock-skew`, or null
 //   problems, orphans, journal   how many quarantine entries, orphan records and journal entries there are
 //   dismissed     the names of the notices the person has put away
-//   diagnostics   whether the diagnostics screen can be opened
 //   now           the time in milliseconds
 import { dueInfo } from './model.js'
 import { clip as clipText, closed } from './text.js'
@@ -399,7 +398,7 @@ export function statusWords(env) {
   if (env.frozen) {
     return {
       tone: 'warn', icon: 'lock', title: 'Read-only',
-      text: 'This file was saved by a newer Planfile than the app it carries, so this page can show it but cannot change, save or copy anything. To work on it, open a Planfile file that has the newer app, choose \u201cOpen another file\u2026\u201d there and pick this file; \u201cUpdate the app\u2026\u201d then brings this file up to date.',
+      text: 'This file was saved by a newer Planfile than the app it carries, so this page can show it but cannot change, save or copy anything. To work on it, open a Planfile file that has the newer app, choose \u201cOpen another file\u2026\u201d there and pick this file; Settings, \u201cAbout and updates\u201d, then brings this file up to date.',
     }
   }
   if (isWaiting(env)) return { tone: 'warn', icon: 'cloud', title: 'The file in the cloud was not reached', text: waitWords(env) }
@@ -456,10 +455,9 @@ export function whyNoUpdate(env) {
 }
 
 /**
- * The rows of the file menu for a file state, in order: [{ id, label, icon, hint, badge, off, more }].
+ * The rows of the file menu for a file state, in order: [{ id, label, icon, hint, off }].
  * `off` is null when the engine accepts the action now, else the sentence that says why it does not: such a row
  * is shown dimmed and says so. A row that makes no sense in a state (Save now without a file) is left out.
- * `more` marks the rows of the second group.
  */
 export function menuRows(env) {
   const st = env.state
@@ -468,7 +466,7 @@ export function menuRows(env) {
   const name = closedName(env.fileName || 'the file')
   const shut = frozen ? WHY_FROZEN : stale ? WHY_STALE : null
   const rows = []
-  const row = (id, label, icon, off, extra) => rows.push({ id, label, icon, hint: '', badge: '', off: off || null, more: false, ...extra })
+  const row = (id, label, icon, off, extra) => rows.push({ id, label, icon, hint: '', off: off || null, ...extra })
 
   if (env.reload || stale) row('reload', 'Reload this page', 'sync', null)
   if (st === 'linked' || st === 'error') row('save', 'Save now', 'saved', null, { hint: 'Ctrl+S' })
@@ -479,21 +477,13 @@ export function menuRows(env) {
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
   row('create', 'New workspace\u2026', 'plus', shut)
-  row('cloud', 'Save to cloud storage\u2026', 'cloud', shut)
-  row('server', 'Save to a WebDAV server\u2026', 'cloud', shut)
+  row('connections', 'Connections\u2026', 'cloud', shut)
   if (at) row('leave', 'Stop saving to ' + at.host, 'x', null)
   else if (isWaiting(env)) row('leave', 'Stop using the file in the cloud', 'x', null)
   row('download', 'Download a copy', 'download', frozen ? 'A copy cannot be made from this page. The file on your disk is the complete copy.' : null)
   if (st === 'conflict') row('overwrite', 'Overwrite ' + name + '\u2026', 'warn', null)
 
-  const more = { more: true }
-  row('merge', 'Merge another file\u2026', 'merge', frozen ? WHY_FROZEN : null, more)
-  row('snapshots', 'Snapshots\u2026', 'history', null, more)
-  const fresh = !!(env.update && env.update.newer)
-  row('update', 'Update the app\u2026', 'bolt', null, { more: true, badge: fresh ? env.update.version : '' })
-  row('journal', 'Conflict journal', 'text', null, { more: true, badge: env.journal > 0 ? String(env.journal) : '' })
-  const bad = (env.problems || 0) + (env.orphans || 0)
-  if (env.diagnostics) row('problems', 'Problems', 'pulse', null, { more: true, badge: bad > 0 ? String(bad) : '', hint: bad > 0 ? '' : 'none' })
+  row('merge', 'Merge another file\u2026', 'merge', frozen ? WHY_FROZEN : null)
   return rows
 }
 
@@ -564,7 +554,7 @@ export function notices(env, { all = false } = {}) {
     const parts = []
     if (bad > 0) parts.push(count(bad, 'entry', 'entries') + ' in this file could not be read')
     if (lost > 0) parts.push(count(lost, 'item') + (lost === 1 ? ' has' : ' have') + ' lost the list or board ' + (lost === 1 ? 'it belongs' : 'they belong') + ' to')
-    add('problems', 'info', 'info', parts.join(', and ') + '.', 'Nothing is lost: ' + (bad + lost === 1 ? 'it is' : 'they are') + ' kept in the file exactly as ' + (bad + lost === 1 ? 'it is' : 'they are') + ', but ' + (bad + lost === 1 ? 'does' : 'do') + ' not show on the board.', env.diagnostics ? ['details', 'dismiss'] : ['dismiss'])
+    add('problems', 'info', 'info', parts.join(', and ') + '.', 'Nothing is lost: ' + (bad + lost === 1 ? 'it is' : 'they are') + ' kept in the file exactly as ' + (bad + lost === 1 ? 'it is' : 'they are') + ', but ' + (bad + lost === 1 ? 'does' : 'do') + ' not show on the board.', ['details', 'dismiss'])
   }
   if (env.skew) {
     const at = env.skew.time ? moment(new Date(env.skew.time).toISOString(), env.now) : ''

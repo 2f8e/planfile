@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { bigWorkspace, smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { serializeData } from '../../src/core/format.js'
@@ -709,11 +709,10 @@ try {
     // the keyboard: open the menu, move in it, close it
     await T('app-menu').focus()
     await page.keyboard.press('Enter')
-    t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [1, 'workspace-rename'], 'Enter on "More" opens the menu and focuses its first row')
+    t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [1, 'menu-boards'], 'Enter on "More" opens the menu and focuses its first row')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     t.eq(await B(page, 'focus'), await inPage(page, () => document.querySelectorAll('[data-test="app-menu-list"] button')[2].getAttribute('data-test')), 'the arrow keys move through the rows')
-    t.eq(await T('theme-system').getAttribute('aria-checked'), 'true', 'the theme in force is the ticked one: "Match the device" to begin with')
     await page.keyboard.press('Escape')
     t.eq([await B(page, 'count', 'app-menu-list'), await B(page, 'focus')], [0, 'app-menu'], 'rule 11: Escape closes the menu and returns the focus to its button')
     await T('app-menu').click()
@@ -721,18 +720,20 @@ try {
     t.eq(await B(page, 'count', 'app-menu-list'), 0, 'a click outside closes the menu')
 
     // themes
+    const pickTheme = async (value) => {
+      await toSettings(page, 'general')
+      await T('set-theme').selectOption(value)
+      await page.keyboard.press('Escape')
+    }
     t.eq(await B(page, 'theme'), ['light', 'system'], 'the theme follows the device: light here')
     const bg = () => inPage(page, () => getComputedStyle(document.querySelector('[data-test="list-column"]')).backgroundColor)
     const light = await bg()
-    await T('app-menu').click()
-    await T('theme-dark').click()
+    await pickTheme('dark')
     t.eq([await B(page, 'theme'), (await bg()) !== light, (await B(page, 'ui')).theme], [['dark', 'dark'], true, 'dark'], 'choosing Dark turns the board dark and is remembered in the interface state')
     await page.emulateMedia({ colorScheme: 'dark' })
-    await T('app-menu').click()
-    await T('theme-light').click()
+    await pickTheme('light')
     t.eq([await B(page, 'theme'), await bg()], [['light', 'light'], light], 'choosing Light holds against a dark device')
-    await T('app-menu').click()
-    await T('theme-system').click()
+    await pickTheme('system')
     t.eq(await B(page, 'theme'), ['dark', 'system'], '"Match the device" follows prefers-color-scheme: dark now')
     await page.emulateMedia({ colorScheme: 'light' })
     await see(page, 'theme', [], ['light', 'system'], 'and light again when the device changes, without a reload')
@@ -750,8 +751,7 @@ try {
     t.eq([(await B(page, 'ui')).boardId, await log(page)], [second, []], 'the choice is interface state: remembered, and no transaction')
 
     // interface state survives a reload (the stand-in file is published first, so the reload boots from what was saved)
-    await T('app-menu').click()
-    await T('theme-dark').click()
+    await pickTheme('dark')
     await inPage(page, () => window.__t.saved())
     b.server.put('/' + FILE, await inPage(page, (name) => window.__t.read(name), FILE))
     await page.reload()
@@ -762,14 +762,13 @@ try {
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'and the remembered file is connected again by itself')
     await T('board-picker').click()
     await T('board-option').nth(0).click()
-    await T('app-menu').click()
-    await T('theme-system').click()
+    await pickTheme('system')
     await drawn(page, 'back on the first board')
     await refresh()
 
     // diagnostics: the workbench in the same page, and back
-    await T('app-menu').click()
-    await T('menu-diagnostics').click()
+    await toSettings(page, 'trouble')
+    await T('set-diagnostics').click()
     t.eq([await B(page, 'visible', 'diag-screen'), await B(page, 'visible', 'board-screen'), await B(page, 'focus')], [true, false, 'diag-back'], '"Diagnostics" swaps the board for the diagnostics screen, with the focus on "Back to board"')
     t.eq(await inPage(page, () => [!!document.querySelector('[data-test="diag-screen"] [data-test="tree"]'), !!document.querySelector('[data-test="diag-screen"] [data-test="btn-undo"]')]), [true, true], 'the workbench is in it, unchanged')
     const shared = await inPage(page, () => {
@@ -968,19 +967,19 @@ try {
     await d.T('merge-snapshots').focus()
     await p.keyboard.press('Enter')
     await d.T('snap-item').first().waitFor()
-    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await d.T('merge-done').isVisible(), await d.T('snap-sheet').isVisible()], [[['merge-sheet', false, false], ['snap-sheet', true, true]], false, false, true], '"Snapshots" in the merge sheet, by keyboard: the snapshots are on top, and the merge sheet underneath is not shown: one sheet is seen, not one through the other')
-    t.eq([await tabbed(), await B(p, 'reached', 'merge-sheet')], [['snap-sheet'], []], 'Tab, 16 times on and 16 times back, stays in the snapshots; no button of the merge sheet is where a press could reach it')
+    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await d.T('merge-done').isVisible(), await d.T('settings').isVisible()], [[['merge-sheet', false, false], ['settings', true, true]], false, false, true], '"Snapshots" in the merge sheet, by keyboard: the snapshots are on top, and the merge sheet underneath is not shown: one sheet is seen, not one through the other')
+    t.eq([await tabbed(), await B(p, 'reached', 'merge-sheet')], [['settings'], []], 'Tab, 16 times on and 16 times back, stays in the snapshots; no button of the merge sheet is where a press could reach it')
     await p.mouse.click(done[0], done[1])
     t.eq((await B(p, 'sheets')).map((x) => x[0]).includes('merge-sheet'), true, 'a press where "Done" of the merge sheet stood does not press it: the merge sheet is still open underneath')
-    if ((await B(p, 'count', 'snap-sheet')) > 0) await p.keyboard.press('Escape')
+    if ((await B(p, 'count', 'settings')) > 0) await p.keyboard.press('Escape')
     await see(p, 'sheets', [], [['merge-sheet', true, true]], 'the snapshots close: the merge sheet is back')
     t.eq(await B(p, 'focus'), 'merge-snapshots', 'with the keyboard on the button the snapshots were opened from')
 
     // ---- the conflict journal, opened from the merge sheet with the pointer ----
     await d.T('merge-journal').click()
     await d.T('jr-item').first().waitFor()
-    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'merge-sheet')], [[['merge-sheet', false, false], ['jr-sheet', true, true]], false, ['jr-sheet'], []], '"Show what was replaced" opens the conflict journal on top: the merge sheet is not shown and not reached, by Tab or by a press')
-    await p.locator(q('jr-sheet')).locator(q('fs-close')).click()
+    t.eq([await B(p, 'sheets'), await d.T('merge-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'merge-sheet')], [[['merge-sheet', false, false], ['settings', true, true]], false, ['settings'], []], '"Show what was replaced" opens the conflict journal on top: the merge sheet is not shown and not reached, by Tab or by a press')
+    await p.locator(q('settings')).locator(q('fs-close')).click()
     await see(p, 'sheets', [], [['merge-sheet', true, true]], 'the journal is closed with its own button: the merge sheet is back')
     t.eq(await B(p, 'focus'), 'merge-journal', 'with the keyboard on the button the journal was opened from')
     await d.T('merge-close').click()
@@ -1012,7 +1011,7 @@ try {
     t.eq(await B(p, 'sheets'), [['boards-sheet', true, true]], 'the toast comes up while "Manage boards" is open, and takes nothing from it')
     await told.locator(q('toast-action')).click()
     await d.T('jr-item').first().waitFor()
-    t.eq([await B(p, 'sheets'), await d.T('boards-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'boards-sheet')], [[['boards-sheet', false, false], ['jr-sheet', true, true]], false, ['jr-sheet'], []], '"Show" in the toast opens the journal over "Manage boards": the boards are not shown and not reached while it is up')
+    t.eq([await B(p, 'sheets'), await d.T('boards-sheet').isVisible(), await tabbed(), await B(p, 'reached', 'boards-sheet')], [[['boards-sheet', false, false], ['settings', true, true]], false, ['settings'], []], '"Show" in the toast opens the journal over "Manage boards": the boards are not shown and not reached while it is up')
     await p.keyboard.press('Escape')
     await see(p, 'sheets', [], [['boards-sheet', true, true]], 'Escape closes the journal and nothing else: "Manage boards" is back')
     t.eq(await B(p, 'focus'), 'board-row-desc', 'the toast that opened the journal is gone, so the keyboard goes back to where it was in the sheet: the description it had been on')
@@ -1054,10 +1053,8 @@ try {
         ['archive-drawer', menu('app-menu', 'menu-archive')],
         ['shortcuts', menu('app-menu', 'menu-shortcuts')],
         ['card-dialog', () => press(d.card(lists[0][2][1]).locator(q('card-title')))],
-        ['snap-sheet', menu('file-chip', 'fm-snapshots')],
-        ['jr-sheet', menu('file-chip', 'fm-journal')],
         ['merge-sheet', menu('file-chip', 'fm-merge')],
-        ['settings', menu('app-menu', 'menu-settings')],
+        ...['members', 'labels', 'history', 'about'].map((tab) => ['settings', () => toSettings(p, tab, width === 360 ? 'tap' : 'click')]),
       ]
       const wrong = []
       const seen = []

@@ -20,7 +20,7 @@ import { mountLabels } from './labels.js'
 import { mountLists } from './lists.js'
 import { mountMenus } from './menus.js'
 import { FACETS, TEXTS, boardsOf, pickBoard } from './model.js'
-import { createLayers, menuItem, menuLabel } from './popover.js'
+import { createLayers, menuItem } from './popover.js'
 import { browserStorage, createState } from './state.js'
 import { cut } from './text.js'
 import { mountWorkbench } from '../workbench.js'
@@ -41,13 +41,7 @@ import { mountSelect } from './select.js'
 const FEATURES = [mountBoards, mountFilter, mountMenus, mountDialog, mountLabels, mountDue, mountArchive, mountFileMenu, mountKeys, mountMembers, mountComments, mountCovers, mountEstimates, mountTemplates, mountSelect, mountSettings]
 
 // Where the row of another module goes in the "⋯" menu when its function names no group: by its data-test.
-const MENU_GROUPS = { 'menu-labels': 'workspace', 'menu-file': 'workspace', 'menu-archive': 'board', 'menu-shortcuts': 'help' }
-
-const THEME_ROWS = [
-  ['light', 'Light', 'sun'],
-  ['dark', 'Dark', 'moon'],
-  ['system', 'Match the device', 'screen'],
-]
+const MENU_GROUPS = { 'menu-archive': 'board', 'menu-shortcuts': 'help' }
 
 /** What a failed action says in its toast. A picker that was closed without a choice is no failure: null. */
 function failure(label, err, explain) {
@@ -74,13 +68,13 @@ function failure(label, err, explain) {
  *                        open (src/app/board/boards.js lists the archived boards there)
  *   hooks                set by modules, all optional (docs/BOARD.md has the table). A control is shown only when
  *                        its hook is there. This screen calls openBoards(anchorEl), and from the "⋯" menu
- *                        editLabels(anchorEl), openFileMenu(anchorEl), openSettings(tab), openArchive(), openShortcuts()
+ *                        openFileMenu(anchorEl), openSettings(tab), openArchive(), openShortcuts()
  *   parts                what modules hand to the surfaces of other modules (docs/BOARD.md, "Fourth round"): arrays
  *                        of plain objects, read by the surface when it paints or opens
  *   menu                 an array of functions `(close) => element` whose elements go into the "⋯" menu. A function
  *                        may carry `group`: 'workspace', 'board' (the default) or 'help', the part of the menu its
- *                        row belongs to. A row whose data-test is menu-labels, menu-file, menu-archive
- *                        or menu-shortcuts stands in for the row this screen would make for that hook, and goes
+ *                        row belongs to. A row whose data-test is menu-archive or menu-shortcuts stands in
+ *                        for the row this screen would make for that hook, and goes
  *                        where that row would
  *   board()              the board record on screen, or null
  *   workspace()          the name of the workspace; "Planfile" for one that has none
@@ -313,7 +307,7 @@ export function mountBoard(planfile, root) {
   }
 
   /**
-   * The "⋯" menu, in groups under quiet headings: the workspace, the open board, the look, help; the version last.
+   * The "⋯" menu: what is done while working (docs/DECISIONS.md 53). What is set once is in Settings, its last row.
    * The rows of other modules (ctx.menu, and one row for each hook that is there) are read when the menu opens.
    */
   function openMenu() {
@@ -346,33 +340,10 @@ export function mountBoard(planfile, root) {
           )
         }
         const writes = !ctx.frozen() // a read-only workspace is offered nothing that writes
-        if (writes) offer('workspace', 'editLabels', 'menu-labels', 'Labels…', 'tag', true)
-        offer('workspace', 'openFileMenu', 'menu-file', 'File…', 'file', true)
-        offer('workspace', 'openSettings', 'menu-settings', 'Settings\u2026', 'gear', false)
         if (shown) offer('board', 'openArchive', 'menu-archive', 'Archive', 'archive', false)
+        offer('board', 'openFileMenu', 'menu-file', 'File\u2026', 'file', true)
         offer('help', 'openShortcuts', 'menu-shortcuts', 'Keyboard shortcuts', 'keyboard', false)
-        offer('help', 'openAbout', 'menu-about', 'About and updates', 'info', false)
-        rows.help.push(
-          menuItem(
-            'Diagnostics',
-            () => {
-              close(false)
-              showDiagnostics(true)
-            },
-            { test: 'menu-diagnostics', icon: 'pulse' },
-          ),
-        )
-        const themes = THEME_ROWS.map(([value, label, glyph]) =>
-          menuItem(
-            label,
-            () => {
-              close(true)
-              state.set({ theme: value })
-            },
-            { test: 'theme-' + value, icon: glyph, checked: state.get('theme') === value },
-          ),
-        )
-        const part = (title, list) => (list.length ? [menuLabel(title), ...list] : [])
+        offer('help', 'openSettings', 'menu-settings', 'Settings\u2026', 'gear', false)
         box.classList.add('pf-app-menu')
         // Where the bar has no room for Undo and Redo (the style sheet takes them out of it), they are the first
         // two rows here, and say what they would take back. A read-only workspace has neither, as it has no other
@@ -392,7 +363,7 @@ export function mountBoard(planfile, root) {
           paintSteps()
           box.append(stepRows.undo, stepRows.redo, h('hr', { class: 'pf-menu-rule' }))
         }
-        box.append(...part('Workspace', rows.workspace), ...part('This board', rows.board), ...part('Appearance', themes), ...part('Help', rows.help))
+        box.append(...rows.workspace, ...rows.board, ...rows.help)
         box.append(h('div', { class: 'pf-menu-foot', test: 'app-version' }, 'Planfile ' + planfile.version + ' · build ' + String(planfile.build).split('+').pop()))
       },
       { test: 'app-menu-list', align: 'end' },

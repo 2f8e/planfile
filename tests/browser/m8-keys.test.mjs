@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
@@ -854,8 +854,8 @@ try {
     await frames(page)
     t.eq([await drawn(page, 'Escape cancelled the drag (the canvas does that)'), await version(page), await K(page, 'focus')], [start, v, ['card-tile', a2]], 'the card is back, nothing changed, and the focus is where the canvas puts it after a drag, on the card that was dragged: the keys did not take it elsewhere')
     // the diagnostics screen
-    await T('app-menu').click()
-    await T('menu-diagnostics').click()
+    await toSettings(page, 'trouble')
+    await T('set-diagnostics').click()
     await press('n', 'Shift+Slash', 'ArrowDown', 'ArrowRight')
     t.eq([await K(page, 'focus'), await K(page, 'count', 'shortcuts')], [['diag-back', null], 0], 'on the diagnostics screen the keys rest')
     await T('diag-back').click()

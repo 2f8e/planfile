@@ -64,9 +64,8 @@
 .pf-bs-form { display: flex; flex-direction: column; gap: 10px; }
 .pf-bs-foot .pf-bs-form { padding: 4px 2px 2px; }
 
-/* ---- the "⋯" menu: groups under quiet headings, the version last ---- */
+/* ---- the "⋯" menu, the version last ---- */
 .pf-pop.pf-app-menu { min-width: 256px; }
-.pf-app-menu > .pf-menu-head:not(:first-child) { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--pf-line); }
 .pf-menu-foot { margin-top: 6px; padding: 8px 8px 2px; border-top: 1px solid var(--pf-line); color: var(--pf-muted); font: 12px/16px var(--pf-font); font-variant-numeric: tabular-nums; }
 
 /* ---- "Manage boards" ---- */

@@ -35,7 +35,7 @@ const caretKeys = (event) => {
 /** Called once with the board context, after the screen is built and before its first paint. */
 export function mountBoards(ctx) {
   const { store, state, layers } = ctx
-  const wsRows = [] // the workspace rows on screen (the switcher's, the "⋯" menu's)
+  const wsRows = [] // the workspace row on screen (the switcher's)
   let sw = null // the open switcher
   let sheet = null // the open "Manage boards"
   let order = [] // the ids of the open boards at the last paint
@@ -107,7 +107,7 @@ export function mountBoards(ctx) {
   // ---- the workspace name ----
 
   /**
-   * The workspace name as a row that renames in place: in the head of the switcher and in the "⋯" menu. In a
+   * The workspace name as a row that renames in place: in the head of the switcher. In a
    * read-only workspace it only shows the name. `refit` is called when the row changed its size.
    * → { el, paint() }
    */
@@ -832,17 +832,11 @@ export function mountBoards(ctx) {
   })
 
   ctx.hooks.openBoards = openSwitcher
-  // The head of the "⋯" menu: the workspace with its rename, and the way to all its boards.
   const menuPart = (close) =>
-    h(
-      'div',
-      { class: 'pf-menu-part' },
-      workspaceRow(() => layers.place()).el,
-      menuItem('Boards…', () => {
-        close(true)
-        openSheet()
-      }, { test: 'menu-boards', icon: 'settings' }),
-    )
+    menuItem('Boards…', () => {
+      close(true)
+      openSheet()
+    }, { test: 'menu-boards', icon: 'board' })
   menuPart.group = 'workspace'
   ctx.menu.push(menuPart)
 }

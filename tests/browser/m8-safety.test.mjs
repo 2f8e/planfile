@@ -25,7 +25,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, distDir, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, distDir, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, extractDataText, extractParts, parseDataText, serializeData } from '../../src/core/format.js'
 import { normaliseData } from '../../src/core/normalise.js'
@@ -757,7 +757,7 @@ function installPage() {
   /** The conflict journal: one item for every value of this page that lost, each saying what was lost, as text. */
   W.journal = async (fx, losses) => {
     const out = findings()
-    const sheet = one('jr-sheet')
+    const sheet = one('settings')
     if (!sheet) return ['the journal is not open']
     await arrived()
     const entries = window.planfile.journal
@@ -1809,11 +1809,10 @@ try {
     await walk(page, 'fresh', 'list', board)
     await walk(page, 'fresh', 'label')
 
-    // the workspace name, by the menu
+    // the workspace name, in Settings
     const wsWas = await field('ws', 'name')
-    await T(page, 'app-menu').click()
-    await T(page, 'workspace-rename').click()
-    await T(page, 'workspace-name-input').click()
+    await toSettings(page, 'workspace')
+    await T(page, 'set-name').click()
     await page.keyboard.press('Control+A')
     await put(text('end of the data block'))
     await page.keyboard.press('Enter')
@@ -1966,13 +1965,12 @@ try {
     t.eq([await walk(page, 'fit', 'merge-sheet'), (await page.locator(q('merge-line')).allTextContents()).filter((line) => !/^(Added|Changed|Deleted|Brought back): [0-9a-z ,\u2019]+\.$/.test(line))], [[], []], 'its summary is counts in plain words, and the sheet stays inside the window')
     t.eq(await walk(page, 'merged', MERGED), [], 'what the other copy brought is in the store character for character: every label name and description it had changed, the workspace and board it had renamed, and its own board with every entry as label, list, card title, description and checklist item')
     await T(page, 'merge-journal').click()
-    await page.waitForSelector(q('jr-sheet'))
+    await page.waitForSelector(q('settings'))
     t.eq(await walk(page, 'journal', F.losses), [], 'the conflict journal has one entry for each of the ' + F.losses + ' values this page lost: each sentence quotes the record, the lost value and the one that took its place as text (cut short with an ellipsis, never through the middle of a character), the long ones show the lost value whole, no row is wider than the sheet, and "Put it back" puts a lost description back character for character')
     await closeAll(page)
-    await T(page, 'file-chip').click()
-    await T(page, 'fm-snapshots').click()
+    await toSettings(page, 'history')
     await page.waitForSelector(q('snap-item'))
-    t.eq(await walk(page, 'fit', 'snap-sheet'), [], 'the snapshots sheet lists the snapshot kept before the merge, and stays inside the window')
+    t.eq(await walk(page, 'fit', 'settings'), [], 'the snapshots sheet lists the snapshot kept before the merge, and stays inside the window')
     await closeAll(page)
     t.eq(await scan(page), [], 'nothing but text came of the merge, the journal or the sheets')
   })
@@ -1984,8 +1982,7 @@ try {
     const next = distText('planfile-next.html')
     const build = extractParts(next).build
     const HOSTILE_BUILD = '9.9.9+<img src=x onerror=' + P + '>'
-    await T(page, 'file-chip').click()
-    await T(page, 'fm-update').click()
+    await toSettings(page, 'about')
     await page.waitForSelector(q('settings'))
     await choose(page, 'upd-file', asFile(HOSTILE_FILE, next.split(build).join(HOSTILE_BUILD)))
     await page.waitForFunction(() => window.__s.one('upd-picked') || window.__s.one('upd-error'))
@@ -2053,9 +2050,8 @@ try {
       await window.planfile.file.mergeFrom(text)
       return window.planfile.journal.map((entry) => entry.field).sort()
     }, S.elsewhere), ['deleted', 'title'], 'a small workspace with hostile names, and another copy of it merged in: this page loses a hostile title to another one, and a card with a hostile title is deleted')
-    await T(page, 'file-chip').click()
-    await T(page, 'fm-journal').click()
-    await page.waitForSelector(q('jr-sheet'))
+    await toSettings(page, 'history')
+    await page.waitForSelector(q('settings'))
     const titleItem = page.locator(q('jr-item') + '[data-field="title"]')
     const goneItem = page.locator(q('jr-item') + '[data-field="deleted"]')
     t.eq(await inPage(page, ([kept, doomed]) => [window.__s.quotes(window.__s.one('jr-text', document.querySelector('[data-test="jr-item"][data-field="title"]')).textContent, kept), window.__s.quotes(window.__s.one('jr-text', document.querySelector('[data-test="jr-item"][data-field="deleted"]')).textContent, doomed)], [S.kept, S.doomed]), [true, true], 'both entries quote the hostile titles as text')
@@ -2089,7 +2085,7 @@ try {
       return [s.value(s.get(id), 'title'), tile ? window.__s.one('card-title', tile).textContent : null, s.problems.length]
     }, S.ids.doomed), [S.doomed, S.doomed, 0], '"Bring it back", pressed: the card is in the store and on the board again, its title character for character and shown as text')
     await goneItem.locator(q('jr-bring')).waitFor({ state: 'detached' })
-    t.eq([await walk(page, 'fit', 'jr-sheet'), await goneItem.locator(q('jr-copy')).count()], [[], 0], 'the journal stays inside the window; an entry about a deletion has nothing to copy')
+    t.eq([await walk(page, 'fit', 'settings'), await goneItem.locator(q('jr-copy')).count()], [[], 0], 'the journal stays inside the window; an entry about a deletion has nothing to copy')
     await closeAll(page)
     t.eq(await scan(page), [], 'nothing but text came of the journal or its buttons')
     await leave(page)
@@ -2138,7 +2134,8 @@ try {
     await T(page, 'file-chip').click()
     await page.waitForSelector(q('file-menu'))
     t.eq(await walk(page, 'fit', 'file-menu'), [], 'the file menu tells of the problems and stays inside the window')
-    await T(page, 'fm-problems').click()
+    await toSettings(page, 'trouble')
+    await T(page, 'set-diagnostics').click()
     await page.waitForFunction(() => window.__s.shown(window.__s.one('diag-screen')))
     const shown = await inPage(page, (text) => {
       const screen = window.__s.one('diag-screen')

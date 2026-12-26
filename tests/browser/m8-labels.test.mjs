@@ -63,12 +63,12 @@ function installReaders() {
     },
   })
   window.__p = {
-    hooks: () => (window.__hooks ? ['labelPicker', 'duePicker', 'editLabels'].filter((name) => typeof window.__hooks[name] === 'function') : null),
+    hooks: () => (window.__hooks ? ['labelPicker', 'duePicker'].filter((name) => typeof window.__hooks[name] === 'function') : null),
     clean: () => !('labelPicker' in Object.prototype) && ['labelPicker', 'duePicker', 'editLabels', 'mountLabels', 'mountDue', 'openPicker'].every((name) => !(name in window)),
     // the three hooks, called as another module would call them
     labels: (cardId, anchor) => window.__hooks.labelPicker(cardId, at(anchor, cardId)),
     due: (cardId, anchor) => window.__hooks.duePicker(cardId, at(anchor, cardId)),
-    edit: (anchor) => window.__hooks.editLabels(document.querySelector(anchor)),
+    edit: () => window.__hooks.openSettings('labels'),
     /** The rows of the label list that can be seen: [name, colour, aria-pressed]. */
     rows: () => all('label-row').filter(seen).map((el) => [one('label-name', el).textContent, el.querySelector('button').getAttribute('data-color'), el.querySelector('button').getAttribute('aria-pressed')]),
     ids: () => all('label-row').filter(seen).map((el) => el.getAttribute('data-id')),
@@ -290,7 +290,7 @@ try {
       await window.__t.link(name)
       await window.__t.saved()
     }, FILE)
-    t.eq(await P(page, 'hooks'), ['labelPicker', 'duePicker', 'editLabels'], 'the modules set their three hooks: labelPicker, duePicker, editLabels')
+    t.eq(await P(page, 'hooks'), ['labelPicker', 'duePicker'], 'the modules set their two hooks: labelPicker, duePicker')
     t.eq(await P(page, 'clean'), true, 'nothing of them is a global: the test reached the hooks through its own trap, which is gone again')
     t.eq([await log(page), await P(page, 'pop'), await inPage(page, () => window.planfile.store.canUndo)], [[], null, false], 'mounting them changed nothing and opened nothing')
     t.eq([(await P(page, 'card', ids.a)).labels, (await P(page, 'card', ids.b)).due], [[['green', 'Bug'], ['orange', 'Design']], ['later', 'Dec 27, 4:30 PM']], 'the fixture on the canvas: Alpha carries Bug and Design, Beta is due on the 27th at 4:30 PM')
@@ -509,10 +509,10 @@ try {
   // =================================================================================================================
   await scenario('edit labels', async () => {
     await T('app-menu').focus()
-    await P(page, 'edit', q('app-menu'))
-    await see(page, 'pop', [], { test: 'label-picker', card: '', role: 'dialog', label: 'Edit labels', inView: true }, 'editLabels(anchor) opens the same popover without a card, called "Edit labels"')
+    await P(page, 'edit')
+    await see(page, 'pop', [], null, 'the same surface without a card is a page of Settings, no popover')
     const rows = await P(page, 'rows')
-    t.eq([rows.length, rows.every((r) => r[2] === null), await P(page, 'count', 'label-edit'), await P(page, 'count', 'label-open'), await P(page, 'focus')], [8, true, 0, 8, 'label-search'], 'its rows have no ticks and no separate pencil: each row is one button')
+    t.eq([rows.length, rows.every((r) => r[2] === null), await P(page, 'count', 'label-edit'), await P(page, 'count', 'label-open'), await P(page, 'focus')], [8, true, 0, 8, 'set-tab-labels'], 'its rows have no ticks and no separate pencil: each row is one button')
     t.eq((await P(page, 'spoken'))[0], ['Edit the label Bug, green', null], 'named for what it does')
     await row(ids.bug).locator(q('label-open')).click()
     await see(page, 'editor', [], { title: 'Edit label', name: 'Bug', color: 'green', preview: ['green', 'Bug'], save: 'Save', del: true }, 'a click on a row opens the editor')
@@ -535,13 +535,6 @@ try {
     await see(page, 'card', [ids.a], { labels: [['green', 'Bug'], ['pink', 'Story'], ['orange', 'Design'], ['red', 'Urgent']], due: null, done: 'false' }, 'the rename is undone too')
     await log(page)
 
-    // The popover of whoever leads here may still be open on the same anchor.
-    await T('app-menu').click()
-    t.eq(await P(page, 'count', 'app-menu-list'), 1, 'the "More" menu is open on its button')
-    await P(page, 'edit', q('app-menu'))
-    await see(page, 'pop', [], { test: 'label-picker', card: '', role: 'dialog', label: 'Edit labels', inView: true }, 'editLabels on that same button replaces the menu: it is not taken for a second press that only closes')
-    await P(page, 'edit', q('app-menu'))
-    await see(page, 'pop', [], null, 'the same hook on the same anchor again is the second press: the picker closes')
     await P(page, 'labels', ids.a)
     await P(page, 'due', ids.a)
     await see(page, 'pop', [], { test: 'due-picker', card: ids.a, role: 'dialog', label: 'Dates', inView: true }, 'and another picker asked for on the tile of an open one takes its place')
@@ -1049,7 +1042,13 @@ try {
     b.server.put('/m8-labels-newer.html', newerText)
     const p = await open(await desk(), '/m8-labels-newer.html')
     await until(p, () => document.querySelectorAll('[data-test="card-tile"]').length > 0)
-    t.eq([await inPage(p, () => window.planfile.store.readonly), await P(p, 'hooks'), (await P(p, 'card', ids.a)).labels], [true, ['labelPicker', 'duePicker', 'editLabels'], [['green', 'Bug'], ['orange', 'Design']]], 'a workspace of a newer schema is read-only; the hooks are there and the tiles show labels')
+    t.eq([await inPage(p, () => window.planfile.store.readonly), await P(p, 'hooks'), (await P(p, 'card', ids.a)).labels], [true, ['labelPicker', 'duePicker'], [['green', 'Bug'], ['orange', 'Design']]], 'a workspace of a newer schema is read-only; the hooks are there and the tiles show labels')
+    await P(p, 'edit')
+    t.eq([await P(p, 'count', 'label-still'), await P(p, 'count', 'label-open'), await p.isVisible(q('label-create'))], [(await labelsIn(p)).length, 0, false], 'Settings shows the labels there, with nothing to press')
+    await p.locator(q('label-search')).fill('nothing like it')
+    await p.keyboard.press('Enter')
+    t.eq(await p.isVisible(q('label-editor')), false, 'and Enter in the search field does not make a new one')
+    await p.keyboard.press('Escape')
     await P(p, 'labels', ids.a)
     await P(p, 'due', ids.b)
     await P(p, 'edit', q('app-menu'))

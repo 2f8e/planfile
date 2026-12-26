@@ -841,20 +841,21 @@ async function toastPlace() {
   await until(phone, () => !window.__s.sheet())
   await T(phone, 'toast-close').tap()
 
-  // ---- the "⋯" menu of a phone is as tall as the window: it ends above the toast ----
+  // ---- the "⋯" menu in a low window is as tall as the window: it ends above the toast ----
+  await phone.setViewportSize({ width: 360, height: 420 })
   await T(phone, 'app-menu').tap()
   await until(phone, () => !!window.__s.pop())
   await phone.keyboard.press('Control+z')
   await up(phone, 'Undone: ' + label)
   toast = (await G(phone, 'toasts'))[0]
   let pop = await G(phone, 'pop')
-  t.eq([pop.box.bottom <= toast.box.top - 8, Math.round(740 - toast.box.bottom), !!pop.down, pop.scroll[1] > 0], [true, 8, true, true], 'X11: at 360 px a toast does not lie over the rows of the "⋯" menu, which has no room to give above it: the menu ends ' + Math.round(toast.box.top - pop.box.bottom) + ' px above the toast, scrolls inside itself and shows that more lies below')
+  t.eq([pop.box.bottom <= toast.box.top - 8, Math.round(420 - toast.box.bottom), !!pop.down, pop.scroll[1] > 0], [true, 8, true, true], 'X11: at 360 px a toast does not lie over the rows of the "⋯" menu, which has no room to give above it: the menu ends ' + Math.round(toast.box.top - pop.box.bottom) + ' px above the toast, scrolls inside itself and shows that more lies below')
   await shot(phone, 'place-360-dark-menu')
   // A press on a toast is not a press outside the menu: the toast is of the layers, as the menu is.
   await T(phone, 'toast-close').tap()
   await until(phone, () => window.__s.toasts().length === 0)
   const free = await G(phone, 'pop')
-  t.eq([!!free && free.box.bottom > pop.box.bottom, free && free.box.top, free && Math.round(740 - free.box.bottom)], [true, pop.box.top, 8], 'a tap on the toast’s "Dismiss" takes the toast away and leaves the menu open: the menu has its room back, down to 8 px from the foot of the window, and has not moved')
+  t.eq([!!free && free.box.bottom > pop.box.bottom, free && free.box.top, free && Math.round(420 - free.box.bottom)], [true, pop.box.top, 8], 'a tap on the toast’s "Dismiss" takes the toast away and leaves the menu open: the menu has its room back, down to 8 px from the foot of the window, and has not moved')
   await phone.keyboard.press('Escape')
   await phone.context().close()
 
@@ -1354,15 +1355,15 @@ async function pickers() {
 
 // ---- 5. a popover taller than its room ----
 async function tall() {
-  // the "⋯" menu of a phone
+  // the "⋯" menu of a phone, in a low window (the keyboard is up, or it lies on its side)
   for (const theme of ['dark', 'light']) {
-    const page = await open(PHONE, { theme })
+    const page = await open([360, 400], { theme })
     const bar = (await S(page, 'bar')).box
     await T(page, 'app-menu').tap()
     await until(page, () => !!window.__s.pop() && !!window.__s.pop().down)
     const top = await G(page, 'pop')
     const btn = await S(page, 'box', 'app-menu')
-    t.eq([top.scroll[0], top.scroll[1] > 0, Math.round(top.box.top - btn.bottom), top.box.bottom <= 732, top.box.top >= bar.bottom - 4], [0, true, 4, true, true], 'X11: at 360 px (' + theme + ') the "⋯" menu is taller than its room (' + top.scroll[1] + ' px more than fit): it stays under its button, ends inside the window and scrolls inside itself')
+    t.eq([top.scroll[0], top.scroll[1] > 0, Math.round(top.box.top - btn.bottom), top.box.bottom <= 392, top.box.top >= bar.bottom - 4], [0, true, 4, true, true], 'X11: at 360 px (' + theme + ') the "⋯" menu is taller than its room (' + top.scroll[1] + ' px more than fit): it stays under its button, ends inside the window and scrolls inside itself')
     t.eq([top.up, top.down && [top.down.image, top.down.line, top.down.through, top.down.hidden, Math.round(top.down.box.bottom - top.box.bottom), top.down.box.left, top.down.box.width]], [null, ['linear-gradient', ['0px', '2px', 'solid'], 'none', 'true', 0, top.box.left, top.box.width]], 'its lower edge shows that more lies below: the rows fade out towards a line of 2 px, as wide as the menu, which takes no press and says nothing to a screen reader; nothing at its upper edge')
     await shot(page, 'tall-360-' + theme + '-menu-top')
     // with the keyboard: End goes to the last row, which comes into view
@@ -1372,7 +1373,7 @@ async function tall() {
       const [row, box] = [document.activeElement.getBoundingClientRect(), document.querySelector('.pf-layers > .pf-pop').getBoundingClientRect()]
       return [document.activeElement.getAttribute('data-test'), row.top >= box.top && row.bottom <= box.bottom]
     })
-    t.eq([last, !!(await S(page, 'pop')).up], [['menu-diagnostics', true], true], 'the key End goes to the last row, which the menu brings into view; the upper edge then shows that more lies above')
+    t.eq([last, !!(await S(page, 'pop')).up], [['menu-settings', true], true], 'the key End goes to the last row, which the menu brings into view; the upper edge then shows that more lies above')
     // to the very end, where the version stands, with the wheel
     await page.mouse.move(top.box.left + 60, top.box.top + 200)
     await page.mouse.wheel(0, 2000)
@@ -1401,7 +1402,7 @@ async function tall() {
   {
     const url = '/m8-shell-forced.html'
     b.server.put(url, fx.text)
-    const ctx = await b.newContext({ viewport: { width: 360, height: 740 }, colorScheme: 'dark', forcedColors: 'active', hasTouch: true })
+    const ctx = await b.newContext({ viewport: { width: 360, height: 400 }, colorScheme: 'dark', forcedColors: 'active', hasTouch: true })
     const page = await openApp(ctx, url, { view: 'board', init: INIT })
     pages.push([url + ' (forced colours)', page])
     page.warnings = []

@@ -39,7 +39,7 @@
 // of the board in lanes.
 
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, extractDataText, locateDataBlock, parseDataText, serializeData, spliceFile, titleOf } from '../../src/core/format.js'
 import { fillMissing, normaliseData } from '../../src/core/normalise.js'
@@ -687,16 +687,15 @@ function drive(w) {
     },
     /** The sheet "Members", from the "⋯" menu of the top bar. */
     async sheet() {
-      await T('app-menu').click()
-      await T('menu-members').click()
-      await T('members-sheet').waitFor()
+      await toSettings(A, 'members')
+      await T('settings').waitFor()
     },
     /** "This is me" on a row of the sheet "Members". */
     async me(id) {
       await d.sheet()
       await T('members-row', id).locator(q('members-me')).click()
       await A.keyboard.press('Escape')
-      await T('members-sheet').waitFor({ state: 'detached' })
+      await T('settings').waitFor({ state: 'detached' })
     },
     /** The pencil of a row of the sheet "Members", and a new name half typed. */
     async rename(id, text) {
@@ -887,7 +886,7 @@ try {
 
     // ---- (b): the sheet stands on the workspace, not on a board ----
     let now = await gone(w, 'page', boardArchived(), 'the sheet "Members" with a rename half typed, the board archived')
-    t.eq(now.sheets, ['members-sheet'], 'X11: [page] the sheet "Members", the board behind it archived: the sheet stays')
+    t.eq(now.sheets, ['settings'], 'X11: [page] the sheet "Members", the board behind it archived: the sheet stays')
     elsewhere(now, 'page', 'the sheet "Members" open, the board archived', 'archived')
     await kept(w, 'members-name', typed, '[page] the sheet "Members", the board archived', 'members-editor')
     await d.back()
@@ -895,10 +894,10 @@ try {
     typed = await d.rename(M.bob, 'Robert')
     now = await gone(w, 'tab', [['delete-member', M.bob]], 'the sheet "Members" with a rename half typed, that member deleted')
     rows = await B(A, 'sheet')
-    t.eq([now.sheets, rows.some((r) => r[0] === M.bob), await B(A, 'count', 'members-editor'), now.said], [['members-sheet'], false, 0, []], 'X11: [tab] the sheet "Members", the member being renamed deleted elsewhere: its row and its form go quietly, without a toast, and the sheet stays')
+    t.eq([now.sheets, rows.some((r) => r[0] === M.bob), await B(A, 'count', 'members-editor'), now.said], [['settings'], false, 0, []], 'X11: [tab] the sheet "Members", the member being renamed deleted elsewhere: its row and its form go quietly, without a toast, and the sheet stays')
     typed = await d.rename(M.cy, 'Cy the Younger')
     now = await gone(w, 'writer', [['remove', ids.board]], 'the sheet "Members" with a rename half typed, the board deleted')
-    t.eq(now.sheets, ['members-sheet'], 'X11: [writer] the sheet "Members", the board behind it deleted: the sheet stays')
+    t.eq(now.sheets, ['settings'], 'X11: [writer] the sheet "Members", the board behind it deleted: the sheet stays')
     elsewhere(now, 'writer', 'the sheet "Members" open, the board deleted', 'deleted')
     await kept(w, 'members-name', typed, '[writer] the sheet "Members", the board deleted', 'members-editor')
     await sound(w, 'members sheet')

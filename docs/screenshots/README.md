@@ -34,11 +34,13 @@ Select cards with Ctrl and a click, or with X, and change them in one step. Undo
 
 <img src="select.webp" width="860" alt="Three selected cards and the bar with what can be done with them">
 
-## Members, templates and the archive
+## Members, labels, templates and the archive
 
-Who works on it, cards to start from, and where finished cards go.
+Who works on it, how cards are marked, what they start from, and where finished ones go.
 
 <img src="members.webp" width="860" alt="The members of the workspace">
+
+<img src="labels.webp" width="860" alt="The labels of the workspace">
 
 <img src="templates.webp" width="860" alt="The templates a new card can be made from">
 
@@ -57,6 +59,8 @@ Into the file on your disk, or into Dropbox, Google Drive, Nextcloud, S3 storage
 Settings has a tab for each area. The board can be used with the keyboard alone.
 
 <img src="settings.webp" width="860" alt="Settings, at the tab with the version and updates">
+
+<img src="menu.webp" width="860" alt="The menu of the board">
 
 <img src="shortcuts.webp" width="860" alt="The list of keyboard shortcuts">
 

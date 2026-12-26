@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { mergeVariant, smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { extractParts, serializeData } from '../../src/core/format.js'
@@ -165,8 +165,12 @@ function drive(page) {
     await T('file-chip').click()
     await page.waitForSelector(q('file-menu'))
   }
-  /** Click a row of the file menu, opening the menu first. */
+  /** Click a row of the file menu, opening the menu first; what stands in Settings is opened there. */
   async function row(id) {
+    const tab = { snapshots: 'history', journal: 'history', update: 'about', problems: 'trouble' }[id]
+    if (tab) await toSettings(page, tab)
+    if (id === 'problems') await T('set-diagnostics').click()
+    if (tab) return
     await menu()
     await T('fm-' + id).click()
   }
@@ -269,14 +273,14 @@ const broken = (() => {
 
 /** The file menu's rows in each state (src/app/board/filewords.js, menuRows): a dimmed row ends in "-". */
 const ROWS = {
-  unlinked: 'connect save-as open create cloud server download merge snapshots update journal problems',
-  linked: 'save save-as open create cloud server download merge snapshots update journal problems',
-  permission: 'allow connect save-as open create cloud server download merge snapshots update journal problems',
-  error: 'save save-as open create cloud server download merge snapshots update journal problems',
-  conflict: 'connect save-as open create cloud server download overwrite merge snapshots update journal problems',
-  stale: 'reload save-as- open- create- cloud- server- download merge snapshots update journal problems',
-  frozen: 'connect- save-as- open- create- cloud- server- download- merge- snapshots update journal problems',
-  unsupported: 'connect- save-as- open- create cloud server download merge snapshots update journal problems',
+  unlinked: 'connect save-as open create connections download merge',
+  linked: 'save save-as open create connections download merge',
+  permission: 'allow connect save-as open create connections download merge',
+  error: 'save save-as open create connections download merge',
+  conflict: 'connect save-as open create connections download overwrite merge',
+  stale: 'reload save-as- open- create- connections- download merge',
+  frozen: 'connect- save-as- open- create- connections- download- merge-',
+  unsupported: 'connect- save-as- open- create connections download merge',
 }
 
 // Init scripts. A fake handle as the page's file; pickers that hand back what the test says.
@@ -336,8 +340,8 @@ try {
     const st = await B(page, 'status')
     t.ok(st[0] === 'unlinked' && st[1] === 'warn' && st[2] === 'Not connected to a file' && st[3].includes('Nothing is being saved into a file yet') && st[3].includes('Connect file'), 'the menu starts with the state in words: not connected, nothing is saved yet, and what to do', JSON.stringify(st))
     t.eq([await B(page, 'attr', 'file-chip', 'aria-expanded'), await B(page, 'attr', 'file-menu', 'role'), await B(page, 'attr', 'file-menu', 'aria-label')], ['true', 'dialog', 'File'], 'the chip says the menu is open; the menu is a dialog named "File"')
-    await d.press('fm-update')
-    await see(page, 'count', ['settings'], 1, '"Update the app" leads to Settings')
+    await d.row('update')
+    await see(page, 'count', ['settings'], 1, 'Settings has the update of the app')
     t.ok((await B(page, 'text', 'upd-after')).includes('Connect the file first') && (await B(page, 'count', 'upd-go')) === 0, 'which says why the app in the file cannot be replaced yet')
     await page.keyboard.press('Escape')
     await d.T('file-chip').click()
@@ -416,10 +420,10 @@ try {
     t.eq([await B(page, 'menu'), await B(page, 'focus')], [null, 'app-menu'], 'Escape closes it, and the focus is back on the "\u22ef" button')
     await d.T('app-menu').click()
     await d.T('menu-file').click()
-    await d.T('fm-snapshots').click()
-    await see(page, 'count', ['snap-sheet'], 1, 'a row of the menu opened from there opens its sheet')
+    await d.row('snapshots')
+    await see(page, 'count', ['settings'], 1, 'a row of the menu opened from there opens its sheet')
     await page.keyboard.press('Escape')
-    await see(page, 'count', ['snap-sheet'], 0, 'Escape closes the sheet')
+    await see(page, 'count', ['settings'], 0, 'Escape closes the sheet')
     t.eq(await B(page, 'focus'), 'app-menu', 'and the focus is back where the way began')
     t.eq([await B(page, 'focus'), await log(page)], ['app-menu', []], 'the focus is back on the button, and nothing changed')
   })
@@ -445,7 +449,7 @@ try {
     await page.keyboard.press('End')
     const last = await B(page, 'focus')
     await page.keyboard.press('Home')
-    t.eq([second, last, await B(page, 'focus')], ['fm-save-as', 'fm-problems', 'fm-save'], 'the arrow keys, End and Home walk the rows')
+    t.eq([second, last, await B(page, 'focus')], ['fm-save-as', 'fm-merge', 'fm-save'], 'the arrow keys, End and Home walk the rows')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await see(page, 'step', [], 'save-as', 'Enter on "Save as\u2026" opens its step inside the menu')
@@ -474,19 +478,19 @@ try {
     await seeToast(page, 'Saved as \u201ccopy.html\u201d. This page now saves into that file; the file it used before stays as it is.', 'a toast says where the page saves now')
     t.eq(await B(page, 'text', 'file-name'), 'copy.html', 'and the chip names the new file')
 
-    // a sheet by keys: Snapshots
+    // a sheet by keys: Settings, by the row "Connections"
     await page.keyboard.press('Enter')
-    for (let i = 0; i < 20 && (await B(page, 'focus')) !== 'fm-snapshots'; i++) await page.keyboard.press('ArrowDown')
+    for (let i = 0; i < 20 && (await B(page, 'focus')) !== 'fm-connections'; i++) await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
-    await see(page, 'count', ['snap-sheet'], 1, 'Enter on "Snapshots\u2026" opens the sheet')
+    await see(page, 'count', ['settings'], 1, 'Enter on "Connections\u2026" opens Settings')
     const seen = []
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Tab')
-      seen.push(await inPage(page, () => !!document.activeElement && !!document.activeElement.closest('[data-test="snap-sheet"]')))
+      seen.push(await inPage(page, () => !!document.activeElement && !!document.activeElement.closest('[data-test="settings"]')))
     }
     t.ok(seen.every(Boolean), 'Tab stays inside the sheet', JSON.stringify(seen))
     await page.keyboard.press('Escape')
-    await see(page, 'count', ['snap-sheet'], 0, 'Escape closes the sheet')
+    await see(page, 'count', ['settings'], 0, 'Escape closes the sheet')
     t.eq(await B(page, 'focus'), 'file-chip', 'and the focus is back on the chip')
     void d
   })
@@ -739,7 +743,7 @@ try {
     await kept.locator(q('snap-pick')).click()
     await d.T('snap-go').click()
     await seeText(page, 'text', ['snap-error'], 'That copy belongs to a different workspace, so it was not restored.', 'restoring the other workspace\u2019s copy is refused in plain words, inside the sheet')
-    t.eq([await B(page, 'count', 'snap-sheet'), await log(page)], [1, []], 'the sheet stays open and nothing changed')
+    t.eq([await B(page, 'count', 'settings'), await log(page)], [1, []], 'the sheet stays open and nothing changed')
     await page.keyboard.press('Escape')
 
     // a newer Planfile saves into the file
@@ -801,9 +805,9 @@ try {
     await see(page, 'chip', [], ['readonly-newer', '', 'Read-only'], 'booted read-only')
     t.eq([await B(page, 'banners'), await B(page, 'text', 'banner-readonly')], [['banner-readonly'], 'Read-only. This file was saved by a newer Planfile. You can look around, but changes need the newer app.'], 'the banner says so, in the words it always had')
     await d.menu()
-    await see(page, 'menu', [], ROWS.frozen, 'the menu offers what still works (snapshots, the journal, problems) and dims everything that would write or copy')
+    await see(page, 'menu', [], ROWS.frozen, 'the menu offers what still works and dims everything that would write or copy')
     const st = await B(page, 'status')
-    t.ok(st[1] === 'warn' && st[2] === 'Read-only' && st[3].includes('cannot change, save or copy anything') && st[3].includes('Open another file') && st[3].includes('Update the app'), 'the status explains why, and how to get to work on the file', JSON.stringify(st))
+    t.ok(st[1] === 'warn' && st[2] === 'Read-only' && st[3].includes('cannot change, save or copy anything') && st[3].includes('Open another file') && st[3].includes('About and updates'), 'the status explains why, and how to get to work on the file', JSON.stringify(st))
     const dimmed = ['connect', 'save-as', 'open', 'create', 'download', 'merge']
     t.eq(await refusals(page, dimmed), Object.fromEntries(dimmed.map((id) => [id, 'E_READONLY'])), 'the engine refuses every one of the dimmed rows with "read-only": the menu follows the engine, not a wish list')
     const said = []
@@ -814,8 +818,8 @@ try {
     }
     t.ok(said.every(Boolean), 'each dimmed row says why when pressed, in its tooltip and to assistive technology', JSON.stringify(said))
     t.eq([await inPage(page, () => window.__picks + window.__saves), await B(page, 'toasts'), await log(page)], [0, [], []], 'no picker was opened, nothing complained, nothing changed')
-    await d.T('fm-snapshots').click()
-    await see(page, 'count', ['snap-sheet'], 1, 'Snapshots can be looked at')
+    await d.row('snapshots')
+    await see(page, 'count', ['settings'], 1, 'Snapshots can be looked at')
     await seeText(page, 'text', ['snap-empty'], 'No snapshots of this workspace are kept in this browser.', 'the empty list says that there are none, without promising a save that this page will never make')
     t.eq([await B(page, 'text', 'snap-note'), await B(page, 'count', 'snap-pick')], ['This page can only show this workspace, so a copy cannot be restored here.', 0], 'but offers no "Restore", and says why')
     await page.keyboard.press('Escape')
@@ -1010,7 +1014,7 @@ try {
     await see(page, 'count', ['jr-item'], state.journal, 'the button opens the conflict journal on top, with one entry for each replaced value')
     t.ok((await B(page, 'texts', 'jr-text')).every((x) => x.includes('the merged file')), 'each says that it lost to the merged file')
     await page.keyboard.press('Escape')
-    t.eq([await B(page, 'count', 'jr-sheet'), await B(page, 'count', 'merge-sheet')], [0, 1], 'Escape closes the journal; the merge sheet is still there underneath')
+    t.eq([await B(page, 'count', 'settings'), await B(page, 'count', 'merge-sheet')], [0, 1], 'Escape closes the journal; the merge sheet is still there underneath')
     // from the summary to the snapshot that is the way back
     await d.T('merge-snapshots').click()
     const kept = page.locator(q('snap-item') + '[data-reason="merge"]')
@@ -1021,7 +1025,7 @@ try {
     t.ok(sure.includes('Restoring turns the whole workspace back into what it was then') && sure.includes('Everything made since is deleted, and what was deleted since comes back') && sure.includes('Undo takes it back'), 'Restore first says what restoring does and what becomes of the present state', sure)
     await d.T('snap-go').click()
     await until(page, (n) => window.planfile.store.list('card').length === n, cardsBefore)
-    t.eq([await inPage(page, () => window.planfile.store.list('card').length), await B(page, 'count', 'snap-sheet'), (await log(page)).pop()], [cardsBefore, 0, 'local:Restore snapshot'], 'restoring it takes the merge back: the three cards are gone again, in one step')
+    t.eq([await inPage(page, () => window.planfile.store.list('card').length), await B(page, 'count', 'settings'), (await log(page)).pop()], [cardsBefore, 0, 'local:Restore snapshot'], 'restoring it takes the merge back: the three cards are gone again, in one step')
     await page.keyboard.press('Escape')
     await see(page, 'count', ['merge-sheet'], 0, 'Escape closes the merge sheet')
 
@@ -1071,7 +1075,7 @@ try {
     t.eq([await B(page, 'count', 'snap-confirm'), await B(page, 'focus'), await log(page).then((x) => x.filter((y) => y.includes('Restore')))], [0, 'snap-pick', []], '"Cancel" takes the question away and restores nothing')
     await d.T('snap-pick').first().click()
     await d.T('snap-go').click()
-    await see(page, 'count', ['snap-sheet'], 0, '"Restore this copy" restores and closes the sheet')
+    await see(page, 'count', ['settings'], 0, '"Restore this copy" restores and closes the sheet')
     const restored = await inPage(page, ([gone]) => ({ back: !!window.planfile.store.get(gone), made: window.planfile.store.list('card').some((c) => c.title === 'Made after the snapshot'), last: window.__log[window.__log.length - 1] }), [fx.ids.doomed])
     t.eq(restored, { back: true, made: false, last: 'local:Restore snapshot' }, 'the workspace is what it was then: the deleted card is back, the card made since is gone, in one transaction')
     const toast = (await B(page, 'toasts')).find((x) => x[1].includes('was restored'))
@@ -1104,7 +1108,7 @@ try {
     await d.T('snap-go').click()
     await seeText(page, 'text', ['snap-error'], 'That copy is no longer kept: Planfile keeps the newest 20 and lets older ones go.', 'a copy that is gone by the time it is asked for: said in plain words, inside the sheet')
     await see(page, 'count', ['snap-item'], 0, 'and the list is read again: the copy is no longer offered')
-    t.eq(await inPage(page, () => !!document.activeElement && !!document.activeElement.closest('[data-test="snap-sheet"]')), true, 'the focus stays inside the sheet when the row it was on goes away')
+    t.eq(await inPage(page, () => !!document.activeElement && !!document.activeElement.closest('[data-test="settings"]')), true, 'the focus stays inside the sheet when the row it was on goes away')
     await page.keyboard.press('Escape')
   })
 
@@ -1135,7 +1139,7 @@ try {
     t.eq([mine[1], theirs[1], mine[0] !== theirs[0], /\d{4}-\d\d-\d\d/.test(mine[0] + theirs[0])], [tf.mine, tf.theirs, true, false], 'the card dialog words the moment a card was completed, before the merge and after it ("' + mine[0] + '", "' + theirs[0] + '")')
     t.eq(await inPage(page, () => window.planfile.journal.map((e) => e.field).sort()), ['doneAt', 'due'], 'another copy merged in: this page loses a completion time and a due date')
     await d.menu()
-    await d.T('fm-journal').click()
+    await d.row('journal')
     const doneItem = page.locator(q('jr-item') + '[data-field="doneAt"]')
     const dueItem = page.locator(q('jr-item') + '[data-field="due"]')
     await doneItem.waitFor()
@@ -1143,7 +1147,7 @@ try {
     const times = (item) => item.locator(q('jr-text') + ' time').evaluateAll((els) => els.map((el) => [el.textContent, el.getAttribute('datetime'), el.getAttribute('title'), new Date(el.getAttribute('datetime')).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })]))
     const doneTimes = await times(doneItem)
     t.eq(doneTimes.map((x) => [x[0], x[1], x[2] === x[3] && x[2] !== x[0] && /\d[:.]\d\d[:.]\d\d/.test(x[2])]), [[mine[0], tf.mine, true], [theirs[0], tf.theirs, true]], 'each is a <time> that carries the moment, with the exact time in its tooltip: the day of the week, the seconds, the time zone', JSON.stringify(doneTimes))
-    const all = await inPage(page, () => document.querySelector('[data-test="jr-sheet"]').textContent)
+    const all = await inPage(page, () => document.querySelector('[data-test="settings"]').textContent)
     t.eq([/\d{4}-\d\d-\d\dT\d\d:\d\d/.test(all), all.includes('.000Z')], [false, false], 'nowhere in the journal is a time spelled as the file spells it')
     const dueTimes = await dueItem.locator(q('jr-text') + ' time').evaluateAll((els) => els.map((el) => [el.textContent, el.getAttribute('datetime'), el.getAttribute('title')]))
     const dueWant = await inPage(page, () => {
@@ -1171,8 +1175,7 @@ try {
     const d = drive(page)
     await see(page, 'chip', [], ['linked', 'saved', 'Saved'], 'connected')
     await d.menu()
-    t.eq(await B(page, 'count', 'fm-badge'), 0, 'an empty journal shows no count in the menu')
-    await d.T('fm-journal').click()
+    await d.row('journal')
     await see(page, 'visible', ['jr-empty'], true, 'the journal opens on its empty state')
     t.ok((await B(page, 'text', 'jr-intro')).includes('the later change wins') && (await B(page, 'text', 'jr-intro')).includes('until this page is reloaded') && (await B(page, 'text', 'jr-empty')).includes('Nothing of yours has been replaced'), 'which says what the journal is, and that it lasts until a reload', await B(page, 'text', 'jr-intro'))
 
@@ -1226,8 +1229,8 @@ try {
     t.eq([await B(page, 'count', 'jr-item'), await titleItem.locator(q('jr-state')).textContent(), await titleItem.locator(q('jr-put')).count(), await titleItem.locator(q('jr-copy')).count()], [2, 'This card is deleted now.', 0, 1], 'a card that is deleted under the open sheet: its entry stays, says so, and offers only the copy')
     await inPage(page, () => window.planfile.store.undo())
     await page.keyboard.press('Escape')
-    await d.menu()
-    t.eq(await B(page, 'text', 'fm-badge'), '2', 'the menu shows the journal\u2019s count')
+    await toSettings(page, 'general')
+    t.eq(await page.locator(q('set-tab-history') + ' ' + q('set-badge')).textContent(), '2', 'the tab "History" of Settings shows the journal\u2019s count')
     await page.keyboard.press('Escape')
     await d.saved()
 
@@ -1247,7 +1250,7 @@ try {
     const top = page.locator(q('jr-item')).first()
     const said = await top.locator(q('jr-text')).textContent()
     t.ok(said.startsWith('Card #' + fx.num + ' \u201cEdited by hand in the file\u201d: your title \u201c<img src=x onerror=') && said.includes('\u2026') && said.endsWith('was replaced by \u201cEdited by hand in the file\u201d from the file.'), 'it names the card, cuts the long lost value short, and says that the file\u2019s value replaced it', said)
-    t.eq([await top.locator(q('jr-mine')).textContent(), await inPage(page, () => [document.querySelectorAll('.pf-layers img').length, window.__pwned === undefined]), await B(page, 'overflows', 'jr-sheet')], [HOSTILE, [0, true], false], 'the lost value is shown whole beside it, as text: markup stays text, and very long words wrap inside the sheet')
+    t.eq([await top.locator(q('jr-mine')).textContent(), await inPage(page, () => [document.querySelectorAll('.pf-layers img').length, window.__pwned === undefined]), await B(page, 'overflows', 'settings')], [HOSTILE, [0, true], false], 'the lost value is shown whole beside it, as text: markup stays text, and very long words wrap inside the sheet')
     await top.locator(q('jr-put')).click()
     await until(page, ([id, mine]) => window.planfile.store.get(id).title === mine, [fx.ids.login, HOSTILE])
     t.eq(await top.locator(q('jr-state')).textContent(), 'Your version is in place again.', 'and can be put back')
@@ -1311,7 +1314,7 @@ try {
     await d.menu()
     t.eq((await B(page, 'menu')).split(' ')[0], 'reload', 'the menu now starts with "Reload this page"')
     t.eq(await B(page, 'notes'), ['reload'], 'and lists the notice')
-    await d.T('fm-update').click()
+    await d.row('update')
     t.eq([await B(page, 'text', 'upd-current'), await B(page, 'text', 'upd-in-file')], [buildWords(app.build), buildWords(nextApp.build)], 'opened again, the sheet tells the two apart: what this page runs, and what the file now carries')
     await page.keyboard.press('Escape')
     await d.row('snapshots')
@@ -1357,7 +1360,7 @@ try {
     await see(page, 'banners', [], ['banner-connect'], '"Got it" puts the notice away')
     await d.menu()
     t.eq(await B(page, 'notes'), ['storage'], 'the file menu still lists it')
-    await d.T('fm-snapshots').click()
+    await d.row('snapshots')
     await seeText(page, 'text', ['snap-empty'], 'No snapshots. This browser is refusing Planfile some of its storage, so it may not be able to keep any.', 'Snapshots says why its list is empty')
     await page.keyboard.press('Escape')
     await d.row('merge')
@@ -1394,7 +1397,9 @@ try {
     await see(p3, 'visible', ['diag-screen'], true, '"Show details" opens the diagnostics screen')
     await d3.T('diag-back').click()
     await d3.menu()
-    t.eq([await B(p3, 'text', 'fm-badge'), await B(p3, 'notes')], ['2', ['problems']], 'the menu\u2019s "Problems" row carries the count, and the notice is listed')
+    t.eq(await B(p3, 'notes'), ['problems'], 'the menu lists the notice')
+    await toSettings(p3, 'trouble')
+    t.eq([await p3.locator(q('set-tab-trouble') + ' ' + q('set-badge')).textContent(), (await B(p3, 'text', 'set-problems')).startsWith('2 entries do not show on a board.')], ['2', true], 'and the tab "Troubleshooting" of Settings carries the count')
     await p3.keyboard.press('Escape')
     await p3.locator(q('banner-problems')).locator(q('banner-dismiss')).click()
     await see(p3, 'banners', [], ['banner-connect'], '"Got it" puts it away')
@@ -1454,10 +1459,10 @@ try {
     t.eq(await inPage(page, () => document.querySelector('.pf-top').scrollWidth <= document.querySelector('.pf-top').clientWidth), true, 'the top bar still fits with the chip as a button')
     await d.menu()
     t.eq([await B(page, 'inside', 'file-menu'), await B(page, 'overflows', 'file-menu'), await B(page, 'menu')], [true, false, ROWS.linked], 'the menu lies inside the screen with every row in it')
-    for (const [rowId, sheet] of [['snapshots', 'snap-sheet'], ['journal', 'jr-sheet'], ['merge', 'merge-sheet'], ['update', 'settings']]) {
+    for (const [rowId, sheet] of [['snapshots', 'settings'], ['journal', 'settings'], ['merge', 'merge-sheet'], ['update', 'settings']]) {
       await d.row(rowId)
       await page.waitForSelector(q(sheet))
-      t.eq([await B(page, 'inside', sheet), await B(page, 'overflows', sheet), await B(page, 'spills', sheet)], [sheet !== 'settings', false, false], sheet + ' fills the screen' + (sheet === 'settings' ? ' and goes on below it' : '') + ', and nothing sticks out at its sides')
+      t.eq([sheet === 'settings' || (await B(page, 'inside', sheet)), await B(page, 'overflows', sheet), await B(page, 'spills', sheet)], [true, false, false], sheet + ' fills the screen, and nothing sticks out at its sides')
       await d.T('fs-close').click()
       await page.waitForSelector(q(sheet), { state: 'detached' })
     }
@@ -1472,8 +1477,8 @@ try {
     await d2.T('banner-more').tap()
     await see(p2, 'notes', [], ['storage', 'problems'], 'a tap on "1 more" opens the menu with its notices')
     t.eq([await B(p2, 'inside', 'file-menu'), await B(p2, 'overflows', 'file-menu'), await B(p2, 'spills', 'file-menu')], [true, false, true], 'the menu stays inside the screen and scrolls: what is in it is taller than the screen')
-    await d2.T('fm-problems').tap()
-    await see(p2, 'visible', ['diag-screen'], true, 'its last row, "Problems", is reached by scrolling and opens the diagnostics screen')
+    await d2.row('problems')
+    await see(p2, 'visible', ['diag-screen'], true, 'Settings, "Troubleshooting", opens the diagnostics screen')
   })
 
   // =================================================================================================================

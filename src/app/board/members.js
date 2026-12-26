@@ -226,7 +226,7 @@ export function mountMembers(ctx) {
     return 'There is already a member called ' + quoted(other ? nameOf(other) : name)
   }
 
-  // ---- the sheet "Members" ----
+  // ---- the page "Members" of Settings ----
 
   function add(f) {
     const fault = nameFault(f)
@@ -375,45 +375,30 @@ export function mountMembers(ctx) {
       // The row that had the keyboard is gone (deleted elsewhere, or its creation undone): the row that took its
       // place gets it, on the same control where it has one.
       const next = s.list.children[Math.min(heldAt, s.list.children.length - 1)]
-      const to = (next && Array.from(next.querySelectorAll('[data-test="' + heldTest + '"], [data-test="members-me"]')).find(seen)) || (s.add ? s.add.name : s.closeBtn)
-      to.focus()
+      const to = (next && Array.from(next.querySelectorAll('[data-test="' + heldTest + '"], [data-test="members-me"]')).find(seen)) || (s.add ? s.add.name : null)
+      if (to) to.focus()
+      else s.home()
     }
   }
 
-  function openMembers() {
-    if (sheet) return
+  /** The page "Members" of Settings (settingstabs.js). */
+  function membersPage(tools) {
     const frozen = ctx.frozen()
-    layers.sheet(
-      (body, close) => {
-        const s = { rows: new Map(), editing: null, offEscape: null }
-        s.closeBtn = button('', { class: 'pf-icon-btn', test: 'members-close', icon: 'x', label: 'Close', onclick: () => close() })
-        s.add = frozen ? null : makeForm(null, add, null)
-        s.list = h('ul', { class: 'pf-mem-items', test: 'members-list', 'aria-label': 'Members' })
-        s.none = h('p', { class: 'pf-mem-note', test: 'members-none' }, frozen ? 'This workspace has no members.' : 'Nobody yet. Add the people who work on these boards, and yourself.')
-        body.classList.add('pf-mem')
-        body.append(
-          h('header', { class: 'pf-mem-head' }, h('h2', null, 'Members'), s.closeBtn),
-          h('p', { class: 'pf-mem-note' }, 'The people of this workspace. There are no accounts: a member is a name you agree on, to put on cards.'),
-          s.add && s.add.el,
-          s.list,
-          s.none,
-          h('p', { class: 'pf-mem-note', test: 'members-note' }, '“This is me” tells this browser which member you are. It is remembered in this browser, not in the file.'),
-        )
-        sheet = s
-        paintSheet()
+    const s = { rows: new Map(), editing: null, offEscape: null, home: tools.home }
+    s.add = frozen ? null : makeForm(null, add, null)
+    s.list = h('ul', { class: 'pf-mem-items', test: 'members-list', 'aria-label': 'Members' })
+    s.none = h('p', { class: 'pf-mem-note', test: 'members-none' }, frozen ? 'This workspace has no members.' : 'Nobody yet. Add the people who work on these boards, and yourself.')
+    return {
+      kids: h('div', { class: 'pf-mem', test: 'members-page' }, s.add && s.add.el, s.list, s.none, h('p', { class: 'pf-mem-note', test: 'members-note' }, '“This is me” tells this browser which member you are. It is remembered in this browser, not in the file.')),
+      draw: paintSheet,
+      show: () => void (sheet = s),
+      hide() {
+        endEdit(false)
+        sheet = null
       },
-      {
-        test: 'members-sheet',
-        label: 'Members',
-        size: 'small',
-        focus: frozen ? '[data-test="members-close"]' : '[data-test="members-add"] [data-test="members-name"]',
-        onClose: () => {
-          if (sheet && sheet.editing) sheet.offEscape()
-          sheet = null
-        },
-      },
-    )
+    }
   }
+  const openMembers = () => ctx.hooks.openSettings('members')
 
   // ---- the picker: who is on a card ----
 
@@ -717,15 +702,16 @@ export function mountMembers(ctx) {
     if (pick) paintPicker(true) // now that it has its place: once more if what it holds made it move
   }
 
-  /** "Manage members…": the picker closes, the focus goes back to what it hung on, and the sheet opens from there. */
+  /** "Manage members…": the picker closes, the focus goes back to what it hung on, and Settings opens from there. */
   function manage() {
     layers.close(true)
     openMembers()
   }
 
-  // ---- the hooks, the row in the "⋯" menu ----
+  // ---- the hooks ----
 
   ctx.hooks.openMembers = openMembers
+  ctx.hooks.membersPage = membersPage
   ctx.hooks.memberPicker = openPicker
 
   // For the surfaces of other modules (the author of a comment, the bar of the selected cards). Each reads the store
@@ -760,20 +746,6 @@ export function mountMembers(ctx) {
   }
   /** `membersOf()`: the members of the workspace, live records, in the order they are listed in everywhere (by name). */
   ctx.hooks.membersOf = () => membersOf(store)
-  // Read-only, the sheet shows who is here and takes "This is me": offered while there is somebody to show.
-  const menuRow = (close) =>
-    (!ctx.frozen() || store.list('member').length > 0) &&
-    menuItem(
-      'Members…',
-      () => {
-        close(true) // the focus goes back to the menu button first: closing the sheet returns it there
-        openMembers()
-      },
-      { test: 'menu-members', icon: 'user' },
-    )
-  menuRow.group = 'workspace'
-  ctx.menu.push(menuRow)
-
   // ---- parts: what the other surfaces show of the members (docs/BOARD.md, "Fourth round") ----
 
   // The tile: round faces at the right end of the badge row, at most three and then "+2"; the title is the names.

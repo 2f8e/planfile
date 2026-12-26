@@ -2,13 +2,18 @@
 //   id, label, icon   the tab. The page is found by tests as `set-<id>`, its tab as `set-tab-<id>`
 //   group             where what is set there lives. Tabs of one group stand together
 //   note              the line under the title
-//   page(ctx, tools)  called each time the window opens → { kids, draw }: what stands on the page, and draw(), which
-//                     brings it up to date. draw() is called when the page is shown and whenever anything changes
+//   badge(env)        optional: a short text beside the name, '' for none. `env` is what filewords.js describes
+//   page(ctx, tools)  called when the page is first shown → { kids, draw, show, hide }: what stands on the page, and
+//                     draw(), which brings it up to date: called when the page is shown and whenever anything changes.
+//                     show() and hide(), both optional: the page comes on screen, and leaves it (another tab, or the
+//                     window closes)
+//   tools             redraw(); isOpen(); home(), to put the focus on the tab; leave(fn), to go on in another window
 // A setting shown here may have another place in the interface as well: both read and write the same thing.
 import { CLEANUP_DAYS, ageText, archiveDays, expiredCards, setArchiveDays } from './actions-archive.js'
 import { renameWorkspace } from './actions-board.js'
 import { UNITS, UNIT_MAX, estimateUnit, setEstimateUnit } from './actions-looks.js'
 import { button, fill, h } from './dom.js'
+import { fileBar } from './filebar.js'
 import { fieldDef } from '../../core/registry.js'
 
 const BROWSER = 'This browser'
@@ -135,10 +140,34 @@ function about(ctx, tools) {
   }
 }
 
+const misfits = (env) => (env.problems || 0) + (env.orphans || 0)
+
+function trouble(ctx, tools) {
+  const facts = h('dl', { class: 'pf-fs-facts' })
+  return {
+    kids: [facts, h('div', { class: 'pf-fs-actions' }, button('Open diagnostics', { class: 'pf-btn', test: 'set-diagnostics', icon: 'pulse', onclick: () => tools.leave(() => ctx.showDiagnostics(true)) })), quiet('Diagnostics is the plain view of everything in this file, record by record.')],
+    draw() {
+      const now = fileBar(ctx).env()
+      const n = misfits(now)
+      fill(
+        facts,
+        h('dt', null, 'Problems in this file'),
+        h('dd', { test: 'set-problems' }, n ? (n === 1 ? '1 entry does' : n + ' entries do') + ' not show on a board. Nothing is lost: diagnostics lists ' + (n === 1 ? 'it.' : 'them.') : 'None'),
+        h('dt', null, 'Storage of this browser'),
+        h('dd', { test: 'set-storage' }, now.storageOff ? 'This browser refuses Planfile some of its storage' : 'Works'),
+      )
+    },
+  }
+}
+
 export const TABS = [
   { id: 'general', group: BROWSER, label: 'General', icon: 'screen', note: 'Kept in this browser only.', page: general },
   { id: 'connections', group: BROWSER, label: 'Connections', icon: 'cloud', note: 'Where this page can save its file, so that your other devices see the same work.', page: connections },
   { id: 'workspace', group: WORKSPACE, label: 'Workspace', icon: 'board', note: IN_FILE, page: workspace },
+  { id: 'members', group: WORKSPACE, label: 'Members', icon: 'user', note: 'The people of this workspace. There are no accounts: a member is a name you agree on, to put on cards.', page: (ctx, tools) => ctx.hooks.membersPage(tools) },
+  { id: 'labels', group: WORKSPACE, label: 'Labels', icon: 'tag', note: 'Shared by all boards of this workspace.', page: (ctx, tools) => ctx.hooks.labelsPage(tools) },
   { id: 'archive', group: WORKSPACE, label: 'Archive', icon: 'archive', note: IN_FILE, page: archive },
-  { id: 'about', group: 'Planfile', label: 'About and updates', icon: 'info', note: 'Planfile is one HTML file that holds the app and your work.', page: about },
+  { id: 'history', group: WORKSPACE, label: 'History', icon: 'history', note: 'Earlier copies of this workspace, and what was replaced when two copies were joined.', badge: (env) => (env.journal ? String(env.journal) : ''), page: (ctx, tools) => ctx.hooks.historyPage(tools) },
+  { id: 'about', group: 'Planfile', label: 'About and updates', icon: 'info', note: 'Planfile is one HTML file that holds the app and your work.', badge: (env) => (env.update && env.update.newer ? env.update.version : ''), page: about },
+  { id: 'trouble', group: 'Planfile', label: 'Troubleshooting', icon: 'pulse', note: 'For when something looks wrong.', badge: (env) => (misfits(env) ? String(misfits(env)) : ''), page: trouble },
 ]

@@ -291,15 +291,15 @@ try {
     await see(page, 'top', [], { brand: null, workspace: 'Studio Two', board: 'Alpha One', picker: true, title: 'Alpha One · Studio Two' }, 'undo puts both names back, and the title with them')
     t.eq([await log(page), await B(page, 'visible', 'board-desc')], [['undo:elsewhere'], false], 'one step; a board without a description shows none')
 
-    // the "⋯" menu renames it too; an empty name takes the name away
-    await T('app-menu').click()
+    // an empty name takes the name away
+    await T('workspace-name').click()
     await T('workspace-rename').click()
     t.eq(await T('workspace-name-input').inputValue(), 'Studio Two', 'the field starts with the name it has')
     await page.keyboard.press('Control+a')
     await page.keyboard.press('Backspace')
     await page.keyboard.press('Enter')
     await see(page, 'top', [], { brand: null, workspace: 'Planfile', board: 'Alpha One', picker: true, title: 'Alpha One · Planfile' }, 'an emptied name takes the name away: the workspace reads "Planfile" again')
-    t.eq([await log(page), await inPage(page, () => 'name' in window.planfile.store.get('ws')), await B(page, 'count', 'app-menu-list'), (await B(page, 'focus'))[0]], [['local:Rename workspace'], false, 1, 'workspace-rename'], 'one transaction that clears the field; the menu stays open with the focus on the row')
+    t.eq([await log(page), await inPage(page, () => 'name' in window.planfile.store.get('ws')), await B(page, 'count', 'board-menu'), (await B(page, 'focus'))[0]], [['local:Rename workspace'], false, 1, 'workspace-rename'], 'one transaction that clears the field; the menu stays open with the focus on the row')
 
     // hostile text is text
     await T('workspace-rename').click()
@@ -787,43 +787,20 @@ try {
     await page.keyboard.press('Enter')
     const menu = await inPage(page, () => {
       const box = document.querySelector('[data-test="app-menu-list"]')
-      const parts = []
-      for (const el of box.children) {
-        if (el.classList.contains('pf-menu-head')) parts.push([el.textContent])
-        else if (parts.length && el.getAttribute('data-test') !== 'app-version') parts[parts.length - 1].push(...[el, ...el.querySelectorAll('[data-test]')].map((x) => x.getAttribute('data-test')).filter((x) => x && !/^workspace-row|-count$/.test(x)))
-      }
-      return { parts, unnamed: Array.from(box.querySelectorAll('button')).filter((x) => !x.getAttribute('data-test')).length, last: box.lastElementChild.getAttribute('data-test'), version: box.lastElementChild.textContent, want: 'Planfile ' + window.planfile.version + ' · build ' + window.planfile.build.split('+')[1] }
+      return { rows: Array.from(box.querySelectorAll('button')).map((x) => x.getAttribute('data-test')), last: box.lastElementChild.getAttribute('data-test'), version: box.lastElementChild.textContent, want: 'Planfile ' + window.planfile.version + ' · build ' + window.planfile.build.split('+').pop() }
     })
-    const part = (name) => menu.parts.find((p) => p[0] === name) || []
-    t.eq(menu.parts.map((p) => p[0]).filter((name) => name !== 'This board'), ['Workspace', 'Appearance', 'Help'], 'the menu is in groups under quiet headings: the workspace, (the board,) the look, help')
-    t.eq([part('Workspace').slice(1, 3), part('Appearance').slice(1), part('Help').slice(-1)], [['workspace-rename', 'menu-boards'], ['theme-light', 'theme-dark', 'theme-system'], ['menu-diagnostics']], 'the workspace group starts with the name and "Boards…"; the themes are one group; Diagnostics closes Help')
-    for (const [test, group] of [['menu-labels', 'Workspace'], ['menu-file', 'Workspace'], ['menu-settings', 'Workspace'], ['menu-archive', 'This board'], ['menu-shortcuts', 'Help']]) {
-      const at = menu.parts.find((p) => p.includes(test))
-      if (at) t.eq(at[0], group, 'the row ' + test + ' of another module sits under "' + group + '"')
-    }
-    t.eq([menu.unnamed, menu.last, menu.version, /^Planfile \d+\.\d+\.\d+ · build [0-9a-f]{12}$/.test(menu.version)], [0, 'app-version', menu.want, true], 'every row has a data-test; the last line is the version and the build, quietly')
-    t.eq((await B(page, 'focus'))[0], 'workspace-rename', 'keyboard: Enter on "More" opens the menu with the focus on its first row, the workspace')
-
-    // rename the workspace from the menu, by keyboard
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Control+a')
-    await page.keyboard.type('Acme & Sons')
-    await page.keyboard.press('Home')
-    t.eq((await B(page, 'focus'))[0], 'workspace-name-input', 'in the field, Home moves the caret and not the focus')
-    await page.keyboard.press('Enter')
-    await see(page, 'top', [], { brand: null, workspace: 'Acme & Sons', board: 'Alpha', picker: true, title: 'Alpha · Acme & Sons' }, 'keyboard: Enter on the name, typing, Enter: the workspace is renamed from the menu')
-    t.eq([await log(page), await B(page, 'count', 'app-menu-list'), (await B(page, 'focus'))[0]], [['local:Rename workspace'], 1, 'workspace-rename'], 'in one transaction; the menu stays open')
-    await page.keyboard.press('ArrowDown')
-    t.eq((await B(page, 'focus'))[0], 'menu-boards', 'ArrowDown goes on to "Boards…"')
+    t.eq(menu.rows, ['menu-boards', 'menu-archive', 'menu-file', 'menu-shortcuts', 'menu-settings'], 'the menu has five rows: what is done while working; the rest is in Settings, the last of them')
+    t.eq([menu.last, menu.version, /^Planfile \d+\.\d+\.\d+ · build [0-9a-f]{12}$/.test(menu.version)], ['app-version', menu.want, true], 'the last line is the version and the build, quietly')
+    t.eq((await B(page, 'focus'))[0], 'menu-boards', 'keyboard: Enter on "More" opens the menu with the focus on its first row')
     await page.keyboard.press('Enter')
     t.eq([await B(page, 'count', 'boards-sheet'), await B(page, 'count', 'app-menu-list')], [1, 0], 'Enter opens "Manage boards" and the menu is gone')
     await page.keyboard.press('Escape')
     t.eq([await B(page, 'count', 'boards-sheet'), (await B(page, 'focus'))[0]], [0, 'app-menu'], 'Escape closes it and the focus is back on "More"')
 
-    // a renamed workspace reaches an open menu from elsewhere
-    await page.keyboard.press('Enter')
+    // a renamed workspace reaches an open switcher from elsewhere
+    await T('board-picker').click()
     await elsewhere(page, ['update', 'ws', { name: 'Renamed elsewhere' }])
-    await see(page, 'text', ['workspace-row-name'], 'Renamed elsewhere', 'the open menu shows a name that was changed elsewhere')
+    await see(page, 'text', ['workspace-row-name'], 'Renamed elsewhere', 'the open switcher shows a name that was changed elsewhere')
     await page.keyboard.press('Escape')
   })
 
@@ -858,9 +835,7 @@ try {
     await page.keyboard.press('Escape')
 
     await T('app-menu').click()
-    t.eq([await B(page, 'count', 'workspace-rename'), await B(page, 'text', 'workspace-row-name'), await B(page, 'count', 'menu-boards')], [0, 'Acme', 1], 'the "⋯" menu names the workspace without a rename, and still leads to the boards')
-    // This row exists only where the labels module has set its hook (the whole app).
-    t.eq(await B(page, 'count', 'menu-labels'), 0, 'the "⋯" menu does not offer the label editor, which writes')
+    t.eq(await B(page, 'count', 'menu-boards'), 1, 'the "⋯" menu still leads to the boards')
     await page.keyboard.press('Escape')
     t.eq([await log(page), await inPage(page, () => window.planfile.store.version)], [[], v0[1]], 'none of it changed the workspace')
 
@@ -1038,10 +1013,6 @@ try {
     t.eq(await leave('workspace-name-input', 'Tab'), quiet, 'Tab out of it: nothing')
     await T('workspace-rename').click()
     t.eq(await leave('workspace-name-input', () => page.mouse.click(900, 600)), quiet, 'a press somewhere else: nothing')
-    // … and in the "⋯" menu
-    await T('app-menu').click()
-    await T('workspace-rename').click()
-    t.eq(await leave('workspace-name-input', 'Enter'), quiet, 'the workspace name in the "⋯" menu, Enter: nothing')
     await page.keyboard.press('Escape')
 
     // the board name, in a row of the switcher

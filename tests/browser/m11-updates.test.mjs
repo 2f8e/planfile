@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { distText, fileWith, launch, openApp } from '../lib/browser.mjs'
+import { distText, fileWith, launch, openApp, toSettings } from '../lib/browser.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { extractDataText, extractParts, parseDataText, serializeData } from '../../src/core/format.js'
 
@@ -41,8 +41,7 @@ async function open(init, github) {
   return { ctx, log, page: await openApp(ctx, plan, { view: 'board', init }) }
 }
 const update = async (page) => {
-  await page.click(q('file-chip'))
-  await page.click(q('fm-update'))
+  await toSettings(page, 'about')
   await page.waitForSelector(q('settings'))
 }
 const downloaded = async (page, press) => {

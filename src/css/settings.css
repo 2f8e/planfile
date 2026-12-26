@@ -20,6 +20,13 @@
 .pf-set-label { flex: 0 0 168px; font-weight: 600; }
 .pf-set-check { margin: 0 0 14px; }
 .pf-set-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-set-name { flex: 1; min-width: 0; }
+.pf-set-panel > .pf-set-note + section > .pf-set-head { padding-top: 0; border-top: 0; }
+.pf-set-panel section + section { margin-top: 18px; }
+.pf-set .pf-mem { padding: 0; }
+.pf-set .pf-mem > .pf-mem-form { margin-top: 0; }
+.pf-set .pf-lab-list { max-height: none; }
+.pf-set .pf-lab-page { max-width: 420px; }
 @media (pointer: coarse) {
   .pf-set-tab { min-height: 44px; }
 }

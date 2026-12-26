@@ -26,7 +26,7 @@ The engine is:
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
 - the workbench (the Diagnostics screen) and the test suite.
 
-Version 0.4.0, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
+Version 0.4.1, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
 ## Build
 
@@ -129,11 +129,11 @@ Saving in place needs the File System Access API (`showOpenFilePicker` and writa
 
 **Open the file from the server.** Put `planfile.html` on a WebDAV server (Apache `mod_dav`, rclone `serve webdav` and the like) and open its address. Planfile asks the server whether it takes writes; if so, every change is saved back to that address, and changes made on other devices appear within a few seconds. Two devices that change things at the same time are merged. The browser handles the sign-in; Planfile never sees that password.
 
-**Or connect by address.** In the file menu choose "Save to a WebDAV server…" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile.
+**Or connect by address.** In Settings, "Connections", choose "WebDAV server" and give the https address of a Planfile file, with a user name and password if the server wants them. They are kept in memory until the page is closed. The server has to allow the page (CORS): the methods `GET`, `HEAD`, `PUT`, the request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, and `ETag` as an exposed header. Many hosted services do not offer that; opening the file from the server needs none of it. The HTML file you connected from is not updated meanwhile.
 
 ## Saving to Dropbox or Google Drive
 
-In the file menu choose "Save to cloud storage…". This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
+In Settings, "Connections", choose the service. This works from a page opened from disk, in any browser. You register an app of your own once and type its keys into the form:
 
 - **Dropbox** (dropbox.com/developers/apps): Create app, Scoped access, App folder. On the Permissions tab turn on `files.metadata.read`, `files.content.read` and `files.content.write`. You need the App key.
 - **Google Drive** (console.cloud.google.com): a project with the Google Drive API enabled, a consent screen, and an OAuth client of the type "TVs and Limited Input devices". You need the client ID and secret. While the consent screen is in testing, Google ends the sign-in after 7 days.
@@ -144,7 +144,7 @@ Apart from the check for a new version (next section), a page opened from your d
 
 ## Saving to S3 storage
 
-In the file menu choose "Save to cloud storage…", then S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once and refuses storage that does not, because two devices could overwrite each other there.
+In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once and refuses storage that does not, because two devices could overwrite each other there.
 
 1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`).
 2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same.
@@ -185,7 +185,7 @@ For S3 and Nextcloud the form asks whether to keep the secret in this browser. K
 
 ## New versions
 
-Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. "Update the app…" in the file menu leads to Settings, which fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
+Twice a day Planfile asks github.com whether there is a newer release, and shows a notice when there is. The request says nothing about your work. Settings, "About and updates", fetches the new version and puts it into your file, with everything in the file kept; it also has the switch that turns the check off.
 
 To publish a version, describe it in `CHANGELOG.md` under a heading with its number, raise the number in `package.json` and `src/core/version.js` and push to `main`: `.github/workflows/release.yml` runs the tests, builds the file and makes the release, with that section as its text. The tests fail for a version that has no section. Pushes that leave the number alone only run the tests.
 

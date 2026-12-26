@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { smallWorkspace } from '../lib/fixtures.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { serializeData } from '../../src/core/format.js'
@@ -106,7 +106,7 @@ function installReaders() {
       return f && f.more && f.more.members ? f.more.members : null
     },
     sheet() {
-      const el = one('members-sheet')
+      const el = one('settings')
       return el ? { role: el.getAttribute('role'), label: el.getAttribute('aria-label'), modal: el.getAttribute('aria-modal') } : null
     },
     /** The rows of the sheet: [name, colour of the face, its initials, whether "This is me" is pressed]. */
@@ -430,9 +430,8 @@ const on = (page) => ({
   press: (key) => page.keyboard.press(key),
   /** The sheet "Members", through the "⋯" menu. */
   async openSheet() {
-    await page.locator(q('app-menu')).click()
-    await page.locator(q('menu-members')).click()
-    await until(page, () => !!document.querySelector('[data-test="members-sheet"]'))
+    await toSettings(page, 'members')
+    await until(page, () => !!document.querySelector('[data-test="settings"]'))
   },
   /** The picker of a card, through the card's menu. */
   async openPicker(id) {
@@ -492,14 +491,9 @@ try {
   // X2, add: the sheet "Members", from the "⋯" menu.
   // =================================================================================================================
   await scenario('add members', async () => {
-    await T('app-menu').click()
-    t.eq([await T('menu-members').textContent(), await T('menu-members').getAttribute('role'), await inPage(page, () => {
-      const rows = Array.from(document.querySelectorAll('.pf-pop [data-test]')).map((el) => el.getAttribute('data-test'))
-      return rows.indexOf('menu-members') > rows.indexOf('menu-boards') && rows.indexOf('menu-members') < rows.indexOf('theme-light') && rows.indexOf('menu-members') >= 0
-    })], ['Members…', 'menuitem', true], 'the "⋯" menu has a row "Members…" in its workspace group')
-    await T('menu-members').click()
-    await see(page, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, 'a click on it opens the sheet "Members": a modal dialog of that name')
-    t.eq([await M(page, 'focus'), await M(page, 'rows'), await M(page, 'visible', 'members-none'), await M(page, 'form', 'add')], ['members-name:add', [], true, { name: '', color: 'green', letters: '', error: '', invalid: null }], 'the focus is in the name of a new member; nobody is listed yet, and a line says so; the first colour is chosen')
+    await toSettings(page, 'members')
+    await see(page, 'sheet', [], { role: 'dialog', label: 'Settings', modal: 'true' }, 'the members are a page of Settings')
+    t.eq([await M(page, 'focus'), await M(page, 'rows'), await M(page, 'visible', 'members-none'), await M(page, 'form', 'add')], ['set-tab-members', [], true, { name: '', color: 'green', letters: '', error: '', invalid: null }], 'nobody is listed yet, and a line says so; the first colour is chosen')
     t.eq(await M(page, 'swatches', 'add'), COLOR_NAMES.map((name, i) => [name, 'radio', String(i === 0), i === 0 ? 0 : -1]), 'the nine colours of the registry are radio buttons with their names; the chosen one is the one Tab stops on')
 
     await T('members-add').locator(q('members-name')).fill('Ann Bell')
@@ -591,7 +585,7 @@ try {
     await row(ids.cy).locator(q('members-me')).click()
     t.eq([await M(page, 'me'), (await M(page, 'rows')).map((r) => r[3])], [null, ['false', 'false', 'false']], 'pressed again: nobody is me')
     await row(ids.bob).locator(q('members-me')).click()
-    await T('members-close').click()
+    await T('fs-close').click()
     t.eq([await M(page, 'sheet'), await M(page, 'focus')], [null, 'app-menu'], 'the close button closes the sheet, and the focus is back on the "⋯" button it was opened from')
   })
 
@@ -670,7 +664,7 @@ try {
     await openPicker(ids.a)
     t.eq(await T('member-manage').textContent(), 'Manage members…', 'under the rows: "Manage members…"')
     await T('member-manage').click()
-    await see(page, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, 'it closes the picker and opens the sheet "Members"')
+    await see(page, 'sheet', [], { role: 'dialog', label: 'Settings', modal: 'true' }, 'it closes the picker and opens the page "Members" of Settings')
     t.eq([await M(page, 'pop'), await M(page, 'rowIds')], [null, [ids.ann, ids.bob, ids.cy, ids.dee]], 'with the member that was made in the picker among its rows')
     await press('Escape')
     t.eq([await M(page, 'sheet'), await M(page, 'focus')], [null, 'card-tile:' + ids.a], 'Escape closes the sheet, and the focus is back on the tile the picker hung on')
@@ -810,7 +804,7 @@ try {
     await row(ids.dee).locator(q('members-delete')).click()
     await see(page, 'toasts', [], [['info', 'Deleted the member “Dee Dee Ramone”', 'Undo']], 'a member that is on no card: the toast names it and counts nothing')
     t.eq(await M(page, 'focus'), 'members-delete:' + ids.cy, 'the last row deleted: the focus is on the bin of the row before it')
-    await T('members-close').click()
+    await T('fs-close').click()
     const inFile = await inPage(page, async (name) => {
       await window.__t.saved()
       const data = window.__t.dataOf(await window.__t.read(name))
@@ -838,10 +832,12 @@ try {
     }
     await d.T('app-menu').focus()
     await d.press('Enter')
-    for (let i = 0; i < 30 && (await M(p, 'focus')) !== 'menu-members'; i++) await d.press('ArrowDown')
-    t.eq(await M(p, 'focus'), 'menu-members', 'by keyboard alone: Enter on "⋯" and the arrows reach the row "Members…"')
+    for (let i = 0; i < 30 && (await M(p, 'focus')) !== 'menu-settings'; i++) await d.press('ArrowDown')
+    t.eq(await M(p, 'focus'), 'menu-settings', 'by keyboard alone: Enter on "⋯" and the arrows reach the row "Settings…"')
     await d.press('Enter')
-    await see(p, 'focus', [], 'members-name:add', 'Enter opens the sheet with the focus in the name of a new member')
+    for (let i = 0; i < 12 && (await M(p, 'focus')) !== 'set-tab-members'; i++) await d.press('ArrowDown')
+    await d.press('Tab')
+    await see(p, 'focus', [], 'members-name:add', 'the arrows go to the tab "Members", and Tab into the name of a new member')
     await p.keyboard.type('Zoë Åberg')
     t.eq(await walk('Tab', 1), ['members-color:add:green'], 'Tab goes from the name to the chosen colour: the nine colours are one stop')
     t.eq([await walk('ArrowRight', 2), await walk('End', 1), await walk('ArrowRight', 1), await walk('ArrowLeft', 1), await walk('Home', 1), await walk('ArrowDown', 1), await walk('ArrowUp', 1)], [['members-color:add:yellow', 'members-color:add:orange'], ['members-color:add:gray'], ['members-color:add:green'], ['members-color:add:gray'], ['members-color:add:green'], ['members-color:add:yellow'], ['members-color:add:green']], 'the arrow keys move the choice through the colours and round the ends; Home and End go to the first and the last')
@@ -880,7 +876,7 @@ try {
     await d.press('Escape')
     t.eq([await M(p, 'form', 'edit'), !!(await M(p, 'sheet')), await M(p, 'focus')], [null, true, 'members-edit:' + yan], 'Escape leaves the form of a row; the sheet stays and the focus is on the pencil')
     const round = await walk('Tab', 12)
-    t.eq([round.every((at) => /^members-/.test(at || '')), new Set(round).size, round[0], await p.evaluate(() => !!document.activeElement.closest('[data-test="members-sheet"]'))], [true, 10, 'members-delete:' + yan, true], 'rule 11: Tab stays inside the sheet: ten stops (the close button, the name, the colours, "Add member", three controls for each of the two rows), round and round')
+    t.eq([round.every((at) => /^(members-|fs-close|set-tab-members)/.test(at || '')), new Set(round).size, round[0], await p.evaluate(() => !!document.activeElement.closest('[data-test="settings"]'))], [true, 11, 'members-delete:' + yan, true], 'rule 11: Tab stays inside the sheet: eleven stops (the close button, the tab, the name, the colours, "Add member", three controls for each of the two rows), round and round')
     for (let i = 0; i < 12 && (await M(p, 'focus')) !== 'members-delete:' + yan; i++) await d.press('Tab')
     await d.press('Enter')
     await see(p, 'rowIds', [], [zoe], 'X2: remove: by keyboard alone, Enter on the bin of a row: the row is gone')
@@ -1197,7 +1193,7 @@ try {
     await d.openSheet()
     await see(p, 'rows', [], FULL_ROWS.map((r) => [...r, 'false']), 'the sheet shows the hostile name as text, the long one too (its element holds all of it), and the emoji as its own face')
     t.eq([await M(p, 'pwned'), await inPage(p, () => {
-      const sheet = document.querySelector('[data-test="members-sheet"]')
+      const sheet = document.querySelector('[data-test="settings"]')
       const rows = Array.from(sheet.querySelectorAll('[data-test="members-row"]'))
       return [sheet.scrollWidth <= sheet.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, rows.every((el) => el.getBoundingClientRect().right <= sheet.getBoundingClientRect().right && Array.from(el.querySelectorAll('button')).every((btn) => btn.getBoundingClientRect().right <= sheet.getBoundingClientRect().right))]
     })], [[true, 0], [true, true, true]], 'nothing of it became an element or ran; the sheet does not scroll sideways and every control of a row is inside it')
@@ -1332,10 +1328,10 @@ try {
     t.ok(typed[0] === 10 && typed[1] < 200, 'a search among them shows its ten matches in under 200 ms', 'rows ' + typed[0] + ', ' + Math.round(typed[1]) + ' ms')
     await d.press('End')
     await d.press('Escape')
-    await d.T('app-menu').click()
+    await toSettings(p, 'general')
     const sheetAt = await inPage(p, () => {
       const from = performance.now()
-      document.querySelector('[data-test="menu-members"]').click()
+      document.querySelector('[data-test="set-tab-members"]').click()
       return [document.querySelectorAll('[data-test="members-row"]').length, performance.now() - from]
     })
     t.ok(sheetAt[0] === 206 && sheetAt[1] < 600, 'and the sheet opens with a row for each in under 600 ms', 'rows ' + sheetAt[0] + ', ' + Math.round(sheetAt[1]) + ' ms')
@@ -1511,7 +1507,7 @@ try {
     await until(p, () => !document.querySelector('[data-test="card-dialog"]'))
     await d.openSheet()
     await see(p, 'rows', [], FULL_ROWS.map((r) => [...r, 'false']), 'the sheet "Members" lists who is there')
-    t.eq([await M(p, 'count', 'members-add'), await M(p, 'count', 'members-name'), await M(p, 'count', 'members-edit'), await M(p, 'count', 'members-delete'), await M(p, 'focus')], [0, 0, 0, 0, 'members-close'], 'without the form, the pencils and the bins; the focus starts on its close button')
+    t.eq([await M(p, 'count', 'members-add'), await M(p, 'count', 'members-name'), await M(p, 'count', 'members-edit'), await M(p, 'count', 'members-delete'), await M(p, 'focus')], [0, 0, 0, 0, 'set-tab-members'], 'without the form, the pencils and the bins')
     await d.row(f.ann).locator(q('members-me')).click()
     t.eq([await M(p, 'me'), (await M(p, 'rows'))[1][3]], [f.ann, 'true'], '"This is me" works there: it writes nothing into the workspace')
     await d.press('Escape')
@@ -1523,8 +1519,8 @@ try {
 
     b.server.put('/m8-members-newer-bare.html', newer(bare.text))
     const p2 = await open(await desk(), '/m8-members-newer-bare.html')
-    await p2.locator(q('app-menu')).click()
-    t.eq([await M(p2, 'count', 'menu-members'), await M(p2, 'count', 'app-menu-list')], [0, 1], 'a read-only workspace without members: the "⋯" menu has no row "Members…", for there is nobody to show and nothing to do')
+    await toSettings(p2, 'members')
+    t.eq([await M(p2, 'visible', 'members-none'), await M(p2, 'count', 'members-add')], [true, 0], 'a read-only workspace without members: the page says that there are none, and has no form')
   })
 
   // =================================================================================================================
@@ -1576,7 +1572,7 @@ try {
       await d.openSheet()
       await d.row(id).locator(q('members-me')).click()
       await d.press('Escape')
-      await until(p, () => !document.querySelector('[data-test="members-sheet"]'))
+      await until(p, () => !document.querySelector('[data-test="settings"]'))
     }
 
     // by pointer
@@ -1665,7 +1661,7 @@ try {
     await d.openSheet()
     await d.row(f.fox).locator(q('members-me')).click()
     await d.press('Escape')
-    await until(p, () => !document.querySelector('[data-test="members-sheet"]'))
+    await until(p, () => !document.querySelector('[data-test="settings"]'))
     await elsewhere(p, (tx, store, fox) => tx.remove(fox), f.fox)
     await see(p, 'me', [], null, 'I was the fox, and the fox is deleted elsewhere: nobody is me')
     await d.openPicker(f.d)
@@ -1720,14 +1716,13 @@ try {
     await d.T('member-close').tap()
     await d.T('dialog-close').tap()
     await until(p, () => !document.querySelector('[data-test="card-dialog"]'))
-    await d.T('app-menu').tap()
-    await d.T('menu-members').tap()
-    await see(p, 'sheet', [], { role: 'dialog', label: 'Members', modal: 'true' }, '360 x 740: a tap on "Members…" opens the sheet')
+    await toSettings(p, 'members', 'tap')
+    await see(p, 'sheet', [], { role: 'dialog', label: 'Settings', modal: 'true' }, '360 x 740: taps lead to the page "Members" of Settings')
     const size = await inPage(p, () => {
-      const sheet = document.querySelector('[data-test="members-sheet"]')
+      const sheet = document.querySelector('[data-test="settings"]')
       const r = sheet.getBoundingClientRect()
       const big = (name) => Array.from(document.querySelectorAll('[data-test="' + name + '"]')).every((el) => el.offsetHeight >= 40 && el.offsetWidth >= 40)
-      return [[r.left, r.top, r.width], sheet.scrollWidth <= sheet.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, ['members-close', 'members-name', 'members-color', 'members-add-go', 'members-me', 'members-edit', 'members-delete'].filter((name) => !big(name))]
+      return [[r.left, r.top, r.width], sheet.scrollWidth <= sheet.clientWidth, document.documentElement.scrollWidth <= window.innerWidth, ['fs-close', 'members-name', 'members-color', 'members-add-go', 'members-me', 'members-edit', 'members-delete'].filter((name) => !big(name))]
     })
     t.eq(size, [[0, 0, 360], true, true, []], 'it fills the screen and does not scroll sideways; every control, each colour too, is at least 40 px each way for a finger')
     await d.T('members-add').locator(q('members-name')).tap()
@@ -1740,7 +1735,7 @@ try {
     await d.row(fay).locator(q('members-me')).tap()
     t.eq(await M(p, 'me'), fay, 'a tap on "This is me"')
     await shot(p, 'run-phone-sheet')
-    await d.T('members-close').tap()
+    await d.T('fs-close').tap()
     await d.tileOf(f.d).tap()
     await until(p, () => !!document.querySelector('[data-test="card-dialog"]'))
     await d.T('members-value').tap()
@@ -1815,8 +1810,8 @@ try {
     await until(p, () => !!window.__m.form('add').error)
     t.eq([(await M(p, 'form', 'add')).error, await M(p, 'endsRight', 'members-error'), await M(p, 'reads', 'members-error', '', ['There', 'is already a member called'])], ['There is already a member called “' + EVE + PDF + '”', true, ''], 'X2: that name typed for a new member: the note quotes it and closes the mark before the closing quote; on the screen the quote is the last character of the line and the sentence reads from left to right')
     await d.T('members-add').locator(q('members-name')).fill('')
-    await d.T('members-close').click()
-    await until(p, () => !document.querySelector('[data-test="members-sheet"]'))
+    await d.T('fs-close').click()
+    await until(p, () => !document.querySelector('[data-test="settings"]'))
 
     // ---- the tile: the tooltip of the faces, and of the count of those not shown ----
     await elsewhere(p, (tx, store, [card, ids]) => tx.update(card, { assignees: ids }), [f.d, [f.ann, f.bob, eve, fam, f.fox]])
@@ -1992,7 +1987,7 @@ try {
         await pic('remove')
         await d.T('toast-action').click()
         await p.locator(q('toast-close')).first().click() // "Undone: …" would lie over the pictures that follow
-        await d.T('members-close').click()
+        await d.T('fs-close').click()
         await d.tileOf(f.d).hover()
         await d.tileOf(f.d).locator(q('card-menu')).click()
         await pic('card-menu')

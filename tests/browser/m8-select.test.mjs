@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
@@ -1291,13 +1291,12 @@ try {
     for (const id of three) await d.ctrl(id)
     t.eq([await S(p, 'bar'), await inPage(p, () => window.planfile.store.list('member').length)], [barOf(3, true), 0], 'a workspace without members: the members module is there, so the bar offers "Members…"')
     await d.T('select-members').click()
-    await see(p, 'word', ['select-member-none'], 'No members yet. They are made under “⋯”, “Members…”.', 'X10: with no member in the workspace the picker of the bar says where members are made')
+    await see(p, 'word', ['select-member-none'], 'No members yet. They are made in Settings, under “Members”.', 'X10: with no member in the workspace the picker of the bar says where members are made')
     await d.press('Escape')
 
     // the sheet "Members", from the "⋯" menu: two members are typed in
-    await d.T('app-menu').click()
-    await d.T('menu-members').click()
-    await see(p, 'count', ['members-sheet'], 1, 'the sheet "Members" opens from the "⋯" menu')
+    await toSettings(p, 'members')
+    await see(p, 'count', ['settings'], 1, 'Settings opens at "Members"')
     const name = p.locator(q('members-add') + ' ' + q('members-name'))
     await name.click()
     await p.keyboard.type('Cy Young')
@@ -1305,8 +1304,8 @@ try {
     await name.click()
     await p.keyboard.type('Dee')
     await step(p, 'another with the button "Add member"', () => d.T('members-add-go').click(), ['local:Add member'])
-    await d.T('members-close').click()
-    await see(p, 'count', ['members-sheet'], 0, 'the sheet is closed')
+    await d.T('fs-close').click()
+    await see(p, 'count', ['settings'], 0, 'the sheet is closed')
     const who = await inPage(p, () => Object.fromEntries(window.planfile.store.list('member').map((m) => [window.planfile.store.value(m, 'name'), m.id])))
     const [cy, dee] = [who['Cy Young'], who.Dee]
     t.eq([Object.keys(who).sort(), await S(p, 'ids'), await S(p, 'bar')], [['Cy Young', 'Dee'], three, barOf(3, true)], 'the workspace has the two members, and the three cards are still selected: the sheet did not cost the selection')

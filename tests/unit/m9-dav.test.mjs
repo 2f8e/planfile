@@ -1,7 +1,7 @@
 // M9, the pure parts of src/platform/dav.js and the words about a server (docs/DECISIONS.md 43).
 import { suite } from '../lib/assert.mjs'
 import { basicAuth, davAddress, davError, davMeta, davTag } from '../../src/platform/dav.js'
-import { chipWords, errorWords, menuRows, notices, placeName, saveKeyDoes, statusWords } from '../../src/app/board/filewords.js'
+import { chipWords, errorWords, menuRows, notices, placeName, saveKeyDoes, statusWords, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m9-dav (unit)')
 const H = (o) => new Headers(o)
@@ -29,7 +29,7 @@ const offered = { at: null, offer: 'auth', host: 'nas.lan', address: '' }
 const ids = (over) => menuRows(env(over)).map((row) => row.id + (row.off ? '-' : ''))
 
 t.eq([placeName('plan.html', own), placeName('plan.html', offered), placeName(null, own)], ['plan.html on nas.lan', 'plan.html', null], 'a file on a server is named with its server')
-t.eq([ids({}).includes('leave'), ids({ server: own }).includes('leave'), ids({ server: own }).includes('update'), ids({ server: away }).includes('update-')], [false, true, true, true], 'rows: "Stop saving to" only on a server; the app in a remote file is not updated from here')
+t.eq([ids({}).includes('leave'), ids({ server: own }).includes('leave'), whyNoUpdate(env({ server: own })), whyNoUpdate(env({ server: away })) !== null], [false, true, null, true], '"Stop saving to" only on a server; the app in a remote file is not updated from here')
 t.eq([saveKeyDoes(env({ state: 'unlinked', server: offered })), saveKeyDoes(env({ state: 'unsupported', server: offered })), saveKeyDoes(env({ state: 'unlinked' }))], ['server', 'server', 'connect'], 'Ctrl+S takes up the server\u2019s offer')
 t.eq([notices(env({ state: 'unsupported', canPick: false, server: offered }))[0].actions, notices(env({ state: 'unlinked', server: offered }))[0].actions], [['server', 'download'], ['server', 'connect']], 'the banner offers the server first')
 t.eq(notices(env({ state: 'needs-permission', server: own }))[0].actions, ['signin'], 'paused on a server: "Sign in"')

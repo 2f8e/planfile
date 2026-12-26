@@ -53,7 +53,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { suite } from '../lib/assert.mjs'
-import { launch, openApp, distText, fileWith } from '../lib/browser.mjs'
+import { launch, openApp, distText, fileWith, toSettings } from '../lib/browser.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData, serializeData } from '../../src/core/format.js'
 import { quarantineReason } from '../../src/core/normalise.js'
@@ -600,7 +600,7 @@ function installPage() {
   /** The sheet "Members": a row for every member, its name whole, its face, and the names its buttons have. */
   W.sheet = (fx, meKey) => {
     const out = findings()
-    const sheet = one('members-sheet')
+    const sheet = one('settings')
     if (!sheet) return ['sheet: not open']
     for (const row of fx.rows) {
       const where = 'sheet/' + row.key
@@ -1543,9 +1543,8 @@ try {
 
   const memberRow = (key) => p.locator(q('members-row') + '[data-id="' + rowOf(key).member + '"]')
   async function openSheet() {
-    await d.T('app-menu').click()
-    await d.T('menu-members').click()
-    await p.waitForSelector(q('members-sheet'))
+    await toSettings(p, 'members')
+    await p.waitForSelector(q('settings'))
     await settled(p)
   }
 

@@ -97,12 +97,13 @@ async function tabs() {
   await at('Connections', 'connections', 'Down goes to the next tab')
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowUp')
-  await at('About and updates', 'about', 'Up from the first goes round to the last')
+  await at('Troubleshooting', 'trouble', 'Up from the first goes round to the last')
   await page.keyboard.press('Home')
   await at('General', 'general', 'Home goes to the first')
   await page.keyboard.press('End')
   await page.keyboard.press('ArrowLeft')
-  await at('Archive', 'archive', 'End to the last, and Left works too')
+  await at('About and updates', 'about', 'End to the last, and Left works too')
+  await tab(page, 'archive')
   await page.keyboard.press('Tab')
   t.eq(await focused(page), 'set-clean', 'Tab goes on into the page')
   await page.keyboard.press('Escape')
@@ -112,10 +113,48 @@ async function tabs() {
   await page.context().close()
 }
 
+/** The pages that hold lists of the workspace: what is half done on one of them, and Escape. */
+async function pages() {
+  const page = await start()
+  const has = (name) => page.locator(q(name)).count()
+  await page.evaluate(() => window.planfile.store.tx('Add', (tx) => void tx.create('member', { name: 'Ann Bell', color: 'green' })))
+  await menu(page, 'menu-settings')
+  await tab(page, 'members')
+  await page.click(q('members-edit'))
+  t.eq(await has('members-editor'), 1, 'the pencil opens the form of a member')
+  await tab(page, 'labels')
+  await tab(page, 'members')
+  t.eq([await has('members-editor'), await has('settings')], [0, 1], 'going to another tab closes the form')
+  await page.click(q('members-edit'))
+  await page.keyboard.press('Escape')
+  t.eq([await has('members-editor'), await has('settings')], [0, 1], 'Escape closes the form and leaves Settings open')
+
+  await tab(page, 'labels')
+  await page.click(q('label-create'))
+  await page.keyboard.press('Escape')
+  t.eq([await page.isVisible(q('label-list')), await has('settings')], [true, 1], 'Escape in the editor of a label goes back to the labels')
+  await page.click(q('label-create'))
+  await tab(page, 'general')
+  await page.keyboard.press('Escape')
+  t.eq(await has('settings'), 0, 'an editor left behind on another tab does not take the Escape that closes the window')
+
+  await page.evaluate(() => window.planfile.journal.push({ at: new Date().toISOString(), id: 'ws', field: 'name', kept: 'B', discarded: 'A', source: 'file' }))
+  await menu(page, 'menu-settings')
+  t.eq(await page.textContent(q('set-tab-history') + ' ' + q('set-badge')), '1', 'the tab "History" counts what was replaced')
+  await tab(page, 'history')
+  t.eq([await has('jr-item'), await page.isVisible(q('snap-empty'))], [1, true], 'and its page lists it, above the snapshots')
+  await tab(page, 'trouble')
+  t.eq(await page.textContent(q('set-problems')), 'None', 'a sound file has no problems')
+  await page.click(q('set-diagnostics'))
+  t.eq([await has('settings'), await page.isVisible(q('diag-screen'))], [0, true], 'the button goes on to Diagnostics')
+  t.eq(page.errors, [], 'no errors in the page')
+  await page.context().close()
+}
+
 async function phone() {
   const page = await start({}, { viewport: { width: 360, height: 640 }, hasTouch: true })
-  await menu(page, 'menu-about')
-  for (const id of ['about', 'general', 'connections', 'workspace', 'archive']) {
+  await menu(page, 'menu-settings')
+  for (const id of ['general', 'connections', 'workspace', 'members', 'labels', 'archive', 'history', 'about', 'trouble']) {
     await tab(page, id)
     const got = await page.evaluate((test) => {
       const box = document.querySelector('[data-test="settings"]').getBoundingClientRect()
@@ -124,6 +163,15 @@ async function phone() {
       return [out.length, tabEl.left >= 0 && tabEl.right <= innerWidth, tabEl.height >= 40]
     }, id)
     t.eq(got, [0, true, true], 'on a phone the page "' + id + '" fits, and its tab is in view and large enough')
+    const last = await page.evaluate((test) => {
+      const all = [...document.querySelectorAll('[data-test="set-' + test + '"] :is(button, input, select)')].filter((el) => el.getClientRects().length)
+      if (!all.length) return [true, true] // nothing to press on this page
+      const el = all.at(-1).closest('label') || all.at(-1)
+      el.scrollIntoView({ block: 'nearest' })
+      const r = el.getBoundingClientRect()
+      return [r.top >= 0 && r.bottom <= innerHeight, el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))]
+    }, id)
+    t.eq(last, [true, true], 'and its last control can be scrolled into view and pressed')
   }
   await page.context().close()
 }
@@ -174,8 +222,9 @@ async function about() {
   const page = await start(github)
   const pages = []
   page.context().on('page', (p) => pages.push(p))
-  await menu(page, 'menu-about')
-  t.eq(await focused(page), 'set-tab-about', '"About and updates" opens the window at that tab')
+  await menu(page, 'menu-settings')
+  await tab(page, 'about')
+  t.eq(await focused(page), 'set-tab-about', 'the tab "About and updates"')
   t.eq(await page.isChecked(q('upd-auto')), false, 'a browser driven by a program does not look for new versions')
   await page.check(q('upd-auto'))
   t.eq(await page.evaluate(() => window.planfile.updates.info.auto), true, 'until it is switched on here')
@@ -196,11 +245,7 @@ async function about() {
     t.eq([opened.url(), await opened.evaluate(() => window.opener)], ['https://github.com/2f8e/planfile' + url, null], button + ' opens its page')
     await opened.close()
   }
-  await page.click(q('fs-close'))
-  await page.click(q('file-chip'))
-  await page.click(q('fm-update'))
-  await page.waitForSelector(q('settings'))
-  t.eq([await focused(page), await page.locator(q('upd-get')).count()], ['set-tab-about', 1], '"Update the app…" in the file menu leads to the same page')
+  t.eq(await page.textContent(q('set-tab-about') + ' ' + q('set-badge')), '99.0.0', 'the tab carries the number of the new version')
   t.eq(page.errors.filter((e) => !/Failed to load resource/.test(e)), [], 'no errors in the page')
   await page.context().close()
 }
@@ -212,7 +257,7 @@ const run = async (what, fn) => {
     t.ok(false, what + ' stopped: ' + err.message)
   }
 }
-await Promise.all([run('settings', settings), run('tabs', tabs), run('phone', phone), run('connections', connections), run('about', about)])
+await Promise.all([run('settings', settings), run('tabs', tabs), run('pages', pages), run('phone', phone), run('connections', connections), run('about', about)])
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })
 t.done()
