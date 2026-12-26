@@ -234,6 +234,30 @@ await scenario('refusals', async (n, cloud) => {
   t.ok(await until(async () => (await said()).includes('no room')), n + 'an account without room says so')
 })
 
+await scenario('a narrow phone', async (n, cloud) => {
+  cloud.add('dropbox', 'A_long_name_without_a_space_'.repeat(4) + '.html', text)
+  const page = await device(cloud)
+  await page.setViewportSize({ width: 320, height: 640 })
+  const wide = () => page.evaluate(() => {
+    const sheet = document.querySelector('[data-test="settings"]')
+    return [sheet.parentNode.scrollWidth - sheet.parentNode.clientWidth, document.documentElement.scrollWidth - innerWidth]
+  })
+  for (const id of ['webdav', 'drive', 'nextcloud', 's3', 'dropbox']) {
+    if (id !== 'webdav') await page.click(q('fm-back'))
+    await form(page, id)
+    t.eq(await wide(), [0, 0], n + 'the form for ' + id + ' fits into 320 px')
+  }
+  await signIn(page, cloud, 'dropbox')
+  await shown(page, 'fm-cloud-use')
+  const clear = await page.evaluate(() => {
+    const item = document.querySelector('[data-test="fm-cloud-files"] li')
+    const name = document.createRange()
+    name.selectNodeContents(item.querySelector('.pf-fs-item-title'))
+    return name.getBoundingClientRect().right <= item.querySelector('button').getBoundingClientRect().left
+  })
+  t.eq([await wide(), clear], [[0, 0], true], n + 'and so does the list of files: a long name breaks, clear of its button')
+})
+
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })
 t.done()
