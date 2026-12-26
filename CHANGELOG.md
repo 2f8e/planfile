@@ -2,6 +2,22 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.2
+
+Planfile can now keep your work in two places at once, and connecting Google Drive is explained step by step.
+
+- **Save to a second place.** Once the page saves into a file, Settings, "Connections" offers **Also save here…** at Dropbox, Google Drive, Nextcloud and S3. Every change goes into your main file first and into the second one about ten seconds later, and what another device saves into either of them arrives in both.
+- **The second place never holds up the first.** When it cannot be reached, your main file is saved as usual and the second catches up later. Planfile tells you when it needs you, or when it was out of reach for a day.
+- **A second file that was away for more than 90 days** may hold old cards that you deleted since. Planfile then asks whether to bring them back or delete them.
+- **Google Drive, step by step.** The form has the six steps, each with a button that opens the right page at Google. The README has them too, with what to do when something goes wrong.
+- **No more signing in to Google every 7 days.** Google asks for that while your app there is "in testing". The directions now include the step that ends it, "Publish app". If you are connected already, do that step and sign in once more; your keys stay the same.
+
+### Good to know
+
+- A second place is not a backup against mistakes: a card you delete is deleted in both. Earlier states are in Settings, "History".
+- The two places exchange changes only while a page that is connected to both is open.
+- The second place was tested with stand-ins for the four services, but not yet with the services themselves. Try it with a copy first.
+
 ## 2026.12.1
 
 From now on the number of a version is its year, its month and which release of that month it is. It follows 0.4.1.
