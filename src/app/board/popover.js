@@ -230,7 +230,7 @@ export function createLayers(opts = {}) {
       }
       if (!mark.isConnected) el.insertBefore(mark, toastsEl)
       mark.style.left = box.offsetLeft + 'px'
-      mark.style.width = box.offsetWidth + 'px'
+      mark.style.width = getComputedStyle(box).width // to the fraction of a pixel, which offsetWidth leaves out
       mark.style.top = (edge === 'up' ? box.offsetTop : box.offsetTop + box.offsetHeight - mark.offsetHeight) + 'px'
     }
   }
