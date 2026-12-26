@@ -2,6 +2,21 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.5
+
+A board can now do without the checkbox on its cards.
+
+- **Checkbox on cards** is in the "⋯" beside a board in the board menu. Turn it off where a list such as Done already says what is finished: moving a card there still marks it done, and moving it out takes the mark away. It stays on until you turn it off.
+- **A card whose mark and list disagree shows its checkbox anyway**, for example one you marked done with the Space key while it is still in To do.
+- **In the command-line tool:** `planfile boards <file> --edit <board> --checkbox off`.
+- **Fixed in the command-line tool:** `boards --edit` with both `--to` and `--desc` changed the name and left out the description.
+
+### Good to know
+
+- If you have the program of 2026.12.4, `planfile self-update` brings you this version.
+- Older versions of Planfile keep the setting in the file, but go on showing the checkbox.
+- The programs for the Mac and for Linux on ARM still have not been run.
+
 ## 2026.12.4
 
 Planfile can now be used from a terminal, and every file tells an AI assistant how to change it.
