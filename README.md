@@ -144,7 +144,7 @@ Apart from the check for a new version (next section), a page opened from your d
 
 ## Saving to S3 storage
 
-In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once. Storage that does not (OpenStack Swift behind its S3 layer, for example) could let two devices overwrite each other, so the form says so and connects only after "Use it anyway". Planfile then reads the file before and after every save and merges what another device saved; a change can still be lost when two devices save in the same moment and the page whose save was overwritten is closed before it looks again.
+In Settings, "Connections", choose S3. It works with storage that speaks the S3 protocol and honours `If-Match` on a write; Planfile tests that once. Storage that does not (OpenStack Swift behind its S3 layer, for example) could let two devices overwrite each other, so the form says so and connects only after "Use it anyway". Planfile then reads the file before and after every save and merges what another device saved; a change can still be lost when two devices save in the same moment and the page whose save was overwritten is closed or left in the background before it looks again, a few seconds later.
 
 1. Make a bucket, and a key that may list, read and write in that bucket only (`s3:ListBucket`, `s3:GetObject`, `s3:PutObject`).
 2. Give the bucket this CORS rule. A page opened from disk has no address of its own, so the origin has to be `*`; without the key nobody gets in all the same.
@@ -198,7 +198,7 @@ The suite drives the built file in headless Chromium, and stands in for the brow
 - a screen reader: names, roles and what is announced are asserted, how a screen reader speaks them is not;
 - Firefox and Safari: the draft-and-download path, and saving to a server without the file API, are tested in Chromium with that API taken away;
 - WebDAV servers other than Apache `mod_dav`, which was tried by hand: the suite uses a server of its own (`tests/lib/dav.mjs`) that imitates their known quirks;
-- Amazon S3 and Cloudflare R2 themselves. Saving to S3 was tried by hand with RustFS and Versity Gateway, saving to Nextcloud with Nextcloud 35 under Apache; the suite uses stand-ins (`tests/lib/stores.mjs`);
+- Amazon S3 and Cloudflare R2 themselves, and "Use it anyway" with a real storage that ignores `If-Match`. Saving to S3 was tried by hand with RustFS and Versity Gateway, saving to Nextcloud with Nextcloud 35 under Apache; the suite uses stand-ins (`tests/lib/stores.mjs`);
 - the real Dropbox and Google Drive: the suite answers for them (`tests/lib/cloud.mjs`) as their documentation says they answer. `docs/MANUAL-TEST.md` 13 has the steps for the real ones.
 
 ## Known risks

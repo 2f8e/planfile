@@ -21,11 +21,11 @@ export function signatureOf({ method, path, headers, body, region, secret }) {
   return createHmac('sha256', key).update(['AWS4-HMAC-SHA256', time, scope, sha(request)].join('\n')).digest('hex')
 }
 
-/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match and If-None-Match), shut (no CORS). */
+/** → { s3, nextcloud, files, log, opts, close() }. `opts`: careless (no notice of If-Match and If-None-Match), shut (no CORS), blind (503 to a HEAD). */
 export async function startStores() {
   const files = new Map() // path → { text, tag, at }
   const log = []
-  const opts = { careless: false, shut: false }
+  const opts = { careless: false, shut: false, blind: false }
   let n = 0
   const serve = (kind) => http.createServer(async (req, res) => {
     const chunks = []
@@ -57,6 +57,7 @@ export async function startStores() {
       if (path !== '/remote.php/dav/files/tester/') return answer(404)
       return answer(207, {}, '<d:multistatus xmlns:d="DAV:"><d:response><d:href>' + path + '</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>' + under(path).map(([p, f]) => '<d:response><d:href>' + esc(p) + '</d:href><d:propstat><d:prop><d:getlastmodified>' + new Date(f.at).toUTCString() + '</d:getlastmodified><d:resourcetype/></d:prop></d:propstat></d:response>').join('') + '</d:multistatus>')
     }
+    if (opts.blind && req.method === 'HEAD') return answer(503)
     const file = files.get(path)
     if (req.method === 'PUT') {
       if (req.headers['if-none-match'] === '*' && file && !opts.careless) return refuse(412, 'PreconditionFailed')

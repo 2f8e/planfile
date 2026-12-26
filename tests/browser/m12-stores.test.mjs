@@ -151,24 +151,49 @@ async function careless() {
   }
   const all = [1, 2, 3].flatMap((n) => ['left ' + n, 'right ' + n])
   const [path] = server.files.keys()
-  const inFile = () => titles(server.files.get(path).text)
+  const inFile = () => parseDataText(extractDataText(server.files.get(path).text)).records.filter((r) => r.type === 'card' && !r.deleted).map((r) => r.title)
   t.ok(await until(() => all.every((x) => inFile().includes(x))), 'careless: saves at the same time all end up in the file')
   t.ok(await until(async () => (await Promise.all([one, two].flatMap((p) => all.map((x) => has(p, x))))).every(Boolean)), 'careless: and on both devices')
+
+  const edited = await one.evaluate(() => {
+    const s = window.planfile.store
+    let made
+    s.tx('Two cards', (tx) => {
+      made = ['before', 'doomed'].map((title) => tx.create('card', { list: s.list('list')[0].id, title }))
+    })
+    return made.map((x) => x.id || x)
+  })
+  t.ok(await until(() => ['before', 'doomed'].every((x) => inFile().includes(x))), 'careless: two cards more are saved')
 
   // covered for certain: another device wrote on top of a save that was finished, without having seen it
   await Promise.all([saved(one), saved(two)])
   await two.context().close()
   const before = server.files.get(path)
-  await add(one, 'covered')
+  await one.evaluate(([renamed, gone]) => {
+    const s = window.planfile.store
+    s.tx('Three changes', (tx) => {
+      tx.create('card', { list: s.list('list')[0].id, title: 'covered' })
+      tx.update(renamed, { title: 'after' })
+      tx.remove(gone)
+    })
+  }, edited)
   t.ok((await until(() => inFile().includes('covered'))) && (await saved(one)), 'careless: a change is saved')
   server.files.set(path, { ...before, tag: '"on-top"', at: Date.now() })
-  t.ok(await until(() => inFile().includes('covered'), 15000), 'careless: a save that was overwritten is put back while the page is open')
+  const wanted = (list) => ['covered', 'after', 'before', 'doomed'].map((x) => list.includes(x)).join()
+  t.eq(wanted(inFile()), 'false,false,true,true', 'careless: then it is overwritten')
+  t.ok(await until(() => wanted(inFile()) === 'true,true,false,false'), 'careless: and put back while the page is open: the new card, the new title, and the deletion')
+  t.eq(await one.evaluate(() => window.planfile.store.list('card').map((c) => c.title)).then(wanted), 'true,true,false,false', 'careless: the page itself lost none of it')
 
   await one.reload()
   await one.evaluate(() => window.planfile.whenReady)
   t.ok(await saved(one), 'careless: loaded again, the page goes on without asking')
-  const refused = await one.evaluate(async (name) => window.planfile.file.connectCloud({ service: 's3', how: 'create', name }).then(() => 'taken', (err) => err.code), decodeURIComponent(path.split('/').pop()))
-  t.eq([refused, inFile().includes('covered')], ['E_SERVER_MOVED', true], 'careless: a new file is not written over one that is there')
+  const makeAgain = () => one.evaluate(async (name) => window.planfile.file.connectCloud({ service: 's3', how: 'create', name }).then(() => 'taken', (err) => err.code), decodeURIComponent(path.split('/').pop()))
+  const puts = () => server.log.filter((x) => x.method === 'PUT').length
+  const asked = puts()
+  t.eq([await makeAgain(), puts() - asked], ['E_SERVER_MOVED', 0], 'careless: a new file is not written over one that is there')
+  server.opts.blind = true
+  t.eq([await makeAgain(), puts() - asked], ['E_SERVER_DOWN', 0], 'careless: nor when the storage does not say whether there is one')
+  server.opts.blind = false
   const kept = () => one.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('planfile:guarded:')).length)
   t.eq([await kept(), await one.evaluate(() => window.planfile.file.cloud.forget('s3')), await kept()], [1, undefined, 0], 'careless: "Forget" also takes back that it is used anyway')
   t.eq(one.errors.filter((e) => !/Failed to load resource/.test(e)), [], 'careless: no errors in the page')

@@ -197,8 +197,11 @@ export function davHandle(url, { own = false, authorization = '', create = false
 
   async function store(body) {
     if (making) {
-      // Such a storage takes no notice of If-None-Match either: look whether there is a file.
-      if (guard && proof() !== 'yes' && !errorOf(await send(url.href, 'HEAD', { credentials, headers: await headersFor('HEAD') }))) throw davError(412)
+      // Such a storage takes no notice of If-None-Match either: only one that says there is no file is written to.
+      if (guard && proof() !== 'yes') {
+        const err = errorOf(await send(url.href, 'HEAD', { credentials, headers: await headersFor('HEAD') })) || davError(412)
+        if (err.code !== 'E_SERVER_GONE') throw err
+      }
       granted(await put(body, { 'If-None-Match': '*' }))
       making = false
       return prove(body)
