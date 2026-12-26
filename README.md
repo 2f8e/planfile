@@ -146,7 +146,7 @@ The HTML file on your computer is the main place, with or without a network. Dro
 
 So connect the page to its file first ("Connect file"); the form for a storage asks for it when you have not. On a new computer, download Planfile, connect the empty file, connect the storage and choose your workspace there: it is put into the file.
 
-**If your page saves into a storage only**, as it did up to version 2026.12.2, a notice says so. "Choose the file…" makes the file on your computer the main place again and keeps the storage in step with it. "Update" in Settings does the same on the way.
+**If your page saves into a storage only**, as it did up to version 2026.12.2, it goes back to your file by itself when the browser still knows it. Otherwise a notice says so, and "Choose the file…" makes the file on your computer the main place again and keeps the storage in step with it. "Update" in Settings does the same on the way.
 
 **A browser that cannot save into files**, such as those on most tablets and phones, saves into the storage directly. There the storage is the only complete copy, a new version comes as a download, and a second storage can be added with "Also save here…".
 

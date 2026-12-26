@@ -450,11 +450,11 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
    */
   function handOver() {
     const kept = cloud.kept(store.docId)
-    if (kept !== null) {
-      if (!cloud.keepSecond(store.docId, { ...kept, at: null })) return
-      cloudWaits = null
-    }
+    const heir = kept === null ? null : { ...kept, at: null }
+    const written = heir === null || cloud.keepSecond(store.docId, heir)
     leaveCloud(false)
+    if (!written) cloud.keepSecond(store.docId, heir) // the browser's storage is full: now there is room for it
+    if (heir !== null) cloudWaits = null
     second.agree()
   }
 
@@ -473,8 +473,10 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return linkNow(target)
   }
 
-  function linkNow(target) {
+  /** `still`: asked when its turn comes; the file on this computer may have been connected meanwhile. */
+  function linkNow(target, still) {
     return enqueue(async () => {
+      if (still && !still()) return status()
       const read = await readFrom(target)
       const disk = examine(read.text)
       const theirs = disk.header.docId
@@ -575,7 +577,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     main: {
       // `waiting` is true for a file on disk that waits for a click: until then it is not known to be this page's (P1)
       stands: () => !readonly && state !== 'readonly-newer' && ((handle !== null && waiting !== true) || cloudWaits !== null),
-      isAt: (service, id) => inUse(service, { id }),
+      isAt: (service, id) => isMain(service, { id }),
       merge(incoming, baseline) {
         engine(() => mergeIn(incoming, 'second', baseline || base.data, 'external'))
         if (!settle()) {
@@ -605,13 +607,12 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         if (free()) await enqueue(() => (free() ? waitForLink(h) : undefined))
         return
       }
-      if (!free()) return // the file on this computer was connected meanwhile
       try {
-        await linkNow(h)
+        await linkNow(h, free)
       } catch (err) {
         // An empty page, or one that had opened another workspace: it goes back to that one, unless it holds work.
         if (err.code !== 'E_DIFFERENT_DOC' || !free() || pendingDraft !== null || !settle()) throw err
-        await open(h)
+        await openNow(h, free)
       }
       cloudWaits = null
     } catch (err) {
@@ -655,12 +656,13 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     return status()
   }
 
-  /** Is it the file this page saves into, or the one it is going to connect to? */
-  const inUse = (service, { id }) => {
+  /** Is it the file this page saves into, or, while it has none, the one it is going to connect to? */
+  const isMain = (service, { id }) => (handle === null ? isKept(service, id) : !!handle.server && handle.server.cloud === service && handle.fileId === id)
+  const isKept = (service, id) => {
     const kept = cloud.kept(home)
-    return (handle !== null && !!handle.server && handle.server.cloud === service && handle.fileId === id) || (kept !== null && kept.cloud === service && kept.id === id)
+    return kept !== null && kept.cloud === service && kept.id === id
   }
-  const listCloud = async (service) => (await cloud.list(service)).map((f) => ({ ...f, used: inUse(service, f), second: second.isAt(service, f.id) }))
+  const listCloud = async (service) => (await cloud.list(service)).map((f) => ({ ...f, used: isMain(service, f), second: second.isAt(service, f.id) }))
 
   /** What a file there holds, for a person who thinks of deleting it. Only reads. */
   async function lookCloud(service, chosen) {
@@ -676,7 +678,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   async function removeCloud(service, chosen) {
     const { id, rev } = chosen || {}
     if (!id || !rev) throw new PlanfileError('E_VALIDATION', 'remove() needs the id of the file and the rev that look() gave')
-    if (inUse(service, { id }) || second.isAt(service, id)) throw new PlanfileError('E_STATE', 'this page saves into that file')
+    if (isMain(service, { id }) || isKept(service, id) || second.isAt(service, id)) throw new PlanfileError('E_STATE', 'this page saves into that file')
     await cloud.remove(service, { id, rev })
   }
 
@@ -1624,7 +1626,12 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     const h = target || (await pickOpen())
     if (!isHandle(h)) throw new PlanfileError('E_VALIDATION', 'open() needs a file handle')
     await started
+    return openNow(h)
+  }
+
+  function openNow(h, still) {
     return enqueue(async () => {
+      if (still && !still()) return status()
       const read = await readFrom(h)
       const dataText = extractDataText(read.text)
       if (dataText === null) throw new PlanfileError('E_NOT_PLANFILE', 'the file has no Planfile data block')
@@ -1739,8 +1746,11 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
 
   // ---- boot step 6 ----
 
-  /** P1 and P2: use a remembered handle only for the very file this page was loaded from. */
-  async function findHandle() {
+  /**
+   * P1 and P2: use a remembered handle only for the very file this page was loaded from. `silent`: and only when the
+   * browser lets it be written without a click.
+   */
+  async function findHandle(silent) {
     const name = pageFileName()
     const key = handleKey(missing(boot.header.docId) ? null : boot.header.docId, name)
     const h = await softHandle(handleStore.get(key))
@@ -1752,14 +1762,25 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       granted = false
     }
     if (!granted) {
-      waitForClick(h, key) // P2
+      if (!silent) waitForClick(h, key) // P2
       return
     }
     try {
       await linkRemembered(h, key) // P1: and the data text must be the page's
     } catch (err) {
-      if (isPermissionError(err)) waitForClick(h, key)
+      if (isPermissionError(err) && !silent) waitForClick(h, key)
     }
+  }
+
+  /**
+   * DECISIONS 58: this page is remembered for a storage. Its file on this computer goes first all the same when the
+   * browser knows it and lets it be written. When a click is wanted, it waits for that only if the storage was the
+   * second place already (another tab, without the file, has connected to it since); else it goes on in the storage.
+   */
+  async function findHome(kept) {
+    const beside = cloud.second(store.docId)
+    await findHandle(beside === null || beside.cloud !== kept.cloud || beside.id !== kept.id)
+    if (handle !== null) handOver()
   }
 
   /** The network is back: a save that failed for want of it does not wait for its retry. */
@@ -1784,8 +1805,9 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
         await findDraft()
         const wait = () => new Promise((resolve) => setTimeout(resolve, SERVER_WAIT_MS))
         const kept = cloud.kept(home)
-        if (kept !== null) await Promise.race([findCloud(kept), wait()]) // it goes on in the background
-        else await findHandle()
+        if (kept !== null && !missing(store.docId)) await findHome(kept)
+        if (kept === null) await findHandle()
+        else if (handle === null) await Promise.race([findCloud(kept), wait()]) // it goes on in the background
         if (kept === null && handle === null) await Promise.race([findServer(), wait()])
       }
     } catch (err) {

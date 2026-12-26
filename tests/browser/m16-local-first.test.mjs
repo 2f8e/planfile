@@ -233,6 +233,130 @@ run('loaded again', async (n, cloud) => {
   t.ok(titles(cloud.text(one)).includes('After the reload'), n + 'and into the storage')
 })
 
+/** The browser remembers `handle` of an origin-private file, and wants a click before it may be written; __asked counts the clicks. */
+const wantsClick = `(() => {
+  let ok = false
+  window.__asked = 0
+  FileSystemFileHandle.prototype.queryPermission = async () => (ok ? 'granted' : 'prompt')
+  FileSystemFileHandle.prototype.requestPermission = async () => { window.__asked++; ok = true; return 'granted' }
+})()`
+/** A page connected to its file on this computer, which the browser remembers, and published as it is at `url`. */
+async function remembered(cloud, url) {
+  const page = await device(cloud)
+  await page.evaluate(async (text) => {
+    await window.__t.seed('plan.html', text)
+    await window.planfile.file.link(await window.__t.handle('plan.html'))
+  }, text)
+  await publish(page, b.server, 'plan.html', url)
+  return page
+}
+async function load(page, url) {
+  await page.goto(b.server.origin + url)
+  await page.evaluate(() => window.planfile.whenReady)
+}
+
+run('update of a file that waits for a click', async (n, cloud) => {
+  const page = await remembered(cloud, '/click/plan.html')
+  await call(page, 'connectSecond', { service: 'dropbox', how: 'create', name: 'plan.html' })
+  await publish(page, b.server, 'plan.html', '/click/plan.html')
+  await page.addInitScript({ content: wantsClick })
+  await load(page, '/click/plan.html')
+  t.eq((await status(page)).state, 'needs-permission', n + 'after a reload the browser wants an OK for the file')
+  await pickNewApp(page)
+  t.eq([await page.locator(q('upd-home')).textContent(), await page.locator(q('upd-go')).count()], ['Allow saving and update the app', 0], n + 'the button says that this comes first')
+  await page.click(q('upd-home'))
+  await page.waitForSelector(q('upd-reload'))
+  t.eq([extractParts(await page.evaluate(() => window.__t.read('plan.html'))).build, await page.evaluate(() => window.__asked)], [nextBuild, 1], n + 'one click, and the newer app is in the file')
+  t.ok(await equal(page), n + 'with the storage in step')
+
+  await publish(page, b.server, 'plan.html', '/click/plan.html')
+  await load(page, '/click/plan.html')
+  await page.evaluate((other) => window.__t.write('plan.html', other), otherText) // the file was replaced after the page was loaded
+  await pickNewApp(page)
+  await page.click(q('upd-home'))
+  await page.waitForSelector(q('upd-error'))
+  t.eq([(await page.textContent(q('upd-error'))).includes('no longer what this page was opened with'), await page.evaluate(() => window.__t.read('plan.html')) === otherText], [true, true], n + 'a file that was replaced meanwhile is left alone, and the page says why')
+  t.ok((await page.textContent(q('upd-home'))).includes('Choose your file'), n + 'and offers to choose the right one')
+})
+
+run('the browser remembers the file', async (n, cloud) => {
+  // as an earlier version left it: first connected to the file, then to a storage, which took its place
+  const page = await remembered(cloud, '/known/plan.html')
+  const one = cloud.add('dropbox', 'plan.html', text)
+  await call(page, 'connectCloud', { service: 'dropbox', how: 'link', file: { id: one, name: 'plan.html' } })
+  await add(page, 'Made while only in Dropbox')
+  await saved(page)
+  await load(page, '/known/plan.html')
+  t.ok(await until(async () => (await status(page)).state === 'linked' && (await server(page)) === null), n + 'it goes first again at the next load, without a question, when the browser lets it be written')
+  t.ok((await equal(page)) && (await saved(page)), n + 'with the storage beside it')
+  t.ok(titles(await page.evaluate(() => window.__t.read('plan.html'))).includes('Made while only in Dropbox'), n + 'and what was only there is in the file')
+  t.eq(await kept(page), ['cloud-second dropbox'], n + 'remembered that way')
+})
+
+run('the browser remembers the file but asks', async (n, cloud) => {
+  const page = await remembered(cloud, '/asks/plan.html')
+  const one = cloud.add('dropbox', 'plan.html', text)
+  await call(page, 'connectCloud', { service: 'dropbox', how: 'link', file: { id: one, name: 'plan.html' } })
+  await page.addInitScript({ content: wantsClick })
+  await load(page, '/asks/plan.html')
+  t.eq([(await status(page)).state, (await server(page)).cloud, await page.locator(q('banner-local')).count()], ['linked', 'dropbox', 1], n + 'a page that saved into the storage alone goes on saving there, and says where the work is')
+})
+
+run('another tab without the file', async (n, cloud) => {
+  const page = await remembered(cloud, '/both/plan.html')
+  const got = await call(page, 'connectSecond', { service: 'dropbox', how: 'create', name: 'plan.html' })
+  const one = got.value.id
+  await publish(page, b.server, 'plan.html', '/both/plan.html')
+  b.server.put('/copy.html', text) // a copy under another name: the browser knows no file for it
+  const other = await tab(page.context(), cloud, '/copy.html')
+  await call(other, 'connectCloud', { service: 'dropbox', how: 'link', file: { id: one, name: 'plan.html' } })
+  t.eq([(await server(other)).cloud, await kept(page)], ['dropbox', ['cloud-file dropbox', 'cloud-second dropbox']], n + 'it is there')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await add(page, 'Still in step')
+  await saved(page)
+  await call(page, 'retrySecond', {})
+  t.ok(((await second(page)) || {}).id === one && titles(cloud.text(one)).includes('Still in step'), n + 'connects to the same storage as its only place: the page with the file keeps its own')
+  await publish(page, b.server, 'plan.html', '/both/plan.html')
+  await page.addInitScript({ content: wantsClick })
+  await load(page, '/both/plan.html')
+  t.eq([(await status(page)).state, await server(page)], ['needs-permission', null], n + 'loaded again it still goes to its file, and waits for the click there')
+  await call(page, 'reconnect')
+  t.ok((await equal(page)) && (await second(page)).id === one, n + 'then both are connected')
+})
+
+run('two storages', async (n, cloud) => {
+  const { page, one } = await inDropbox(cloud)
+  await call(page, 'connectSecond', { service: 'drive', how: 'create', name: 'plan.html' })
+  await pick(page, text)
+  await until(async () => (await page.textContent(q('banner-local'))).includes('Google Drive'))
+  t.ok((await page.textContent(q('banner-local'))).includes('Google Drive, the second place until now, is not'), n + 'who saves into two is told that one of them stops')
+  await page.click(q('file-local'))
+  t.ok(await until(async () => (await server(page)) === null), n + 'the file takes over')
+  await until(async () => ((await second(page)) || {}).id === one) // the storage is handed over after the first save into the file
+  t.ok(await equal(page), n + 'in step with the storage')
+  t.eq([(await second(page)).id, await kept(page)], [one, ['cloud-second dropbox']], n + 'and the storage that was the main place stays')
+})
+
+run('the network comes back while the file is read', async (n, cloud) => {
+  const { page, one } = await inDropbox(cloud)
+  cloud.opts.down = true
+  await page.reload()
+  await page.evaluate(() => window.planfile.whenReady)
+  await until(() => page.evaluate(() => window.planfile.file.server.waits !== null))
+  await pick(page, text)
+  cloud.opts.down = false
+  await page.evaluate(async () => {
+    const { handle } = window.__local
+    const read = handle.getFile
+    handle.getFile = async () => { await window.__t.sleep(300); return read() }
+    const linking = window.planfile.file.pickAndLink()
+    await window.__t.sleep(50)
+    await Promise.all([linking, window.planfile.file.retryCloud()])
+  })
+  t.eq([await server(page), await kept(page)], [null, ['cloud-second dropbox']], n + 'the storage does not take the place of the file that was just chosen')
+  t.ok((await equal(page)) && (await second(page)).id === one, n + 'and goes beside it')
+})
+
 run('two tabs', async (n, cloud) => {
   const { page, one } = await inDropbox(cloud)
   const other = await tab(page.context(), cloud)

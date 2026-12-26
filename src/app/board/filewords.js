@@ -503,10 +503,13 @@ export function updateNeeds(env) {
   return env.state === 'needs-permission' && !(env.server && env.server.at) ? 'allow' : ''
 }
 
+/** One storage at a time goes with the file on this computer. `stays`: the name of that one. What the page saves into besides it, or ''. */
+const dropped = (env, stays) => (env.second && env.second.host !== stays ? ' ' + env.second.host + ', the second place until now, is not: it is one storage at a time.' : '')
+
 /** That, as sentences for the page "About and updates". */
 export function updateNeedsWords(env) {
   if (updateNeeds(env) === 'allow') return 'The browser asks for your OK to save into ' + closedName(env.fileName || 'the file') + ' first. Then the newer app goes into it.'
-  return 'Choose the file you opened this page from. The newer app goes into it, and your work with it' + (lacksHome(env) ? '. From then on every change is saved into that file first, and ' + env.server.at.host + ' is kept in step with it.' : '.')
+  return 'Choose the file you opened this page from. The newer app goes into it, and your work with it' + (lacksHome(env) ? '. From then on every change is saved into that file first, and ' + env.server.at.host + ' is kept in step with it.' + dropped(env, env.server.at.host) : '.')
 }
 
 /**
@@ -529,7 +532,7 @@ export function menuRows(env) {
   if (st === 'needs-permission') row('allow', at ? 'Sign in to ' + at.host + '\u2026' : 'Allow saving into ' + name, 'lock', null)
   if (st === 'unlinked' || st === 'unsupported' || frozen) row('connect', 'Connect file\u2026', 'link', frozen ? WHY_FROZEN : env.canPick ? null : WHY_NO_PICKER)
   else if (st === 'needs-permission' || st === 'conflict') row('connect', 'Connect a different file\u2026', 'link', env.canPick ? null : WHY_NO_PICKER)
-  if (lacksHome(env)) row('connect', 'Save into a file on this computer\u2026', 'file', null)
+  if (lacksHome(env) && st !== 'needs-permission') row('connect', 'Save into a file on this computer\u2026', 'file', null)
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
   row('create', 'New workspace\u2026', 'plus', shut)
@@ -596,7 +599,7 @@ export function notices(env, { all = false } = {}) {
     else if (two.state === 'paused') add('second', 'warn', 'warn', 'The second place is paused.', (two.error.code === 'E_STALE' ? staleWords(two.error.info) : errorWords(two.error, 'cloud') || two.error.message) + fine, ['second', 'dismiss'])
     else if (two.state === 'error' && long) add('second', 'warn', 'cloud', secondName(two) + ' was last reached ' + ago(two.savedAt, env.now) + '.', 'Planfile keeps trying.' + fine, ['second', 'dismiss'])
   }
-  if (lacksHome(env)) add('local', 'info', 'file', 'This workspace is only in ' + env.server.at.host + '.', 'Choose the file on this computer that you opened, or make a new one. Every change is then saved there first, with or without a network, and ' + env.server.at.host + ' is kept in step with it.', env.canSavePick ? ['local', 'local-new', 'dismiss'] : ['local', 'dismiss'])
+  if (lacksHome(env)) add('local', 'info', 'file', 'This workspace is only in ' + env.server.at.host + '.', 'Choose the file on this computer that you opened, or make a new one. Every change is then saved there first, with or without a network, and ' + env.server.at.host + ' is kept in step with it.' + dropped(env, env.server.at.host), env.canSavePick ? ['local', 'local-new', 'dismiss'] : ['local', 'dismiss'])
   if (frozen) add('readonly', 'warn', 'lock', 'Read-only.', 'This file was saved by a newer Planfile. You can look around, but changes need the newer app.', [])
   else if (isWaiting(env)) add('connect', 'warn', 'cloud', 'The file in the cloud was not reached.', waitWords(env), ['again', 'options'])
   else if (isOffered(env)) add('connect', 'info', 'cloud', 'This page came from a server that can store it.', 'Save to ' + env.server.host + ', and every change goes into the file there.' + (kept ? ' Until then, changes stay in this browser.' : ''), env.canPick ? ['server', 'connect'] : ['server', 'download'])

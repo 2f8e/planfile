@@ -141,6 +141,16 @@ function open(data = smallWorkspace(3)) {
   t.eq(table({ state: 'readonly-newer' }), 'reload save-as- open- create- connections- download merge', 'the file became newer: Reload first; what the engine refuses is dimmed; a copy and a merge still work')
   t.eq(table({ state: 'readonly-newer', frozen: true }), 'connect- save-as- open- create- connections- download- merge-', 'booted read-only: everything that would write or copy is dimmed, as the engine refuses it')
   t.eq(table({ state: 'unsupported', canPick: false, canSavePick: false }), 'connect- save-as- open- create connections download merge', 'no file pickers: Download a copy and New workspace (which downloads) work; the picker rows say why they cannot')
+  {
+    // DECISIONS 58: the workspace is only in a storage, and this browser could save it into a file as well
+    const at = { host: 'S3', cloud: 's3', own: false }
+    const there = (over) => ({ server: { at }, ...over })
+    t.eq([table(there({})), table(there({ canPick: false, canSavePick: false }))], ['save connect save-as open create connections leave download merge', 'save save-as- open- create connections leave download merge'], 'only in a storage: "Save into a file on this computer" is offered where there are file pickers')
+    t.eq(['linked', 'error', 'needs-permission', 'conflict'].map((state) => table(there({ state })).split(' ').filter((id) => id === 'connect').length), [1, 1, 1, 1], 'once, in every state')
+    const said = (over) => notices(env(there(over))).filter((n) => n.name === 'local').map((n) => n.text)
+    t.eq([said({}).length, said({ canPick: false }).length], [1, 0], 'and a notice says so')
+    t.ok(said({ second: { cloud: 'drive', host: 'Google Drive', name: 'x.html', state: 'saved', savedAt: null, error: null } })[0].includes('Google Drive, the second place until now, is not'), 'with the storage that would no longer be saved into, when there are two')
+  }
   t.eq(table({ reload: 'app-updated' }).split(' ')[0], 'reload', 'once a reload is asked for, "Reload this page" heads the menu')
 
   const reasons = []

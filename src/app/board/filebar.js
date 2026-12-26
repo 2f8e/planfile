@@ -116,7 +116,7 @@ export function mountFilebar(ctx) {
 
   /** The file on this computer took over from the storage `was`. */
   function atHome(st, was) {
-    if (st.state === 'linked' && !file.server.at) ctx.layers.toast('Every change is now saved into ' + fileWords(st.fileName) + ' first' + (was && file.second ? ', and then into ' + was.host : ''), { key: 'file-done' })
+    if (st.state === 'linked' && !file.server.at) ctx.layers.toast('Every change is now saved into ' + fileWords(st.fileName) + (!was ? '' : file.second && file.second.cloud === was.cloud ? ' first, and then into ' + was.host : '. It is no longer saved into ' + was.host), { key: 'file-done' })
   }
 
   const RUN = {
