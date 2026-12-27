@@ -464,7 +464,7 @@ try {
     await p.keyboard.type('<img src=x onerror="window.__pwned=1">')
     await d.press('Control+a')
     await p.keyboard.type('x'.repeat(230))
-    await see(p, 'filter', [], { text: 'x'.repeat(200) }, 'markup typed into the field is text, and a very long text is cut at 200 letters')
+    await see(p, 'filter', [], { text: 'x'.repeat(230) }, 'markup typed into the field is text, and a very long text is kept whole')
     await d.press('Escape')
     t.eq([await wrote(p), await inPage(p, () => window.__pwned)], [[[], 0], undefined], 'none of this changed the workspace or wrote the file, and nothing ran')
   })

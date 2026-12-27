@@ -206,7 +206,7 @@ export function mountDue(ctx) {
     if (view.touched.repeat) {
       recur = due ? chosen() : null
       if (recur === undefined) return say('Every how many? A whole number, 1 or more.', view.every)
-      if (recur && nextDue(due, recur, todayOf(Date.now())) === null) return say('The next date would lie after the year 9999.', view.every)
+      if (recur && nextDue(due, recur, todayOf(ctx.now())) === null) return say('The next date would lie after the year 9999.', view.every)
     }
     // (Fields that were not touched are not written: what the card holds there and is no date is not mended on the way.)
     const kept = !quick && !view.touched.date && !view.touched.time
