@@ -296,8 +296,9 @@ Every type also has `deleted` (bool). "Ordered" means it has `pos`. The letter i
 - **sprint** [s]: `name` string 200; `start` date; `end` date; `state` enum of `planned active closed`, default `planned`.
 - **link** [n]: `from` ref card, required; `to` ref card, required; `kind` enum of `blocks relates`, default `relates`.
 - **view** [v] (ordered within `board`): `board` ref board, required; `name` string 200; `config` json.
+- **move** [e]: `card` ref card; `from` ref list; `to` ref list; `since` instant. Written by the store when a card changes lists (DECISIONS 65).
 
-A card's board is its list's board; cards do not store it. Registry order for F9: workspace, member, label, sprint, board, list, card, check, comment, link, view, then unknown types by name.
+A card's board is its list's board; cards do not store it. Registry order for F9: workspace, member, label, sprint, board, list, card, check, comment, link, view, move, then unknown types by name.
 
 ### 7.6 Loading: normalise or quarantine
 

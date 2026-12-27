@@ -701,8 +701,12 @@ function byType(counts) {
   return parts.join(', ')
 }
 
-/** A change nobody made: the workspace's counter of card numbers moving on because cards came in. */
+/**
+ * A change nobody made: the workspace's counter of card numbers moving on because cards came in, and the record of a
+ * move, beside the card that moved.
+ */
 function bookkeeping(change) {
+  if (change.type === 'move') return true
   return change.type === 'workspace' && change.kind === 'update' && Array.isArray(change.fields) && change.fields.every((name) => name === 'cardSeq')
 }
 
@@ -736,7 +740,7 @@ const FIELD_WORDS = words({ title: 'title', name: 'name', desc: 'description', d
 const FROM = words({ disk: 'from the file', link: 'from the file you connected', second: 'from the second place', draft: 'from the unsaved changes you restored', merge: 'from the merged file' })
 const IN = words({ disk: 'in the file', link: 'in the file you connected', second: 'in the second place', draft: 'in the unsaved changes you restored', merge: 'in the merged file' })
 const NAME_FIELD = words({ card: 'title', check: 'text', comment: 'body' })
-const TYPE_NAME = words({ card: 'Card', list: 'List', board: 'Board', check: 'Checklist item', label: 'Label', comment: 'Comment', link: 'Link between cards', view: 'View', member: 'Person', sprint: 'Sprint', workspace: 'The workspace' })
+const TYPE_NAME = words({ card: 'Card', list: 'List', board: 'Board', check: 'Checklist item', label: 'Label', comment: 'Comment', link: 'Link between cards', view: 'View', member: 'Person', sprint: 'Sprint', workspace: 'The workspace', move: 'Move of a card' })
 
 /** A record as a person knows it: `Card #12 “Fix login”`, `List “To do”`, `The workspace`. */
 export function recordWords(store, rec) {

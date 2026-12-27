@@ -245,7 +245,7 @@ c_0my11a9foiyuen	Fix login
 c_0my11a9fojq5in	Write docs
 ```
 
-Types: `workspace`, `board`, `list`, `card`, `check`, `label`, `member`, `sprint`, `comment`, `link`, `view`. Their fields are in `docs/FORMAT.md`, section 9. A type the file has no records of gives no output.
+Types: `workspace`, `board`, `list`, `card`, `check`, `label`, `member`, `sprint`, `comment`, `link`, `view`, `move`. (`move` says when a card went from one list to another. Planfile and this tool write it by themselves.) Their fields are in `docs/FORMAT.md`, section 9. A type the file has no records of gives no output.
 
 ### get
 

@@ -34,7 +34,7 @@ const CASCADE = Object.freeze({
   __proto__: null,
   board: [['list', 'board'], ['view', 'board']],
   list: [['card', 'list']],
-  card: [['check', 'card'], ['comment', 'card'], ['link', 'from'], ['link', 'to']],
+  card: [['check', 'card'], ['comment', 'card'], ['link', 'from'], ['link', 'to'], ['move', 'card']],
 })
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
@@ -492,6 +492,30 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
     } else if (draft.num > seq) rawSet('ws', 'cardSeq', draft.num)
   }
 
+  /**
+   * DECISIONS 65: one `move` for every card whose list is another one than before the transaction, whoever changed it
+   * and however. Written past the checks of create(): the list a card comes from may be deleted. `since` says how long
+   * the card had been there, where no other move does (it came there by an older app, or by hand): the stamp of its
+   * `list` is the only thing that knows, and this transaction replaces it.
+   */
+  function noteMoves() {
+    for (const [id, draft] of Array.from(cur.overlay)) {
+      if (draft.type !== 'card' || draft.deleted === true) continue
+      const base = recs.get(id)
+      if (!base || valueOf(base, 'list') === valueOf(draft, 'list')) continue
+      let moveId
+      do moveId = makeId(TYPES.move.prefix, now, rand)
+      while (peek(moveId))
+      const move = begin(moveId, 'move')
+      setField(move, 'card', id)
+      setField(move, 'from', valueOf(base, 'list'))
+      setField(move, 'to', valueOf(draft, 'list'))
+      const came = stampOf(base, 'list')
+      const told = related('move', 'card', id).some((m) => m.id !== moveId && [recs.get(m.id).c, stampOf(recs.get(m.id), 'deleted')].includes(came))
+      if (came !== base.c && !told && isStamp(came)) setField(move, 'since', new Date(stampTime(came)).toISOString())
+    }
+  }
+
   /** The record and everything it contains (7.7), as the transaction sees them, tombstones included. */
   function subtree(root) {
     const out = [root]
@@ -801,7 +825,12 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
     guard()
     if (typeof fn !== 'function') throw invalid('a transaction needs a function')
     const o = opts || {}
-    return run(label, fn, missing(o.origin) ? 'local' : o.origin, o.coalesce).result
+    const noted = (t) => {
+      const result = fn(t)
+      noteMoves()
+      return result
+    }
+    return run(label, noted, missing(o.origin) ? 'local' : o.origin, o.coalesce).result
   }
 
   // ---- undo and redo (T6) ----
@@ -985,6 +1014,11 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
           if (Date.parse(card.archivedAt) < limit) t.remove(id)
         }
       }
+      // the moves of a card that is gone for good. (Of one that is deleted they stay: it may be restored.)
+      for (const id of byType.get('move') || NONE) {
+        const move = recs.get(id)
+        if (move.deleted !== true && typeof move.card === 'string' && !recs.has(move.card)) t.remove(id)
+      }
       const limit = at - settings.purgeDays * DAY_MS
       for (const rec of recs.values()) {
         if (rec.deleted !== true || rec.id === 'ws') continue
@@ -1055,6 +1089,7 @@ export function createStore({ data, clock, now, rand, readonly = false }) {
         const boardId = board && board.type === 'board' && board.deleted !== true ? board.id : firstBoard()
         t.move(card.id, { parent: homeOn(boardId) })
       }
+      noteMoves()
     }, 'local')
     return cards.length
   }

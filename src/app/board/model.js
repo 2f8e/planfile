@@ -4,6 +4,7 @@
 //
 // "Visible" means live and not archived. store.list and store.children already leave out deleted records and
 // orphans; archived ones are left out here.
+import { stampTime } from '../../core/clock.js'
 
 
 const DAY_MS = 86400000
@@ -251,4 +252,44 @@ export function listDrop(store, listId, beforeId) {
   const before = placeAmong(listsOf(store, board), listId, beforeId === undefined ? null : beforeId, true)
   if (before === 'same') return null
   return { parent: board, before }
+}
+
+/**
+ * Where a card has been, first to last: `[{ list, start, end, sure }]`, times in ms, `end` null for the list it is in
+ * now. It is put together from the `move` records (DECISIONS 65) and from the stamp of the card's own `list`, which
+ * wins. The records may have gaps: moves from before there were any, by an app up to 2026.12.5, by hand, or of two
+ * devices at once. What a gap leaves open is not `sure`: the card was in that list when the time began, and may have
+ * been in others before it ended. `list` is null where not even that is known, and may name a list that is gone.
+ */
+export function staysOf(store, card) {
+  const here = store.value(card, 'list')
+  const stamp = (card.fu && card.fu.list) || card.c
+  const all = store.list('move', { where: { card: card.id }, deleted: true })
+  const moves = all.filter((move) => move.deleted !== true).sort((a, b) => (a.c < b.c ? -1 : a.c > b.c ? 1 : a.id < b.id ? -1 : 1))
+  // Undo puts the card back with a stamp of its own: it never left
+  const undone = all.some((move) => move.deleted === true && store.value(move, 'from') === here && move.fu && move.fu.deleted === stamp)
+  const out = []
+  let at = stampTime(card.c)
+  let list = moves.length ? (store.value(moves[0], 'since') ? null : store.value(moves[0], 'from')) : undone || stamp === card.c ? here : null
+  const until = (time, sure) => {
+    const end = Math.max(at, time)
+    if (end > at || sure) out.push({ list, start: at, end, sure })
+    at = end
+  }
+  for (const move of moves) {
+    const from = store.value(move, 'from')
+    const since = store.value(move, 'since')
+    if (since) {
+      until(Date.parse(since), false)
+      list = from
+    }
+    until(stampTime(move.c), list === from)
+    list = store.value(move, 'to')
+  }
+  if (list !== here) {
+    until(stampTime(stamp), false)
+    list = here
+  }
+  out.push({ list, start: at, end: null, sure: true })
+  return out
 }

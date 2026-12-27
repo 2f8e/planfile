@@ -45,10 +45,13 @@ export const TYPES = Object.freeze({
   comment: { prefix: 'm', parent: 'card', ordered: false, fields: { card: ref('card', true), body: text, author: ref('member') } },
   link: { prefix: 'n', parent: null, ordered: false, fields: { from: ref('card', true), to: ref('card', true), kind: { kind: 'enum', values: ['blocks', 'relates'], default: 'relates' } } },
   view: { prefix: 'v', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str, config: json } },
+  // A card went from one list to another, at the time of the stamp `c`. The store writes it (DECISIONS 65). `card` is not
+  // required: an older app deletes a card without its moves, and they are no orphans to bother anybody with
+  move: { prefix: 'e', parent: null, ordered: false, fields: { card: ref('card'), from: ref('list'), to: ref('list'), since: instant } },
 })
 
 /** F9 order of types in the file. */
-export const TYPE_ORDER = Object.freeze(['workspace', 'member', 'label', 'sprint', 'board', 'list', 'card', 'check', 'comment', 'link', 'view'])
+export const TYPE_ORDER = Object.freeze(['workspace', 'member', 'label', 'sprint', 'board', 'list', 'card', 'check', 'comment', 'link', 'view', 'move'])
 /** Settings defaults (spec 7.5). */
 export const SETTINGS_DEFAULTS = Object.freeze({ purgeDays: 90, archiveDays: 0 })
 

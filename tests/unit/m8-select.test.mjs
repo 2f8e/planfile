@@ -24,7 +24,8 @@ function open() {
   const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
   const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm8sl' }), now, rand })
   const log = []
-  store.subscribe((event) => log.push(event.origin + ':' + event.label + ':' + event.changes.length))
+  // (beside each card that changes lists stands the record of its move: not counted)
+  store.subscribe((event) => log.push(event.origin + ':' + event.label + ':' + event.changes.filter((change) => change.type !== 'move').length))
   const board = createBoard(store, 'Sprint', { starter: true })
   const [todo, doing, done] = listsOf(store, board).map((l) => l.id)
   const [a, b, c, d, e] = addCards(store, todo, ['A', 'B', 'C', 'D', 'E'])
