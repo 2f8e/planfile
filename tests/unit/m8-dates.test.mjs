@@ -329,6 +329,15 @@ const WEEKLY = { unit: 'week', every: 1 }
   const spawned = cardsOf(store, todo, null, 0).find((card) => card.title === 'D' && store.value(card, 'done') !== true)
   t.eq([dates(store, d), spawned && dates(store, spawned.id)], [['2026-12-26', '2026-12-24T16:30', null], [null, '2026-12-25T16:30', daily]], 'a start that lies after the due date is not carried on to the next card')
 
+  // a rule so long that its next date is one no date can hold: a rule all the same, and the card is simply done
+  for (const unit of ['day', 'week', 'month', 'year']) {
+    const { store: s3, clock: clock3, a: far } = open()
+    const rule = { unit, every: 1000000000 }
+    put(s3, far, { due: '2026-12-24', recur: rule })
+    const count = s3.list('card').length
+    t.eq([setCardDone(s3, far, true, { now: clock3 }), s3.get(far).done, dates(s3, far), s3.list('card').length - count], [true, true, [null, '2026-12-24', rule], 0], 'every 1,000,000,000 ' + unit + 's: the card is marked done, keeps its rule and its date, and makes no card')
+  }
+
   // a card in a list that is archived, a card whose list is gone
   const { store: s2, clock: clock2, todo: todo2, a: a2 } = open()
   put(s2, a2, { due: '2026-12-24', recur: daily })
