@@ -45,7 +45,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
    are content and go through the store.
 9. **Module rules of the build** (`docs/INTERNALS.md`): single-line named relative imports, declaration exports
    only, no top-level side effects except in `main.js`. Never spell a file-format marker (` id="planfile-…"`) as
-   one literal. `node tools/build.mjs --check` must stay under 2 MB (B4 as amended, DECISIONS 49; the engine alone is 232 KB). Size still matters: every save rewrites the whole file, so do not carry dead code or duplicate helpers.
+   one literal. `node tools/build.mjs --check` must pass. There is no size limit (DECISIONS 63), but every save rewrites the whole file, so do not carry dead code or duplicate helpers.
 10. **Every control has a stable `data-test`** attribute (kebab-case; records also carry `data-id`). Tests drive
     the interface with real pointer and keyboard events through Playwright, never by calling module functions.
 11. **Keyboard and focus.** Everything reachable by keyboard; visible focus ring; Escape closes the topmost layer

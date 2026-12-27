@@ -8,7 +8,7 @@ To change a *workspace* (somebody's boards and cards) and not the code, read `do
 
 ```sh
 node tools/build.mjs            # writes dist/planfile.html
-node tools/build.mjs --check    # builds twice, checks the module rules and the 2 MB limit; writes nothing
+node tools/build.mjs --check    # builds twice, checks the module rules, says the size; writes nothing
 node tools/build.mjs --cli      # the command-line tool as one script, for tools/native
 node tools/test.mjs m13         # builds, then runs the test files whose path contains this text
 node tools/test.mjs             # builds, then runs everything

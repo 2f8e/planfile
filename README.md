@@ -32,7 +32,7 @@ Version 2026.12.5, schema 1. Plain JavaScript, no runtime dependencies, no frame
 
 ```sh
 node tools/build.mjs            # writes dist/planfile.html
-node tools/build.mjs --check    # builds twice, compares, checks the module rules and the size limit; writes nothing
+node tools/build.mjs --check    # builds twice, compares, checks the module rules, says the size; writes nothing
 ```
 
 The build is deterministic: the same sources give the same bytes, and the build id (`<version>+<12 hex digits>`) is a hash of the app code. Two more options: `--test-next` builds a pretend newer app (version 9999.0.0, schema 2) that the tests use for migration and update, and `--into <file>` replaces the app in an existing workspace file and keeps its data.
