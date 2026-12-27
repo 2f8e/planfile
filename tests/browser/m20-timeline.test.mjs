@@ -101,6 +101,7 @@ async function classic() {
   await page.click(q('timeline-card'))
   await page.waitForSelector(q('card-dialog'))
   await page.evaluate((id) => window.planfile.store.tx('Rename', (tx) => tx.update(id, { title: 'Renamed' })), ids.cards[0]) // the rows are drawn anew behind it
+  await drawn(page)
   await page.keyboard.press('Escape')
   await page.waitForSelector(q('card-dialog'), { state: 'detached' })
   await page.waitForFunction(() => document.activeElement !== document.body)
@@ -115,8 +116,9 @@ async function classic() {
   // ---- the keys of the board leave the timeline alone ----
   const before = await page.evaluate(() => window.planfile.store.version)
   await page.focus(row(ids.cards[2]))
-  for (const key of ['c', 'e', 'Shift+ArrowDown', 'n']) await page.keyboard.press(key)
-  t.eq([await page.evaluate(() => window.planfile.store.version), await page.locator('.pf-pop').count()], [before, 0], 'a key for a card of the board does nothing here')
+  for (const key of ['c', 'e', 'x', 'Shift+ArrowDown', 'Control+a', 'a', 'n']) await page.keyboard.press(key)
+  await drawn(page)
+  t.eq([await page.evaluate(() => window.planfile.store.version), await page.locator('.pf-pop').count(), await page.locator(q('composer-input')).count(), await page.locator(q('select-bar')).count()], [before, 0, 0, 0], 'the keys of the board do nothing here: nothing is written, selected or opened behind the timeline')
   await page.keyboard.press('t')
   await page.waitForSelector(q('card-tile'))
   t.eq([await page.isVisible(q('timeline-view')), await focused(page)], [false, ['card-tile', ids.cards[2]]], '"t" leads back to the board, onto the card whose row had the focus')

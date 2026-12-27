@@ -311,7 +311,7 @@ export function mountSelect(ctx) {
 
   // ---- selecting with the keyboard, and from the card menu ----
 
-  const can = () => !!boardNow()
+  const can = () => !!boardNow() && !canvas.hidden // (behind the timeline nothing is selected: nobody would see what)
   const group = { group: 'select', groupTitle: 'Selecting cards' }
   ctx.parts.keys.push(
     { id: 'select', ...group, order: 20, text: 'Select the card, or take it out of the selection', keys: ['x'], on: 'card', can, run: (cardId) => void (cardId && toggle(cardId)) },
