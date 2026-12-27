@@ -1762,8 +1762,9 @@ try {
     await d.press('d')
     await until(p, () => window.__f.pop() === 'due-picker')
     const nextWeek = await d.T('due-next-week').getAttribute('data-value')
+    const near = nextWeek === (await d.T('due-tomorrow').getAttribute('data-value')) ? 'soon' : 'later' // on a Sunday next week begins tomorrow
     await step(p, 'a due date for it, next week', () => d.T('due-next-week').click(), ['local:Set due date'])
-    await see(p, 'card', [water], { title: 'Water daily', done: 'false', labels: ['shop'], due: 'later', kept: null }, 'its tile shows the label and the date')
+    await see(p, 'card', [water], { title: 'Water daily', done: 'false', labels: ['shop'], due: near, kept: null }, 'its tile shows the label and the date')
     await d.walkTo(seeds)
     await d.press('d')
     await until(p, () => window.__f.pop() === 'due-picker')
