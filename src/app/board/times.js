@@ -45,8 +45,9 @@ export function partsOf(row, now) {
   return out
 }
 
-const longest = (a, b) => a.since - b.since || (a.card.id < b.card.id ? -1 : 1)
-const latest = (a, b) => b.since - a.since || (a.card.id < b.card.id ? -1 : 1)
+// (cards of the same moment stay in the order they have on the board: a sort keeps it)
+const longest = (a, b) => a.since - b.since
+const latest = (a, b) => b.since - a.since
 
 /**
  * The rows of one board, a group for each list on the canvas, or (`boardId` null) of every open board, a group for each
@@ -142,7 +143,7 @@ export function latestOf(store, boardId, most) {
       }
     }
   }
-  return out.sort((a, b) => b.at - a.at || (a.card.id < b.card.id ? -1 : 1)).slice(0, most)
+  return out.sort((a, b) => b.at - a.at).slice(0, most)
 }
 
 /** A length of time in a few characters: "4 min", "17 h", "2.7 days", "12 days", "8 weeks". */

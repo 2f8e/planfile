@@ -1,4 +1,4 @@
-// M18, what the timeline shows (docs/BOARD.md, "The timeline"; DECISIONS 66), against a real store in Node: the kinds
+// M20, what the timeline shows (docs/BOARD.md, "The timeline"; DECISIONS 66), against a real store in Node: the kinds
 // of the lists, the groups and their order, the parts of a bar, the numbers, the latest changes and the dates above.
 import { suite } from '../lib/assert.mjs'
 import { createClock } from '../../src/core/clock.js'
@@ -7,7 +7,7 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { latestOf, listKinds, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from '../../src/app/board/times.js'
 
-const t = suite('m18-times')
+const t = suite('m20-times')
 const MIN = 60000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
@@ -17,7 +17,7 @@ const START = Date.UTC(2026, 11, 1, 9)
 function open() {
   const at = { ms: START }
   const now = () => at.ms
-  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm18t' }), now, rand: Math.random })
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm20t' }), now, rand: Math.random })
   const make = (name) => store.tx('board', (tx) => {
     const board = tx.create('board', { name })
     const [todo, doing, review, done] = ['To do', 'Doing', 'Review', 'Done'].map((list) => tx.create('list', { board, name: list, doneRule: list === 'Done' }))
@@ -90,6 +90,13 @@ const names = (store, groups) => groups.map((group) => [group.name, group.kind, 
   store.tx('forget', (tx) => { for (const move of store.list('move')) tx.remove(move.id) })
   const [group] = timelineOf(store, w.board, null, at.ms + DAY)
   t.eq(partsOf(group.rows[0], at.ms + DAY).map((p) => [p.kind, p.sure, (p.end - p.start) / DAY]), [['none', false, 2], ['go', true, 1]], 'a step that was not recorded shows as not known')
+}
+
+{
+  const { store, at, w, add } = open()
+  const wanted = Array.from({ length: 30 }, (_, i) => 'Card ' + (i + 1))
+  store.tx('paste', (tx) => { for (const title of wanted) tx.create('card', { list: w.todo, title }) })
+  t.eq(timelineOf(store, w.board, null, at.ms + DAY)[0].rows.map((row) => store.value(row.card, 'title')), wanted, 'cards of the same moment stand as they do on the board')
 }
 
 t.eq([0, 59 * MIN, 35 * HOUR, 36 * HOUR, 9.9 * DAY, 9.96 * DAY, 59 * DAY, 60 * DAY, 800 * DAY, -5].map(spanWords), ['now', '59 min', '35 h', '1.5 days', '9.9 days', '9 days', '59 days', '8 weeks', '2 years', 'now'], 'lengths of time in words')

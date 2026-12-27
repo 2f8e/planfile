@@ -535,7 +535,7 @@ const ROWS_BARE = [
   ['around', 'Moving around', ['up-down', 'left-right', 'home-end', 'escape']],
   ['move', 'Moving cards', ['move-up-down', 'move-left-right']],
   ['card', 'Card actions', ['done', 'members']], // members: its hook, memberPicker, is its own module's and is not taken off
-  ['board', 'Board', ['new-card', 'undo', 'redo', 'save', 'shortcuts']],
+  ['board', 'Board', ['new-card', 'view', 'undo', 'redo', 'save', 'shortcuts']],
   ['select', 'Selecting cards', ['select', 'select-to', 'select-all', 'select-bar']], // the selection (select.js): a group of its own, which needs no hook
 ]
 /** With every hook in place, a file connected (where none is, "Save now" is not offered: noSave()). */
@@ -543,13 +543,13 @@ const ROWS_FULL = [
   ROWS_BARE[0],
   ROWS_BARE[1],
   ['card', 'Card actions', ['open', 'done', 'menu', 'labels', 'members', 'due', 'archive']],
-  ['board', 'Board', ['new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts']],
+  ['board', 'Board', ['new-card', 'filter', 'boards', 'view', 'undo', 'redo', 'save', 'shortcuts']],
   ROWS_BARE[4],
 ]
 /** With every hook in place and no board to show (each one is archived), a file connected. */
 const ROWS_NO_BOARD = [['board', 'Board', ['boards', 'undo', 'redo', 'save', 'shortcuts']]]
 /** In a read-only workspace (written by a newer version), the hooks in place, no file connected. */
-const ROWS_READ_ONLY = [ROWS_BARE[0], ['card', 'Card actions', ['open']], ['board', 'Board', ['filter', 'boards', 'shortcuts']]]
+const ROWS_READ_ONLY = [ROWS_BARE[0], ['card', 'Card actions', ['open']], ['board', 'Board', ['filter', 'boards', 'view', 'shortcuts']]]
 /** The keys of each row as the sheet reads them, in its order. A row of another module: `id: [its keys]`. */
 const READS = {
   'up-down': ['↑', '↓'],
@@ -568,6 +568,7 @@ const READS = {
   'new-card': ['N'],
   filter: ['/', 'F'],
   boards: ['B'],
+  view: ['T'],
   undo: ['Ctrl+Z'],
   redo: ['Ctrl+Shift+Z', 'Ctrl+Y'],
   save: ['Ctrl+S'],
@@ -581,7 +582,7 @@ const READS = {
  * The keys that are a single character, as the note of the switch names them and in its order (comma and full
  * stop, which it says in words and last, are not in this list): those of the built-in rows …
  */
-const SINGLE = ['E', 'L', 'D', 'C', 'N', '/', 'F', 'B', '?']
+const SINGLE = ['E', 'L', 'D', 'C', 'N', '/', 'F', 'B', 'T', '?']
 /** … and those of the rows of other modules, in the order of their rows (by `order`, then by id): 'M', 'Shift+X'. */
 const SINGLE_THEIRS = ['X', 'Shift+X', 'M', 'A'] // (select 20, select-to 30, members 45, select-bar 50)
 // ---- the end of the block: what follows is put together from it ----

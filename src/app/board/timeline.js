@@ -29,6 +29,8 @@ export function mountTimeline(ctx) {
   let adding = null // the field for a new card, while it is open
   let shownFor = null // the board, or 'all', the rows were drawn for
   let timer = 0
+  let from = null // the card the keyboard was on when the view was changed: it is given the focus there too
+  let turn = false // whether the view was just changed and that is still to be done
 
   const on = () => state.get('view') === 'timeline'
   const everything = () => on() && state.get('scope') === 'all'
@@ -37,6 +39,9 @@ export function mountTimeline(ctx) {
   // ---- the row above: board or timeline, and what the timeline is of ----
 
   const pick = (view) => () => {
+    const at = document.activeElement && document.activeElement.closest('.pf-card, .pf-tl-row')
+    if (at) from = at.getAttribute('data-id')
+    turn = (view === 'timeline') !== on() && !bar.contains(document.activeElement)
     if (view === 'timeline' && ctx.hooks.clearSelection) ctx.hooks.clearSelection()
     state.set(view === 'board' ? { view, scope: null } : { view })
   }
@@ -269,6 +274,20 @@ export function mountTimeline(ctx) {
 
   // ---- painting ----
 
+  /** After the view was changed: the focus goes to the same card in the other one, unless it is somewhere real. */
+  function land(live) {
+    if (!turn) return
+    turn = false
+    const at = document.activeElement
+    if (layers.isOpen() || layers.modalOpen() || (at && at !== document.body && at.isConnected && at.checkVisibility())) return
+    if (live) ctx.hooks.focusTimeline(from)
+    else {
+      const tile = from && ctx.lists.el.querySelector('.pf-card[data-id="' + CSS.escape(from) + '"]')
+      ;(tile || ctx.lists.el).focus({ preventScroll: true })
+      if (tile && ctx.hooks.focusCard) ctx.hooks.focusCard(from)
+    }
+  }
+
   /** Bring the row above, the numbers and the timeline up to date. `board` is the board on screen, or null. */
   function paint(board) {
     const panels = state.get('look') === 'panels'
@@ -280,6 +299,7 @@ export function mountTimeline(ctx) {
     clearTimeout(timer)
     if (!board || !(live || panels)) {
       seen = ''
+      if (board) land(live)
       return
     }
     toBoard.setAttribute('aria-pressed', String(!live))
@@ -308,6 +328,7 @@ export function mountTimeline(ctx) {
         drawRail(groups, now, everything() ? null : board.id)
       } else fill(box)
     }
+    land(live)
     // the bars grow while nothing else happens: once a minute, and not in a tab nobody looks at
     timer = setTimeout(() => {
       if (!document.hidden) ctx.schedule()
@@ -332,7 +353,7 @@ export function mountTimeline(ctx) {
   /** Give the focus to the row of a card, or to the view. → false while the timeline is not on screen. */
   ctx.hooks.focusTimeline = (cardId) => {
     if (el.hidden) return false
-    const row = box.querySelector('[data-test="timeline-row"][data-id="' + CSS.escape(cardId) + '"]')
+    const row = box.querySelector('[data-test="timeline-row"][data-id="' + CSS.escape(cardId || '') + '"]')
     ;(row || el).focus({ preventScroll: true })
     return true
   }

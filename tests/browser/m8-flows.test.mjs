@@ -923,7 +923,7 @@ try {
     await d.press('Shift+Slash')
     await see(p, 'sheets', [], ['shortcuts'], '"?" opens the list of shortcuts')
     const listed = await inPage(p, () => Array.from(document.querySelectorAll('[data-test="shortcut-row"]'), (el) => el.getAttribute('data-key')))
-    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'members', 'due', 'archive', 'new-card', 'filter', 'boards', 'undo', 'redo', 'save', 'shortcuts', 'select', 'select-to', 'select-all', 'select-bar'], 'with every module in the page, every shortcut is listed')
+    t.eq(listed, ['up-down', 'left-right', 'home-end', 'escape', 'move-up-down', 'move-left-right', 'open', 'done', 'menu', 'labels', 'members', 'due', 'archive', 'new-card', 'filter', 'boards', 'view', 'undo', 'redo', 'save', 'shortcuts', 'select', 'select-to', 'select-all', 'select-bar'], 'with every module in the page, every shortcut is listed')
     await d.press('Escape')
     await see(p, 'focus', [], tileOf(a2), 'Escape closes it and the keyboard is back on the card')
 

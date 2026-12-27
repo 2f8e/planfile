@@ -1,4 +1,4 @@
-// M18, the timeline and the look "Panels" (docs/BOARD.md; DECISIONS 66), in the built file: the way in and out, a row
+// M20, the timeline and the look "Panels" (docs/BOARD.md; DECISIONS 66), in the built file: the way in and out, a row
 // that opens, what can be done from it, the keyboard, a small screen, the sidebar, and what is kept in this browser.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,7 +11,7 @@ import { emptyData, serializeData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 
-const t = suite('m18-timeline')
+const t = suite('m20-timeline')
 const q = (name) => '[data-test="' + name + '"]'
 const DAY = 86400000
 const TITLE = '<img src=x onerror=alert(1)> and a title that is a good deal longer than the room a row has for it on any screen'
@@ -20,7 +20,7 @@ function fixture() {
   const real = Date.now()
   let ms = real - 6 * DAY
   const now = () => ms
-  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm18b' }), now, rand: Math.random })
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'm20b' }), now, rand: Math.random })
   const ids = store.tx('fixture', (tx) => {
     const board = tx.create('board', { name: 'Work' })
     const [todo, doing, done] = ['To do', 'Doing', 'Done'].map((name) => tx.create('list', { board, name, doneRule: name === 'Done' }))
@@ -37,7 +37,7 @@ function fixture() {
   return { ids, data: store.data() }
 }
 const { ids, data } = fixture()
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planfile-m18-'))
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planfile-m20-'))
 const file = path.join(dir, 'plan.html')
 fs.writeFileSync(file, fileWith(distText(), serializeData(data)))
 const b = await launch()
@@ -118,9 +118,11 @@ async function classic() {
   t.eq([await page.evaluate(() => window.planfile.store.version), await page.locator('.pf-pop').count()], [before, 0], 'a key for a card of the board does nothing here')
   await page.keyboard.press('t')
   await page.waitForSelector(q('card-tile'))
-  t.eq(await page.isVisible(q('timeline-view')), false, '"t" leads back to the board')
+  t.eq([await page.isVisible(q('timeline-view')), await focused(page)], [false, ['card-tile', ids.cards[2]]], '"t" leads back to the board, onto the card whose row had the focus')
+  await page.keyboard.press('ArrowUp')
   await page.keyboard.press('t')
   await page.waitForSelector(q('timeline-row'))
+  t.eq(await focused(page), ['timeline-row', ids.cards[1]], 'and from a card to its row')
 
   // ---- the filter, all boards, a new card ----
   await page.fill(q('filter-text'), 'card 7')

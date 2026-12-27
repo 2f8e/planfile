@@ -790,7 +790,7 @@ try {
       const box = document.querySelector('[data-test="app-menu-list"]')
       return { rows: Array.from(box.querySelectorAll('button')).map((x) => x.getAttribute('data-test')), last: box.lastElementChild.getAttribute('data-test'), version: box.lastElementChild.textContent, want: 'Planfile ' + window.planfile.version + ' · build ' + window.planfile.build.split('+').pop() }
     })
-    t.eq(menu.rows, ['menu-boards', 'menu-archive', 'menu-file', 'menu-shortcuts', 'menu-settings'], 'the menu has five rows: what is done while working; the rest is in Settings, the last of them')
+    t.eq(menu.rows, ['menu-boards', 'menu-timeline', 'menu-archive', 'menu-file', 'menu-shortcuts', 'menu-settings'], 'the menu has six rows: what is done while working; the rest is in Settings, the last of them')
     t.eq([menu.last, menu.version, /^Planfile \d+\.\d+\.\d+ · build [0-9a-f]{12}$/.test(menu.version)], ['app-version', menu.want, true], 'the last line is the version and the build, quietly')
     t.eq((await B(page, 'focus'))[0], 'menu-boards', 'keyboard: Enter on "More" opens the menu with the focus on its first row')
     await page.keyboard.press('Enter')

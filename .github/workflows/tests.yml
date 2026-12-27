@@ -34,7 +34,7 @@ jobs:
           - part: board 3
             files: browser/m8-s browser/m8-t
           - part: servers
-            files: browser/m9- browser/m10- browser/m11- browser/m12- browser/m13- browser/m14- browser/m15- browser/m16- browser/m18-
+            files: browser/m9- browser/m10- browser/m11- browser/m12- browser/m13- browser/m14- browser/m15- browser/m16- browser/m20-
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

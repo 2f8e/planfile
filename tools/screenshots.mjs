@@ -10,7 +10,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { launch, openApp } from '../tests/lib/browser.mjs'
+import { createClock } from '../src/core/clock.js'
+import { emptyData, serializeData } from '../src/core/format.js'
+import { createStore } from '../src/core/store.js'
+import { SCHEMA } from '../src/core/version.js'
+import { fileWith, launch, openApp } from '../tests/lib/browser.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = path.join(ROOT, 'docs', 'screenshots')
@@ -87,7 +91,35 @@ cli(['new', file, '--name', 'Studio North'])
 cli(['apply', file, '--ops', '-'], JSON.stringify(project()))
 const text = fs.readFileSync(file, 'utf8')
 // A stand-in for the connected file, so that the page says "Saved" as it does in use.
-const linked = 'window.__fake = window.__makeFakeHandle("relaunch.html", ' + JSON.stringify(text).replace(/</g, '\\u003c') + ', {}); window.__planfileTest = { handleStore: { get: () => window.__fake, put: () => undefined, delete: () => undefined } };'
+const link = (text) => 'window.__fake = window.__makeFakeHandle("relaunch.html", ' + JSON.stringify(text).replace(/</g, '\\u003c') + ', {}); window.__planfileTest = { handleStore: { get: () => window.__fake, put: () => undefined, delete: () => undefined } };'
+
+const linked = link(text)
+
+/** The same project with a past, for the timeline: its cards began in "Up next" and were moved on, on a clock of its own. */
+function lived() {
+  let ms = Date.now() - 13 * 864e5
+  const now = () => ms
+  const store = createStore({ data: emptyData(SCHEMA), clock: createClock({ now, client: 'pics' }), now, rand: Math.random })
+  const ops = project().filter((op) => !(op.fields.archived || op.fields.template))
+  const later = ops.filter((op) => op.type === 'card' && !['l_ideas', 'l_next'].includes(op.fields.list))
+  store.tx('Begin', (t) => {
+    for (const op of ops) t.create(op.type, later.includes(op) ? { ...op.fields, list: 'l_next', done: false } : op.fields, { id: op.id })
+  })
+  later.forEach((op, i) => {
+    ms += 864e5 * (i % 3 ? 0.6 : 1.3)
+    const done = op.fields.list === 'l_done'
+    store.tx('Move', (t) => t.update(op.id, { list: done || op.fields.list === 'l_review' ? 'l_doing' : op.fields.list }))
+    if (!done && op.fields.list !== 'l_review') return
+    ms += 864e5 * 0.9
+    store.tx('Move', (t) => t.update(op.id, { list: op.fields.list, ...(done ? { done: true, doneAt: new Date(ms).toISOString() } : {}) }))
+  })
+  if (ms > Date.now()) throw new Error('the past of the made-up project reaches into the future')
+  return fileWith(text, serializeData(store.data()))
+}
+const past = path.join(temp, 'past', 'relaunch.html')
+fs.mkdirSync(path.dirname(past))
+fs.writeFileSync(past, lived())
+const linkedPast = link(fs.readFileSync(past, 'utf8'))
 
 const q = (name) => '[data-test="' + name + '"]'
 const click = (...names) => async (page) => {
@@ -100,6 +132,19 @@ const doing = (page) => page.locator(q('list-column'), { hasText: 'Home page' })
 const lanes = async (page) => {
   await page.click(q('lanes-button'))
   await page.locator('[data-test^="lanes-by-"]', { hasText: /member/i }).first().click()
+  await calm(page)
+}
+const panels = async (page) => {
+  await click('app-menu', 'menu-settings')(page)
+  await page.selectOption(q('set-look'), 'panels')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(q('sidebar'))
+}
+const timeline = async (page) => {
+  await panels(page)
+  await page.click(q('view-timeline'))
+  await page.click(q('timeline-range-month'))
+  await page.waitForSelector(q('timeline-row'))
   await calm(page)
 }
 /** Settings, with a made-up sign-in for S3 in the browser. */
@@ -124,6 +169,14 @@ const GALLERY = [
   ]],
   ['Swimlanes', 'The same lists, their cards grouped by member or by label. Here in the dark theme.', [
     ['swimlanes-dark', 'The board in the dark theme, its cards grouped by member', { width: 1440, height: 860, dark: true }, lanes],
+  ]],
+  ['The timeline', 'A row for each card with the time it spent in each list, and what is being worked on. In the look "Panels", which has the boards at the side; it is chosen in Settings.', [
+    ['timeline', 'The timeline: a row for each card with the time it spent in each list', { width: 1440, height: 860, dark: true, history: true }, timeline],
+    ['timeline-light', 'The same in the light theme, with one card opened', { width: 1440, height: 860, history: true }, async (page) => {
+      await timeline(page)
+      await page.locator(q('timeline-row'), { hasText: 'Home page' }).click()
+    }],
+    ['panels', 'The board in the look "Panels"', { width: 1440, height: 760, dark: true, history: true }, panels],
   ]],
   ['Finding cards', 'By words, label, member or due date. The count says how many cards match.', [
     ['filter', 'The filter with one label chosen; the cards that do not match are left out', { ...WIDE, height: 760 }, async (page) => {
@@ -179,10 +232,10 @@ async function webp(page, png) {
   if (!url.startsWith('data:image/webp')) throw new Error('this browser cannot write WebP')
   return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
 }
-async function shot([name, , { width, height, dark = false, phone = false }, act]) {
+async function shot([name, , { width, height, dark = false, phone = false, history = false }, act]) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce', ...(phone ? { hasTouch: true, isMobile: true } : {}) })
   ctx.setDefaultTimeout(15000)
-  const page = await openApp(ctx, 'file://' + file, { view: 'board', init: linked })
+  const page = await openApp(ctx, 'file://' + (history ? past : file), { view: 'board', init: history ? linkedPast : linked })
   await page.waitForSelector(q('card-tile'))
   try {
     if (act) await act(page)

@@ -63,7 +63,7 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | File | What it holds |
 | --- | --- |
 | `src/app/board/dom.js` | `h(tag, attrs, ...kids)`, `fill`, `icon(name)` (inline SVG built with `createElementNS`), small DOM helpers |
-| `src/app/board/state.js` | interface state: `{ boardId, filter, openCardId, theme, … }`, `get`, `set`, `subscribe`, load and save per docId |
+| `src/app/board/state.js` | interface state: `{ boardId, filter, openCardId, theme, look, view, scope, range, … }`, `get`, `set`, `subscribe`, load and save per docId |
 | `src/app/board/model.js` | read side, pure and Node-testable: boards, lists of a board, cards of a list under a filter, labels, due state, checklist progress, archive contents |
 | `src/app/board/actions.js` | write side, pure and Node-testable: every action as one labelled `store.tx` |
 | `src/app/board/render.js` | `mountBoard`: the frame (top bar, banner slot, canvas, layer root), render scheduling, board switching |
@@ -78,6 +78,10 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | `src/app/board/archive.js` | archive drawer: archived cards and lists, restore, delete, clean-up setting |
 | `src/app/board/keys.js` | keyboard navigation and shortcuts |
 | `src/app/board/boards.js` | board switcher, create, rename, reorder, archive and delete boards |
+| `src/app/board/times.js` | what the timeline shows, pure and Node-testable: the kind of a list, the groups and rows, the parts of a bar, the numbers, the latest changes, the dates above |
+| `src/app/board/timeline.js` | the timeline, the numbers and the row above both views, with the switch between them |
+| `src/app/board/sidebar.js` | the boards at the side of the look "Panels" |
+| `src/css/panels.css` | the look "Panels": other values for the names of `tokens.css`, and the sidebar. Last in `order.txt` |
 | `src/css/tokens.css` | design tokens: colours for light and dark, spacing, radii, shadows, type scale |
 | `src/css/board.css`, `dialog.css`, … | one CSS file per owner, listed in `src/css/order.txt`, classes prefixed `pf-` |
 
@@ -807,6 +811,29 @@ mount to `FEATURES` (after the built-in ones, in the order of the table) and eac
   it, the board itself and every layer of the extras, and names its exceptions.
 - The file is the product's special trait: make saving state legible at all times (a quiet "Saved" chip; a clear,
   friendly banner with one button when the page is not connected to its file yet).
+
+### The timeline
+
+The second way to look at a board (DECISIONS 66), in the place of the canvas: `timeline.el` stands beside `ctx.lists.el`
+in the stage (`.pf-stage`), and one of the two is hidden.
+
+- One row for each card, in groups: the lists of the board, or the three kinds when it is of all boards. A row is a
+  button; it opens in place, with the checklist, the description and what can be done next. A group shows eight rows and
+  a way to more; the row that is open is always among them.
+- The bar is made of `staysOf(store, card)` (`model.js`). The kinds differ in form as well as in colour: dotted (to do),
+  solid (in progress), hollow (not known).
+- `times.js` works everything out and writes nothing. `timeline.js` draws anew when the store, the filter, the state or
+  the minute has changed, and gives the focus back to the element that took the place of the one that had it.
+- Hooks: `ctx.hooks.toggleView()`; `ctx.hooks.focusTimeline(cardId)`, false while the timeline is not on screen (the card
+  dialog uses it on closing); `ctx.hooks.clearSelection()` of `select.js`, called when the canvas goes out of sight.
+- A module that acts on the canvas from the keyboard asks whether `ctx.lists.el` is hidden first.
+
+### The two looks
+
+`state.look` is `classic` or `panels` and stands on the root as `data-look`, beside `data-theme`. A module needs nothing
+of its own for it: it uses the names of `tokens.css`. A colour of its own, with its own rule for the dark theme, needs a
+value for Panels too, in `panels.css`, light and dark. `tests/unit/m20-colours.test.mjs` works out the contrast of the
+pairs in both looks and themes.
 
 ## Features and tests
 

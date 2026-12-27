@@ -6,6 +6,8 @@ Planfile is a project-management app that lives in one HTML file. The file holds
 
 **[Download the latest version](https://github.com/2f8e/planfile/releases/latest)**: one file, `planfile.html`. Open it in Chrome or Edge.
 
+![The timeline: a row for each card with the time it spent in each list](docs/screenshots/timeline.webp)
+
 | A card | Swimlanes by member, dark theme | On a phone |
 | --- | --- | --- |
 | <img src="docs/screenshots/card.webp" width="380" alt="An open card with labels, members, dates, a description and a checklist"> | <img src="docs/screenshots/swimlanes-dark.webp" width="400" alt="The board in the dark theme, its cards grouped by member"> | <img src="docs/screenshots/phone.webp" width="150" alt="One list of the board on a phone"> |
@@ -14,7 +16,7 @@ Planfile is a project-management app that lives in one HTML file. The file holds
 
 **What is in this repository now.** The engine, and the board built on it.
 
-The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme; boards that go without a checkbox on their cards, where the list says what is done; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. A Settings window has a tab for each area, from the theme to the places a file can be saved to. The engine's plain test bench is still there, as **Diagnostics** in Settings, "Troubleshooting". `docs/BOARD.md` is the contract the board's modules are written to.
+The board is what a person sees when the file opens: boards, lists and cards that are moved by pointer, by touch (a long press) and by keyboard alone; a card dialog with a description in Markdown, labels, a start and a due date, a checklist and comments; a filter; an archive with a clean-up age; undo and redo for every step; a sheet of keyboard shortcuts; a light and a dark theme, each in two looks, one of them with the boards at the side; a timeline that shows how long each card has been where it is; boards that go without a checkbox on their cards, where the list says what is done; layouts for a desktop window, a tablet and a phone. On top of that: members and who a card is assigned to, card covers, estimates with a total per list, card templates, cards that repeat, swimlanes by label or by member, and several cards selected and changed as one step. A Settings window has a tab for each area, from the theme to the places a file can be saved to. The engine's plain test bench is still there, as **Diagnostics** in Settings, "Troubleshooting". `docs/BOARD.md` is the contract the board's modules are written to.
 
 The engine is:
 

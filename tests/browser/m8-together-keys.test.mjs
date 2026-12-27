@@ -1341,6 +1341,7 @@ async function legTable() {
       await k.press('Control+z')
       await until(page, (m) => window.__x.log.length > m, n)
     }
+    if (await inPage(page, () => window.__ctx.state.get('view') === 'timeline')) await k.press('t') // the other view: the same key leads back
     await log(page)
     await X(page, 'took')
     await k.card(ids.plain)

@@ -28,8 +28,8 @@ export function mountSidebar(ctx) {
     ctx.schedule()
   }
 
-  const item = (id, name, glyph, here, one, onclick) =>
-    h('button', { type: 'button', class: 'pf-side-item', test: 'sidebar-item', id, 'aria-current': here ? 'true' : undefined, title: name, onclick }, icon(glyph), h('span', { class: 'pf-side-name' }, clip(name, 80)), one && one.go > 0 && h('i', { class: 'pf-side-dot', title: one.go === 1 ? '1 card in progress' : one.go + ' cards in progress' }), one && h('span', { class: 'pf-side-count', title: one.open === 1 ? '1 open card' : one.open + ' open cards' }, one.open.toLocaleString()))
+  const item = (id, name, glyph, here, one, press) =>
+    h('button', { type: 'button', class: 'pf-side-item', test: 'sidebar-item', id, 'aria-current': here ? 'true' : undefined, title: name, onclick: () => press() }, icon(glyph), h('span', { class: 'pf-side-name' }, clip(name, 80)), one && one.go > 0 && h('i', { class: 'pf-side-dot', title: one.go === 1 ? '1 card in progress' : one.go + ' cards in progress' }), one && h('span', { class: 'pf-side-count', title: one.open === 1 ? '1 open card' : one.open + ' open cards' }, one.open.toLocaleString()))
 
   function paint(board) {
     const live = !!board && state.get('look') === 'panels'
