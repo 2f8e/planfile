@@ -41,6 +41,19 @@ t.ok(dim['--pf-on-board'] !== '#ffffff', 'a pale background carries dark text')
 t.eq(recolour(light.base, PALETTES.find((p) => p.id === 'forest'), light)['--pf-on-board'], '#ffffff', 'a deep one white text')
 t.eq(['--pf-red', '--pf-danger', '--pf-ok', '--pf-warn', '--pf-tick'].filter((n) => NAMES.includes(n)), [], 'labels, warnings and errors keep their colours')
 
+// contrast says nothing about the hue: what speaks by its colour has to keep it
+const hueOf = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
+  const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)]
+  if (hi - lo < 40) return 'grey'
+  return hi === g ? 'green' : hi === r && g > b ? 'amber' : 'other'
+}
+for (const ground of grounds) {
+  const got = new Set(PALETTES.filter((p) => p.board).map((p) => recolour(ground.base, p, ground)).map((v) => [hueOf(v['--pf-dirty'])].concat(ground.look === 'classic' ? [v['--pf-go'], v['--pf-go-ink']] : []).join(' ')))
+  const want = ['amber'].concat(ground.look === 'classic' ? [ground.base['--pf-go'], ground.base['--pf-go-ink']] : []).join(' ')
+  t.eq([...got], [want], name(ground) + ': under every theme the dot of unsaved work is amber' + (ground.look === 'classic' ? ', and the green of work in progress stays' : ''))
+}
+
 t.eq([isPair(null), isPair({ board: '#12345', accent: '#123456' }), isPair({ board: 'red', accent: 'url(x)' }), isPair({ board: '#123456', accent: '#ABCDEF' })], [false, false, false, true], 'only two whole colours are a pair')
 t.eq([pairOf('standard', null), pairOf('nothing', null), pairOf('own', null)], [null, null, null], 'the standard colours are nobody\u2019s pair')
 t.eq(new Set(PALETTE_IDS).size, PALETTE_IDS.length, 'no id twice')

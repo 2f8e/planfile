@@ -142,7 +142,8 @@ export function recolour(base, pair, { look, dark }) {
   const now = (name) => parse(out['--pf-' + name] || base['--pf-' + name])
   const dyed = (text, c, h) => text.replace(COLOUR, (one) => print(dye(parse(one), c, h)))
 
-  for (const name of NAMES) if (base[name] !== undefined) out[name] = dyed(base[name], tint, back.h)
+  const speaks = look === 'panels' ? ['--pf-dirty'] : ['--pf-dirty', '--pf-go', '--pf-go-ink'] // their colour is what they say
+  for (const name of NAMES) if (base[name] !== undefined) out[name] = speaks.includes(name) ? base[name] : dyed(base[name], tint, back.h)
 
   // the accent: readable on every surface, on its own soft shade and under a pointer
   const soft = Math.min(pick.c * 0.35, dark ? 0.05 : 0.04)

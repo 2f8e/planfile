@@ -288,7 +288,30 @@ async function phone(width, look) {
   await page.context().close()
 }
 
-await Promise.all([classic(), between(), panels(), phone(320, 'classic'), phone(360, 'panels')])
+/** The dates above the bars: as many as there is room for, none over another, whatever the window leaves them. */
+async function dates() {
+  const page = await start({ viewport: { width: 1200, height: 800 } })
+  await page.click(q('app-menu'))
+  await page.click(q('menu-settings'))
+  await page.selectOption(q('set-look'), 'panels')
+  await page.keyboard.press('Escape')
+  await page.click(q('view-timeline'))
+  await page.waitForSelector(q('timeline-row'))
+  const bad = []
+  for (const width of [320, 390, 800, 920, 1000, 1200, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    await drawn(page)
+    const [shown, touch] = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('.pf-tl-dates > span')].map((el) => el.getBoundingClientRect()).filter((r) => r.width).sort((a, b) => a.left - b.left)
+      return [all.length, all.filter((r, i) => i && r.left < all[i - 1].right + 2).length]
+    })
+    if (touch || shown < 3) bad.push(width + ': ' + shown + ' shown, ' + touch + ' touch')
+  }
+  t.eq(bad, [], 'the dates above the timeline never run into each other, from a phone to a wide window')
+  await page.context().close()
+}
+
+await Promise.all([classic(), between(), panels(), dates(), phone(320, 'classic'), phone(360, 'panels')])
 t.eq(errors, [], 'no error in any of these pages')
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })

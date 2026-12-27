@@ -41,7 +41,10 @@
 .pf-tl-row, .pf-tl-axis { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr) 76px; align-items: center; gap: 14px; width: 100%; padding: 0 14px; }
 .pf-tl-axis { height: 26px; color: var(--pf-muted); font-size: 12px; }
 .pf-tl-axis > :last-child { text-align: end; }
-.pf-tl-dates { position: relative; height: 20px; }
+.pf-tl-dates { container-type: inline-size; position: relative; height: 20px; }
+@container (max-width: 380px) { /* the dates need some 45 px each: every other one goes before they touch */
+  .pf-tl-dates > [data-odd] { display: none; }
+}
 .pf-tl-dates > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .pf-tl-dates > .pf-tl-now { inset-inline-end: 0; transform: none; color: var(--pf-text); }
 .pf-tl-group { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; padding: 0 14px; border-block: 1px solid var(--pf-line); background: var(--pf-hover); font: 600 13px/20px var(--pf-font); }
@@ -128,7 +131,6 @@
   .pf-tl-row > .pf-tl-track { grid-row: 2; grid-column: 1 / -1; height: 18px; }
   .pf-tl-axis > :first-child, .pf-tl-axis > :last-child { display: none; }
   .pf-tl-dates { grid-column: 1 / -1; }
-  .pf-tl-dates > [data-odd="true"] { display: none; }
   .pf-tl-detail { grid-template-columns: minmax(0, 1fr); }
   .pf-tl-group > small { display: none; }
 }
