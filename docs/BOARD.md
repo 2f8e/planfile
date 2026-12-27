@@ -63,7 +63,8 @@ surface the interface uses; `docs/SPEC.md` section 18 lists what carries over fr
 | File | What it holds |
 | --- | --- |
 | `src/app/board/dom.js` | `h(tag, attrs, ...kids)`, `fill`, `icon(name)` (inline SVG built with `createElementNS`), small DOM helpers |
-| `src/app/board/state.js` | interface state: `{ boardId, filter, openCardId, theme, look, view, scope, range, … }`, `get`, `set`, `subscribe`, load and save per docId |
+| `src/app/board/state.js` | interface state: `{ boardId, filter, openCardId, theme, look, palette, own, view, scope, range, … }`, `get`, `set`, `subscribe`, load and save per docId |
+| `src/app/board/palette.js` | the colour themes, pure and Node-testable: `PALETTES`, and `recolour(base, pair, { look, dark })`, which works out every colour from two |
 | `src/app/board/model.js` | read side, pure and Node-testable: boards, lists of a board, cards of a list under a filter, labels, due state, checklist progress, archive contents |
 | `src/app/board/actions.js` | write side, pure and Node-testable: every action as one labelled `store.tx` |
 | `src/app/board/render.js` | `mountBoard`: the frame (top bar, banner slot, canvas, layer root), render scheduling, board switching |
@@ -834,6 +835,15 @@ in the stage (`.pf-stage`), and one of the two is hidden.
 of its own for it: it uses the names of `tokens.css`. A colour of its own, with its own rule for the dark theme, needs a
 value for Panels too, in `panels.css`, light and dark. `tests/unit/m20-colours.test.mjs` works out the contrast of the
 pairs in both looks and themes.
+
+### Colours
+
+`state.palette` is an id of `PALETTES` in `palette.js`, or `own` with the two colours of `state.own` (DECISIONS 67). For
+anything but `standard`, `render.js` reads the values of `NAMES` from the style sheets, lets `recolour()` work out new ones
+and sets them on the root, over those of the look and the theme. A module needs nothing of its own for it as long as it uses
+the names of the tokens. A new colour that should follow a theme goes into `NAMES`, and the pairs it makes into
+`tests/lib/colours.mjs`, which both tests of colours use. A new ready theme is one line in `PALETTES`. Styles are written with
+`setPaint(el, name, value)` of `dom.js`, which takes colours only.
 
 ## Features and tests
 

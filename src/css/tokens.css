@@ -20,6 +20,7 @@
   --pf-glass-hover: rgba(0, 20, 50, 0.36);
   --pf-slot-board: rgba(0, 16, 40, 0.22);
   --pf-scroll-board: rgba(255, 255, 255, 0.55);
+  --pf-dirty: #ffd66b; /* the dot of unsaved work, on the bar */
 
   /* surfaces */
   --pf-list: #f1f2f4;

@@ -13,14 +13,17 @@ import { CLEANUP_DAYS, ageText, archiveDays, expiredCards, setArchiveDays } from
 import { renameWorkspace } from './actions-board.js'
 import { UNITS, estimateUnit, setEstimateUnit } from './actions-looks.js'
 import { connectionsPage } from './connections.js'
-import { button, fill, h } from './dom.js'
+import { button, fill, h, setPaint } from './dom.js'
 import { fileBar } from './filebar.js'
+import { PALETTES, pairOf } from './palette.js'
 
 const BROWSER = 'This browser'
 const WORKSPACE = 'This workspace'
 const IN_FILE = 'Kept in the file, so it is the same for everybody who uses it.'
 const THEMES = [['system', 'Match the device'], ['light', 'Light'], ['dark', 'Dark']]
 const LOOKS = [['classic', 'Classic'], ['panels', 'Panels']]
+/** What the standard colours of a look are, for their swatch and as the start of a person's own. */
+const STANDARD = { classic: { board: '#166fae', accent: '#0c66e4' }, panels: { board: '#ecece8', accent: '#8fb824' } }
 
 const quiet = (words, test) => h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test }, words)
 const field = (label, control) => h('label', { class: 'pf-set-row' }, h('span', { class: 'pf-set-label' }, label), control)
@@ -45,15 +48,52 @@ const act = (ctx, tools, label, fn, done) => {
   tools.redraw()
 }
 
+/** The colour themes as swatches to choose from, and the two colours of a person's own. */
+function colours(state) {
+  const inForce = () => pairOf(state.get('palette'), state.get('own')) || STANDARD[state.get('look')]
+  const choose = (id) => {
+    const { board, accent } = state.get('own') || inForce() // one's own colours begin with those on screen
+    state.set(id === 'own' ? { palette: id, own: { board, accent } } : { palette: id })
+    draw()
+  }
+  const pick = () => {
+    state.set({ palette: 'own', own: { board: board.value, accent: accent.value } })
+    draw()
+  }
+  const board = h('input', { type: 'color', class: 'pf-set-colour', test: 'set-own-board', oninput: () => pick() })
+  const accent = h('input', { type: 'color', class: 'pf-set-colour', test: 'set-own-accent', oninput: () => pick() })
+  const swatches = PALETTES.map(({ id, name }) => {
+    const dot = h('span', { class: 'pf-set-swatch', 'aria-hidden': 'true' })
+    return { id, dot, el: h('button', { type: 'button', class: 'pf-set-pal', test: 'set-palette-' + id, onclick: () => choose(id) }, dot, h('span', null, name)) }
+  })
+  const own = h('div', { class: 'pf-set-own', test: 'set-own' }, field('Background', board), field('Accent', accent), quiet('Shades are adjusted where needed, so that text stays readable. The look \u201cPanels\u201d takes only a tint of the background.'))
+  function draw() {
+    const mine = state.get('own') || inForce()
+    for (const { id, el, dot } of swatches) {
+      const pair = id === 'own' ? mine : pairOf(id) || STANDARD[state.get('look')]
+      el.setAttribute('aria-pressed', String(state.get('palette') === id))
+      setPaint(dot, '--pf-a', pair.board)
+      setPaint(dot, '--pf-b', pair.accent)
+    }
+    own.hidden = state.get('palette') !== 'own'
+    if (board.value !== mine.board) board.value = mine.board
+    if (accent.value !== mine.accent) accent.value = mine.accent
+  }
+  const heading = h('span', { class: 'pf-set-label' }, 'Colours')
+  return { el: h('div', { class: 'pf-set-colours' }, heading, h('div', { class: 'pf-set-pals', role: 'group', 'aria-label': 'Colours' }, swatches.map(({ el }) => el)), own), draw }
+}
+
 function general({ state }) {
   const theme = h('select', { class: 'pf-input', test: 'set-theme', onchange: () => state.set({ theme: theme.value }) }, THEMES.map(([value, label]) => h('option', { value }, label)))
-  const look = h('select', { class: 'pf-input', test: 'set-look', onchange: () => state.set({ look: look.value }) }, LOOKS.map(([value, label]) => h('option', { value }, label)))
+  const look = h('select', { class: 'pf-input', test: 'set-look', onchange: () => { state.set({ look: look.value }); palette.draw() } }, LOOKS.map(([value, label]) => h('option', { value }, label)))
+  const palette = colours(state)
   const single = h('input', { type: 'checkbox', test: 'set-single', onchange: () => state.set({ singleKeys: single.checked }) })
   return {
-    kids: [field('Theme', theme), field('Look', look), check(single, 'Shortcuts of a single key, such as \u201ce\u201d or \u201c/\u201d. Turn them off if you dictate text or press keys by accident.')],
+    kids: [field('Theme', theme), field('Look', look), palette.el, check(single, 'Shortcuts of a single key, such as \u201ce\u201d or \u201c/\u201d. Turn them off if you dictate text or press keys by accident.')],
     draw() {
       theme.value = state.get('theme')
       look.value = state.get('look')
+      palette.draw()
       single.checked = state.get('singleKeys') !== false
     },
   }

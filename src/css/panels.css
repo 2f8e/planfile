@@ -44,6 +44,7 @@
   --pf-go-ink: #4d6a00;
   --pf-todo: #75787c;
   --pf-toast: #17181a;
+  --pf-dirty: #974f0c;
 }
 .pf-app[data-look="panels"][data-theme="dark"] {
   --pf-side: #121314;
@@ -85,9 +86,9 @@
   --pf-go-ink: #cbf25c;
   --pf-todo: #85888b;
   --pf-toast: #eeefec;
+  --pf-dirty: #f0c34a;
 }
 .pf-app[data-look="panels"] .pf-top { border-bottom: 1px solid var(--pf-line); }
-.pf-app[data-look="panels"] .pf-file[data-save="dirty"] .pf-i { color: var(--pf-warn); }
 
 /* ---- the boards at the side, where there is room for them ---- */
 @media (min-width: 901px) {

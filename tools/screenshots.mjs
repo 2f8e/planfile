@@ -178,6 +178,14 @@ const GALLERY = [
     }],
     ['panels', 'The board in the look "Panels"', { width: 1440, height: 760, dark: true, history: true }, panels],
   ]],
+  ['Colours', 'Ready themes, or any two colours of your own: the rest is worked out, and kept readable. In Settings, for either look, light or dark.', [
+    ['colours', 'The colour themes in Settings, with "Plum" chosen', TALL, click('app-menu', 'menu-settings', 'set-palette-plum')],
+    ['colours-sand', 'The board in the colours "Sand"', { ...WIDE, height: 590 }, async (page) => {
+      await click('app-menu', 'menu-settings', 'set-palette-sand')(page)
+      await page.keyboard.press('Escape')
+      await calm(page)
+    }],
+  ]],
   ['Finding cards', 'By words, label, member or due date. The count says how many cards match.', [
     ['filter', 'The filter with one label chosen; the cards that do not match are left out', { ...WIDE, height: 760 }, async (page) => {
       await page.click(q('filter-button'))

@@ -9,7 +9,7 @@ import { createBoard, renameBoard } from './actions.js'
 import { mountArchive } from './archive.js'
 import { mountBoards } from './boards.js'
 import { mountDialog } from './dialog.js'
-import { button, fill, h, icon, isTextField } from './dom.js'
+import { button, fill, h, icon, isTextField, setPaint } from './dom.js'
 import { mountDrag } from './drag.js'
 import { mountDue } from './due.js'
 import { mountFilebar } from './filebar.js'
@@ -20,6 +20,7 @@ import { mountLabels } from './labels.js'
 import { mountLists } from './lists.js'
 import { mountMenus } from './menus.js'
 import { FACETS, TEXTS, boardsOf, pickBoard } from './model.js'
+import { NAMES, pairOf, recolour } from './palette.js'
 import { createLayers, menuItem } from './popover.js'
 import { browserStorage, createState } from './state.js'
 import { cut } from './text.js'
@@ -522,11 +523,34 @@ export function mountBoard(planfile, root) {
 
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)')
 
+  let coloured = 'standard' // what the colours on the root were worked out for
+
+  /** The colours a person chose stand on the root itself, over those of the style sheets, which they are made from. */
+  function paintColours() {
+    const pair = pairOf(state.get('palette'), state.get('own'))
+    const [look, dark] = [state.get('look'), root.getAttribute('data-theme') === 'dark']
+    const key = pair ? [pair.board, pair.accent, look, dark].join(' ') : 'standard'
+    if (key === coloured) return
+    coloured = key
+    for (const name of NAMES) setPaint(root, name, '')
+    if (!pair) return
+    const given = getComputedStyle(root)
+    const base = {}
+    for (const name of NAMES) {
+      const value = given.getPropertyValue(name).trim()
+      if (value) base[name] = value
+    }
+    const made = recolour(base, pair, { look, dark })
+    for (const name of Object.keys(made)) setPaint(root, name, made[name])
+  }
+
   function paintTheme() {
     const choice = state.get('theme')
     root.setAttribute('data-theme', choice === 'system' ? (prefersDark.matches ? 'dark' : 'light') : choice)
     root.setAttribute('data-theme-choice', choice)
     root.setAttribute('data-look', state.get('look'))
+    root.setAttribute('data-palette', state.get('palette'))
+    paintColours()
   }
 
   // ---- painting ----

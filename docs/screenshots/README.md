@@ -32,6 +32,14 @@ A row for each card with the time it spent in each list, and what is being worke
 
 <img src="panels.webp" width="860" alt="The board in the look "Panels"">
 
+## Colours
+
+Ready themes, or any two colours of your own: the rest is worked out, and kept readable. In Settings, for either look, light or dark.
+
+<img src="colours.webp" width="860" alt="The colour themes in Settings, with "Plum" chosen">
+
+<img src="colours-sand.webp" width="860" alt="The board in the colours "Sand"">
+
 ## Finding cards
 
 By words, label, member or due date. The count says how many cards match.

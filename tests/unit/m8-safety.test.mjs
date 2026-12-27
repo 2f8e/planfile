@@ -21,6 +21,7 @@ import { fillMissing, normaliseData } from '../../src/core/normalise.js'
 import { fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
+import { isPaint } from '../../src/app/board/dom.js'
 import { journalWords, mergeWords, recordWords } from '../../src/app/board/filewords.js'
 import { renderMarkdown } from '../../src/app/board/markdown.js'
 
@@ -544,7 +545,9 @@ function run() {
       }
 
       // ---- styles, addresses, ids, patterns ----
-      scan(N.cssText, /\bcssText\b|\bsetProperty\s*\(|\.style\s*=[^=]|\bCSSStyleSheet\b|\binsertRule\b|\badoptedStyleSheets\b|\.style\s*\[/)
+      // One line writes a style from text: that of setPaint() in dom.js, which lets through a colour, a gradient or a shadow
+      // for a name of the board's own (isPaint, tried below) and returns on anything else in the line before.
+      scan(N.cssText, /\bcssText\b|\bsetProperty\s*\(|\.style\s*=[^=]|\bCSSStyleSheet\b|\binsertRule\b|\badoptedStyleSheets\b|\.style\s*\[/, 'code', (f, m) => f.rel === 'src/app/board/dom.js' && /if \(value !== '' && !isPaint\(name, value\)\) return\s+el\.style\.setProperty\(name, value\)$/.test(f.src.slice(0, f.src.indexOf('\n', m.index))))
       for (const f of files) {
         const g = /\.style\.([A-Za-z]+)\s*=([^=][^\n]*)/g
         for (let m = g.exec(f.plain); m; m = g.exec(f.plain)) {
@@ -663,6 +666,9 @@ function run() {
       ]
       const clean = audit([source('src/app/board/planted.js', "import { button, h } from './dom.js'\n\nexport function f(el, name, value, attrs, opts, rec, store) {\n  const go = () => {}\n  setTimeout(go, 10)\n  setTimeout(() => go(), 10)\n  return h('div', { class: 'pf-x ' + (name ? 'pf-a' : 'pf-b'), title: name, 'aria-label': name, onclick: go, onkeydown: (event) => go(event) }, button(name, { test: 'x', onclick: go }), name)\n}\n")])
       t.eq(Object.keys(clean).filter((name) => clean[name].length), [], 'control: a source that does what the board does (text as children and as title and aria-label, handlers as functions) passes the audit')
+      const good = ['#0c66e4', 'rgba(9, 30, 66, 0.14)', '0 1px 1px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(166, 197, 226, 0.07)', '0 12px 24px -6px #102030', 'radial-gradient(1400px 700px at 88% -12%, rgba(255, 255, 255, 0.1), transparent 62%), linear-gradient(155deg, #1259b0 0%, #166fae 46%, #1a8296 100%)']
+      const evil = ['', 'url(https://planfile.invalid/x)', 'image-set("x" 1x)', '#0c66e4; background: url(x)', '#0c66e4}', 'red', 'var(--x)', 'expression(1)', 'rgba(1, 2, 3, 0.5) url(x)', '\\75rl(x)', '"x"', '/**/', null, 5]
+      t.eq([good.filter((v) => !isPaint('--pf-board', v)), evil.filter((v) => isPaint('--pf-board', v)), ['background', '--x', '--pf-A', '--pf-a;b', 'cssText'].filter((n) => isPaint(n, '#0c66e4'))], [[], [], []], 'setPaint() takes a colour, a gradient or a shadow for a colour of the board, and nothing that could hold an address or a second rule')
       const missed = []
       for (const [name, line] of HOLES) {
         const got = audit([source('src/app/board/planted.js', "import { button, h } from './dom.js'\n\nexport async function f(el, name, value, attrs, opts, rec, store) {\n  " + line.replace(/\n/g, '\n  ') + '\n}\n')])

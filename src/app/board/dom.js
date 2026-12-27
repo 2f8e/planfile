@@ -145,3 +145,18 @@ export function setCaret(el, start, end) {
     // not a field with a selection
   }
 }
+
+/** What a colour, a gradient or a shadow is written with, once its numbers and signs are taken away. */
+const PAINT_WORDS = /#[0-9a-f]{6}\b|\brgba?(?=\()|\b(?:radial|linear)-gradient(?=\()|\btransparent\b|\bat\b|(?<=\d)(?:px|deg)\b/gi
+
+/** Whether this is the name of a colour of the board and a value that is a colour, a gradient or a shadow, no more. */
+export const isPaint = (name, value) => /^--pf-[a-z-]+$/.test(name) && typeof value === 'string' && value !== '' && /^[\d.,%()\s-]*$/.test(value.replace(PAINT_WORDS, ''))
+
+/**
+ * Give one of the board's colours (`--pf-…`) a value on this element, or take it away with ''. The only place that
+ * writes a style from text, so it takes nothing but what isPaint() knows: no address, no other property, no name of a font.
+ */
+export function setPaint(el, name, value) {
+  if (value !== '' && !isPaint(name, value)) return
+  el.style.setProperty(name, value)
+}

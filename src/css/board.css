@@ -96,7 +96,7 @@ textarea.pf-input { height: auto; min-height: 56px; padding: 8px 10px; resize: n
   .pf-top > .pf-file:has(> .pf-file-name:not(:empty)) { --pf-file-min: 60px; display: inline-grid; grid-auto-flow: column; grid-template-columns: auto auto minmax(var(--pf-file-min), auto) auto; flex: 0 1000000000000000000000000 auto; min-width: auto; }
 }
 .pf-file[data-save="saving"] .pf-i { animation: pf-spin 0.9s linear infinite; }
-.pf-file[data-save="dirty"] .pf-i { stroke-width: 7; color: #ffd66b; }
+.pf-file[data-save="dirty"] .pf-i { stroke-width: 7; color: var(--pf-dirty); }
 .pf-file[data-state="unlinked"], .pf-file[data-state="unsupported"], .pf-file[data-state="needs-permission"] { background: var(--pf-chip-warn); color: var(--pf-on-chip-warn); }
 .pf-file[data-state="error"], .pf-file[data-state="conflict"] { background: var(--pf-chip-bad); color: var(--pf-on-chip-bad); }
 .pf-banners { flex: none; }
