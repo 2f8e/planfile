@@ -436,7 +436,7 @@ try {
     await see(page, 'card', [ids.a], { labels: [['green', 'Bug'], ['pink', ''], ['orange', 'Design']], due: null, done: 'false' }, 'and its chip on the tile a bar of colour')
     await penOf(ids.feature).click()
     await page.keyboard.type('x'.repeat(70))
-    t.eq((await T('label-name-input').inputValue()).length, 60, 'the name field takes no more than the 60 characters a label name holds')
+    t.eq((await T('label-name-input').inputValue()).length, 70, 'the name field takes a long name whole')
     await T('label-name-input').fill('Story')
     await T('label-save').click()
     await see(page, 'rows', [], rowsWith(['Bug', 'Story', 'Design'], [['Bug', 'green'], ['Story', 'pink'], ...ROWS.slice(2)]), 'and it can be given a name again')

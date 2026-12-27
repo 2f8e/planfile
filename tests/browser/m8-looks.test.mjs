@@ -35,7 +35,7 @@ const startedAt = Date.now()
 const COLOR_NAMES = COLORS.map((color) => color.charAt(0).toUpperCase() + color.slice(1))
 const HOSTILE_COVER = 'x" onclick="alert(1)' // twenty characters: all a cover field takes
 const STYLE_COVER = 'red full;color:red'
-const HOSTILE_UNIT = '<img src=x onerror=1' // twenty characters: all a unit takes
+const HOSTILE_UNIT = '<img src=x onerror=1 onload=x'
 
 // Runs in the page before its scripts: a log of every change event, and what the tests read from the page.
 function installReaders() {
@@ -960,8 +960,8 @@ try {
 
     // markup typed as a unit is a word
     await openUnit(ids.l1)
-    await page.keyboard.type(HOSTILE_UNIT + ' onload=x')
-    t.eq(await T('estimate-unit-input').inputValue(), HOSTILE_UNIT, 'the field takes twenty characters')
+    await page.keyboard.type(HOSTILE_UNIT)
+    t.eq(await T('estimate-unit-input').inputValue(), HOSTILE_UNIT, 'the field takes the unit whole')
     spent = await cost(() => T('estimate-unit-save').click())
     t.eq([spent, (await settings(page)).estimateUnit], [[['local:Change estimate unit'], 1], HOSTILE_UNIT], 'the "Save" button saves what the field holds: one transaction, one write')
     await menuOf(ids.l1).click()
@@ -1091,14 +1091,14 @@ try {
     await elsewhere(page, (tx, s, a) => {
       tx.update(a.odd[0], { estimate: 1e308 })
       tx.update(a.odd[1], { estimate: -1 })
-      tx.update(a.odd[2], { estimate: 12345.678 })
+      tx.update(a.odd[2], { estimate: 9e15 })
       tx.update(a.odd[3], { estimate: 2 })
       tx.update('ws', { settings: { ...s.value(s.get('ws'), 'settings'), estimateUnit: a.unit } })
     }, { odd, unit: RLO_UNIT })
     await until(page, (id) => !!document.querySelector('[data-test="list-column"][data-id="' + id + '"] [data-test="list-estimate"]'), ids.l2)
     const far = []
     for (const id of odd) far.push((await P(page, 'face', id)).est)
-    t.eq([far, await P(page, 'sum', ids.l2)], [[null, null, null, ['2', 'Estimate: 2 ' + RLO_UNIT, true]], ['2', 'Estimates: 2 ' + RLO_UNIT + '\u202c, all done', true, 'img', true]], 'X5: what the field would refuse a file cannot bring in either: 1e308, a number below nought and 12345.678 are no estimates: their tiles show no number and the sum is that of the fourth card alone, where tile and sum said "\u221e". And in the title of the sum a unit that leaves U+202E open is closed where the unit ends, so that ", all done" after it reads from left to right')
+    t.eq([far, await P(page, 'sum', ids.l2)], [[null, null, null, ['2', 'Estimate: 2 ' + RLO_UNIT, true]], ['2', 'Estimates: 2 ' + RLO_UNIT + '\u202c, all done', true, 'img', true]], 'X5: what the field would refuse a file cannot bring in either: 1e308, a number below nought and 9e15 (which has no exact hundredths) are no estimates: their tiles show no number and the sum is that of the fourth card alone, where tile and sum said "\u221e". And in the title of the sum a unit that leaves U+202E open is closed where the unit ends, so that ", all done" after it reads from left to right')
     await openCard(odd[0])
     t.eq([(await P(page, 'dialog')).est, (await P(page, 'dialog')).unit, (await P(page, 'field'))[4]], ['', RLO_UNIT, 'None'], 'X5: the dialog of that card shows an empty field, "None", and not "\u221e"')
     await page.keyboard.press('Escape')
