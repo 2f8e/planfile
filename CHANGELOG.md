@@ -2,6 +2,21 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.8
+
+Planfile in your colours: ten colour themes, or two colours of your own.
+
+- **Colour themes**, in Settings, General, under "Colours": Blue, Lagoon, Forest, Plum, Rose, Ember, Sand, Mist, Graphite and Midnight, beside the standard colours. Each one goes with both looks, light and dark.
+- **"Your own"** takes a background and an accent of your choice. Everything else is worked out from the two, and shades are moved lighter or darker where that is needed to keep text readable.
+- **What speaks by its colour stays as it is:** labels, covers, warnings, errors and "done".
+- **Nothing changes until you choose.** As with the look, the choice belongs to the browser and not to the file, so a phone and a computer can differ.
+- **Put right:** the dates above the timeline ran into each other in narrow windows.
+
+### Good to know
+
+- If you have the command-line program, `planfile self-update` brings you this version.
+- The programs for the Mac and for Linux on ARM still have not been run.
+
 ## 2026.12.7
 
 A timeline that shows where your cards spend their time, and a second look for Planfile.
