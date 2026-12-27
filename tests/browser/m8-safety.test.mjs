@@ -97,6 +97,9 @@ function installPage() {
   }
   /** The board's own forms have a class of its own and send nothing anywhere. */
   const ownForm = (el) => /^pf-[a-z0-9-]+$/.test(el.getAttribute('class') || '') && !el.hasAttribute('action') && !el.hasAttribute('method') && !el.hasAttribute('target')
+  /** The colour themes of Settings: a swatch holds its two colours, each as six hex digits, and two fields pick one. */
+  const swatchStyle = (el, prop) => (prop === '--pf-a' || prop === '--pf-b') && el.localName === 'span' && el.getAttribute('class') === 'pf-set-swatch' && /^#[0-9a-f]{6}$/i.test(el.style.getPropertyValue(prop).trim())
+  const colourField = (el, value) => value === 'color' && el.getAttribute('class') === 'pf-set-colour' && ['set-own-board', 'set-own-accent'].includes(el.getAttribute('data-test'))
   const auditAttr = (el, name) => {
     const tag = el.localName
     const value = el.getAttribute(name)
@@ -113,11 +116,11 @@ function installPage() {
       return
     }
     if (name === 'style') {
-      for (let i = 0; i < el.style.length; i++) if (!STYLE_PROPS.has(el.style[i])) note('an inline style ' + esc(el.style[i]), el)
+      for (let i = 0; i < el.style.length; i++) if (!STYLE_PROPS.has(el.style[i]) && !swatchStyle(el, el.style[i])) note('an inline style ' + esc(el.style[i]), el)
       if (/url\(|expression|javascript|@import|behavior/i.test(value)) note('an inline style with an address or code: ' + esc(value), el)
       return
     }
-    if (name === 'type') return (tag === 'input' && INPUT_TYPES.has(value)) || (tag === 'button' && (value === 'button' || value === 'submit')) ? undefined : note('type=' + esc(value), el)
+    if (name === 'type') return (tag === 'input' && (INPUT_TYPES.has(value) || colourField(el, value))) || (tag === 'button' && (value === 'button' || value === 'submit')) ? undefined : note('type=' + esc(value), el)
     if (name === 'for' && tag === 'label') return /^pf-[a-z0-9-]+$/.test(value) ? undefined : note('for=' + esc(value), el)
     if (!ATTRS.has(name)) note('an attribute the board does not make: ' + esc(name) + '=' + esc(value), el)
   }
@@ -1449,12 +1452,24 @@ try {
       el.setAttribute('style', 'background:url(https://planfile.invalid/bg.png)')
       el.textContent = '\ud83d\ude00'.repeat(3).slice(0, 5)
       box.appendChild(el)
+      for (const [test, cls, style] of [['near-value', 'pf-set-swatch', '--pf-a: url(//a)'], ['near-word', 'pf-set-swatch', '--pf-b: red'], ['near-place', 'pf-card', '--pf-a: #112233'], ['near-name', 'pf-set-swatch', '--pf-c: #112233'], ['near-none', 'pf-set-swatch', '--pf-a: #112233; --pf-b: #445566']]) {
+        const near = document.createElement('span')
+        near.setAttribute('data-test', test)
+        near.setAttribute('class', cls)
+        near.setAttribute('style', style)
+        box.appendChild(near)
+      }
+      const picker = document.createElement('input')
+      picker.setAttribute('type', 'color')
+      picker.setAttribute('data-test', 'near-picker')
+      box.appendChild(picker)
       await new Promise((resolve) => setTimeout(resolve, 0))
       await window.__s.until(() => window.__a.pwned.length > 0, 'a payload to run', 30000).catch(() => null)
       return { before, bad: window.__a.scan(), pwned: window.__a.pwned.length, dialogs: window.__a.dialogs.length }
     })
     const has = (part) => seen.bad.some((line) => line.includes(part))
     t.eq([seen.before, seen.pwned > 0, has('an element <script>'), has('an element <img>'), has('an element <iframe>'), has('an element <style>'), has('an event handler attribute'), has('an svg that is not an icon'), has('a link that is not one of a description'), has('an inline style'), has('half a character')], [0, true, true, true, true, true, true, true, true, true, true], 'control: the same corpus written into a page as HTML sets off every alarm: the sentinel, elements, handlers, links, styles, half characters', JSON.stringify(seen.bad.slice(0, 12)))
+    t.eq(['near-value', 'near-word', 'near-place', 'near-name', 'near-picker', 'near-none'].map((name) => seen.bad.some((line) => line.includes('data-test="' + name + '"'))), [true, true, true, true, true, false], 'control: a colour of a theme is let through on a swatch and as six hex digits only, and a colour field only where Settings has it')
     // the refusal is heard of on this side a moment after the page asked
     for (let i = 0; i < 600 && !ctx.outside.some((url) => url.startsWith('https://planfile.invalid/')); i++) await new Promise((resolve) => setTimeout(resolve, 50))
     t.ok(ctx.outside.some((url) => url.startsWith('https://planfile.invalid/')), 'control: and its requests to planfile.invalid are refused and recorded', JSON.stringify(ctx.outside.slice(0, 5)))
