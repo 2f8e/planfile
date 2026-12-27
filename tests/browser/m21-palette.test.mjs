@@ -125,6 +125,23 @@ async function own() {
   await page.context().close()
 }
 
+/** With the motion of the interface on: a theme is there at once, it does not fade in from the standard colours. */
+async function still() {
+  const page = await start({ reducedMotion: 'no-preference' })
+  await openSettings(page)
+  const fading = await page.evaluate(() => {
+    const running = () => document.getAnimations().filter((one) => one instanceof CSSTransition && one.effect.target.closest('.pf-top, .pf-canvas')).length
+    const press = (id) => {
+      document.querySelector('[data-test="set-palette-' + id + '"]').click()
+      getComputedStyle(document.querySelector('[data-test="workspace-name"]')).color
+      return running()
+    }
+    return [press('sand'), press('midnight'), press('standard')]
+  })
+  t.eq(fading, [0, 0, 0], 'nothing on the board fades when the colours change')
+  await page.context().close()
+}
+
 async function phone() {
   const page = await start({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
   await openSettings(page)
@@ -137,7 +154,7 @@ async function phone() {
   await page.context().close()
 }
 
-await Promise.all([choosing(), own(), phone()])
+await Promise.all([choosing(), own(), still(), phone()])
 t.eq(errors, [], 'no errors on the page')
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })

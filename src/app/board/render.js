@@ -532,16 +532,20 @@ export function mountBoard(planfile, root) {
     const key = pair ? [pair.board, pair.accent, look, dark].join(' ') : 'standard'
     if (key === coloured) return
     coloured = key
+    root.setAttribute('data-still', '') // reading the style sheets below is a paint to the browser: nothing may fade from it
     for (const name of NAMES) setPaint(root, name, '')
-    if (!pair) return
     const given = getComputedStyle(root)
-    const base = {}
-    for (const name of NAMES) {
-      const value = given.getPropertyValue(name).trim()
-      if (value) base[name] = value
+    if (pair) {
+      const base = {}
+      for (const name of NAMES) {
+        const value = given.getPropertyValue(name).trim()
+        if (value) base[name] = value
+      }
+      const made = recolour(base, pair, { look, dark })
+      for (const name of Object.keys(made)) setPaint(root, name, made[name])
     }
-    const made = recolour(base, pair, { look, dark })
-    for (const name of Object.keys(made)) setPaint(root, name, made[name])
+    given.getPropertyValue('color') // the new colours are in force before fading is allowed again
+    root.removeAttribute('data-still')
   }
 
   function paintTheme() {

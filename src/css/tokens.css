@@ -164,6 +164,9 @@
   --pf-on-gray: #e1e6ec;
 }
 
+/* While render.js changes the colour theme. */
+.pf-app[data-still] * { transition: none !important; }
+
 /* The diagnostics screen inside the board follows the board's theme: these are the names base.css gives its colours. */
 .pf-app .pf-diag {
   --fg: #1f2328;
