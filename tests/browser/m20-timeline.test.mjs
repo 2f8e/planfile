@@ -25,7 +25,7 @@ function fixture() {
     const board = tx.create('board', { name: 'Work' })
     const [todo, doing, done] = ['To do', 'Doing', 'Done'].map((name) => tx.create('list', { board, name, doneRule: name === 'Done' }))
     const cards = []
-    for (let i = 1; i <= 12; i++) cards.push(tx.create('card', { list: todo, title: i === 2 ? TITLE : 'Card ' + i }))
+    for (let i = 1; i <= 12; i++) cards.push(tx.create('card', { list: todo, title: i === 2 ? TITLE : 'Card ' + i, desc: i === 1 ? 'Only **one** job\n\n<b>raw</b>' : '' }))
     const check = tx.create('check', { card: cards[0], text: 'First step' })
     const other = tx.create('board', { name: 'Home' })
     const shelf = tx.create('list', { board: other, name: 'Later' })
@@ -94,6 +94,7 @@ async function classic() {
   await page.keyboard.press('Enter')
   await page.waitForSelector(q('timeline-open'))
   t.eq(await focused(page), ['timeline-row', ids.cards[0]], 'Enter opens a row, and the focus stays on it')
+  t.eq(await page.$eval(q('timeline-desc'), (el) => [el.querySelector('strong').textContent, el.querySelectorAll('b').length, el.textContent.includes('<b>raw</b>')]), ['one', 0, true], 'the description is formatted as in the card, and HTML in it is text')
   await page.click(q('timeline-check'))
   await drawn(page)
   t.eq([await page.getAttribute(q('timeline-check'), 'aria-checked'), await focused(page)], ['true', ['timeline-check', ids.check]], 'a step is ticked in place, and keeps the focus')
@@ -180,6 +181,13 @@ async function panels() {
   t.eq([await page.getAttribute('.pf-app', 'data-look'), await page.getAttribute(q('timeline-range-month'), 'aria-pressed')], ['panels', 'true'], 'this browser remembers the look, the view and how far back')
   await page.setViewportSize({ width: 800, height: 700 })
   t.eq(await page.isVisible(q('sidebar')), false, 'a narrow window has no room for the boards at the side')
+  await page.click(q('view-board'))
+  await page.waitForSelector(q('card-tile'))
+  await page.setViewportSize({ width: 740, height: 360 })
+  t.eq([await page.isVisible(q('viewbar')), await page.isVisible(q('numbers'))], [false, false], 'in a low window the board has the height for itself')
+  await page.keyboard.press('t')
+  await page.waitForSelector(q('timeline-row'))
+  t.eq(await page.isVisible(q('viewbar')), true, 'and the timeline keeps its way back')
   await page.context().close()
 }
 

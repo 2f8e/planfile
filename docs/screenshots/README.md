@@ -22,6 +22,16 @@ The same lists, their cards grouped by member or by label. Here in the dark them
 
 <img src="swimlanes-dark.webp" width="860" alt="The board in the dark theme, its cards grouped by member">
 
+## The timeline
+
+A row for each card with the time it spent in each list, and what is being worked on. In the look "Panels", which has the boards at the side; it is chosen in Settings.
+
+<img src="timeline.webp" width="860" alt="The timeline: a row for each card with the time it spent in each list">
+
+<img src="timeline-light.webp" width="860" alt="The same in the light theme, with one card opened">
+
+<img src="panels.webp" width="860" alt="The board in the look "Panels"">
+
 ## Finding cards
 
 By words, label, member or due date. The count says how many cards match.

@@ -76,7 +76,7 @@
 .pf-tl-open > .pf-tl-row { padding: 0 6px; min-height: 36px; }
 .pf-tl-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px 20px; margin: 0 6px; padding: 12px 6px 14px; border-top: 1px solid var(--pf-line); }
 .pf-tl-detail p { margin: 0 0 6px; overflow-wrap: anywhere; }
-.pf-tl-desc { max-height: 200px; overflow-y: auto; color: var(--pf-muted); white-space: pre-line; }
+.pf-tl-desc { max-height: 220px; overflow-y: auto; }
 .pf-tl-steps, .pf-tl-side ul { margin: 0; padding: 0; list-style: none; }
 .pf-tl-steps button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 3px 0; border: 0; border-radius: var(--pf-r-ctl); background: none; color: inherit; font: 14px/20px var(--pf-font); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .pf-tl-steps button:disabled { cursor: default; }
@@ -131,6 +131,11 @@
   .pf-tl-dates > [data-odd="true"] { display: none; }
   .pf-tl-detail { grid-template-columns: minmax(0, 1fr); }
   .pf-tl-group > small { display: none; }
+}
+/* A low window, such as a phone on its side: over the board its lists need the height more. "⋯" and the key "t"
+   still change the view. */
+@media (max-height: 520px) {
+  .pf-viewbar[data-over="board"], .pf-nums[data-over="board"] { display: none; }
 }
 @media (max-width: 480px) {
   .pf-viewbar > .pf-seg .pf-i { display: none; }

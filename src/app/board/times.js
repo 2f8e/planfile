@@ -3,18 +3,22 @@
 // out, and nothing here writes.
 //
 // A list is one of three kinds, told from the board alone. `done`: it completes its cards. `todo`: the first list that
-// does not. `go`: every other one. A card that is marked done counts as done wherever it lies.
+// does not, and those right behind it whose names say that nothing has begun ("Ideas", then "Up next"). `go`: every
+// other one. A card that is marked done counts as done wherever it lies.
 import { stampTime } from '../../core/clock.js'
 import { boardsOf, cardsOf, dueInfo, listsOf, staysOf } from './model.js'
 
 const DAY = 86400000
 const WEEK = 7 * DAY
+const WAITS = /^(to[ -]?dos?|backlog|ideas?|inbox|up next|next( up)?|later|some ?day|planned|ready|icebox|wish ?list|not started|open)$/i
 
 /** The kind of every list of a board, archived ones too: a Map of id → 'todo', 'go' or 'done'. */
 export function listKinds(store, boardId) {
   const out = new Map()
-  const first = listsOf(store, boardId).find((list) => store.value(list, 'doneRule') !== true)
-  for (const list of store.children(boardId, 'list')) out.set(list.id, store.value(list, 'doneRule') === true ? 'done' : first && first.id === list.id ? 'todo' : 'go')
+  const open = listsOf(store, boardId).filter((list) => store.value(list, 'doneRule') !== true)
+  const begun = open.findIndex((list, i) => i > 0 && !WAITS.test(String(store.value(list, 'name')).trim()))
+  const todo = new Set((begun < 0 ? open : open.slice(0, begun)).map((list) => list.id))
+  for (const list of store.children(boardId, 'list')) out.set(list.id, store.value(list, 'doneRule') === true ? 'done' : todo.has(list.id) ? 'todo' : 'go')
   return out
 }
 

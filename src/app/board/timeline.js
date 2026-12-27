@@ -7,9 +7,10 @@
 import { addCards, moveCard } from './actions.js'
 import { setCheckDone } from './actions-card.js'
 import { button, fill, h, icon } from './dom.js'
+import { renderMarkdown } from './markdown.js'
 import { listsOf } from './model.js'
 import { menuItem } from './popover.js'
-import { clip, cut, quoted } from './text.js'
+import { clip, quoted } from './text.js'
 import { RANGES, latestOf, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from './times.js'
 
 const FEW = 8 // rows of a group before "Show more"
@@ -163,7 +164,7 @@ export function mountTimeline(ctx) {
         const ticked = store.value(item, 'done') === true
         return h('li', null, h('button', { type: 'button', role: 'checkbox', test: 'timeline-check', id: item.id, 'aria-checked': String(ticked), disabled: frozen, onclick: () => ctx.act('Tick item', () => setCheckDone(store, item.id, !ticked)) }, icon(ticked ? 'check' : KIND_ICONS.todo), h('span', null, store.value(item, 'text') || '')))
       }))] : h('p', { class: 'pf-tl-dim' }, 'No checklist')),
-      h('div', null, h('p', { test: 'timeline-said' }, said), desc && h('p', { class: 'pf-tl-desc' }, desc.length > 600 ? cut(desc, 600) + '\u2026' : desc), h('div', { class: 'pf-tl-acts' }, go(next, 'timeline-next', true), finish !== next && go(finish, 'timeline-finish', false), ctx.hooks.openCard && button('Open card', { class: 'pf-btn', test: 'timeline-card', onclick: (event) => ctx.hooks.openCard(card.id, event.currentTarget) }))),
+      h('div', null, h('p', { test: 'timeline-said' }, said), desc && h('div', { class: 'pf-tl-desc pf-md', test: 'timeline-desc' }, renderMarkdown(desc, { headingBase: 4 })), h('div', { class: 'pf-tl-acts' }, go(next, 'timeline-next', true), finish !== next && go(finish, 'timeline-finish', false), ctx.hooks.openCard && button('Open card', { class: 'pf-btn', test: 'timeline-card', onclick: (event) => ctx.hooks.openCard(card.id, event.currentTarget) }))),
     )
   }
 
@@ -295,7 +296,7 @@ export function mountTimeline(ctx) {
     if (el.hidden === live) el.hidden = !live
     bar.hidden = !board || !(live || panels)
     strip.hidden = !board || !(live || panels)
-    strip.setAttribute('data-over', live ? 'timeline' : 'board')
+    for (const one of [bar, strip]) one.setAttribute('data-over', live ? 'timeline' : 'board')
     clearTimeout(timer)
     if (!board || !(live || panels)) {
       seen = ''

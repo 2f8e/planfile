@@ -34,6 +34,11 @@ const names = (store, groups) => groups.map((group) => [group.name, group.kind, 
   t.eq([w.todo, w.doing, w.review, w.done].map((id) => listKinds(store, w.board).get(id)), ['todo', 'go', 'go', 'done'], 'the first list is to do, the one with the rule is done, the others are in progress')
   store.tx('turn', (tx) => tx.move(w.done, w.board, w.todo))
   t.eq([w.done, w.todo, w.doing].map((id) => listKinds(store, w.board).get(id)), ['done', 'todo', 'go'], 'a list that completes its cards is never the one to do, wherever it stands')
+  const wide = store.tx('board', (tx) => {
+    const board = tx.create('board', { name: 'Wide' })
+    return [board, ['Ideas', ' Up Next ', 'Doing', 'Later', 'Done'].map((name) => tx.create('list', { board, name, doneRule: name === 'Done' }))]
+  })
+  t.eq(wide[1].map((id) => listKinds(store, wide[0]).get(id)), ['todo', 'todo', 'go', 'go', 'done'], 'lists at the start whose names say so are to do as well; behind the first that has begun, a name says nothing')
   const two = make('Two')
   store.tx('archive', (tx) => tx.update(two.todo, { archived: true }))
   t.eq([two.todo, two.doing].map((id) => listKinds(store, two.board).get(id)), ['go', 'todo'], 'an archived first list hands its part on')
