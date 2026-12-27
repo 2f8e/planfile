@@ -548,7 +548,7 @@ try {
     await page.keyboard.press('Control+a')
     await page.keyboard.type('0')
     await page.keyboard.press('Enter')
-    t.eq([(await D(page, 'fields')).note, await D(page, 'focus'), await log(page)], ['Every how many? A whole number from 1 to 999.', 'dates-every', []], 'X8: "Every 0 days" is not saved: the note says what is needed')
+    t.eq([(await D(page, 'fields')).note, await D(page, 'focus'), await log(page)], ['Every how many? A whole number, 1 or more.', 'dates-every', []], 'X8: "Every 0 days" is not saved: the note says what is needed')
     await page.keyboard.press('Control+a')
     await page.keyboard.type('10')
     await page.keyboard.press('Tab')

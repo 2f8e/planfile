@@ -9,7 +9,6 @@ import { archiveBoard, archivedBoards, boardAfter, boardCounts, countsText, dele
 import { button, fill, h, icon, isTextField, place } from './dom.js'
 import { boardsOf } from './model.js'
 import { menuItem } from './popover.js'
-import { fieldDef } from '../../core/registry.js'
 
 const SEARCH_FROM = 9 // boards: from here on the switcher has a search field
 const EMPTY_ROWS = 6 // archived boards the empty state lists itself; more are a matter for "Manage boards"
@@ -48,7 +47,6 @@ export function mountBoards(ctx) {
   const quote = (board) => '“' + nameOf(board) + '”'
   const isOpen = (id) => boardsOf(store).some((board) => board.id === id)
   const openBoard = (id) => state.set({ boardId: id })
-  const nameMax = fieldDef('board', 'name').max
 
   // ---- a name edited in place ----
 
@@ -61,7 +59,7 @@ export function mountBoards(ctx) {
    * already on its way elsewhere and must not be fetched back.
    * → { input, cancel() }
    */
-  function editIn(holder, { value, max, label, test, placeholder, done }) {
+  function editIn(holder, { value, label, test, placeholder, done }) {
     let open = true
     let shown = '' // what the field shows of `value` before anything is typed
     const end = (keep, quiet) => {
@@ -80,7 +78,6 @@ export function mountBoards(ctx) {
       class: 'pf-input pf-inline-input',
       test,
       type: 'text',
-      maxlength: max,
       placeholder,
       'aria-label': label,
       autocomplete: 'off',
@@ -129,7 +126,6 @@ export function mountBoards(ctx) {
       editing = true
       editIn(el, {
         value: (ws && store.value(ws, 'name')) || '',
-        max: fieldDef('workspace', 'name').max,
         label: 'Workspace name',
         test: 'workspace-name-input',
         placeholder: 'Name this workspace',
@@ -156,7 +152,7 @@ export function mountBoards(ctx) {
 
   /** "Create board": the name, the starter tick and the two buttons. `after(id)` runs once the board exists. */
   function createForm(after, cancel) {
-    const name = h('input', { class: 'pf-input', test: 'board-create-name', type: 'text', maxlength: nameMax, placeholder: 'My board', 'aria-label': 'Name of the new board', autocomplete: 'off', onkeydown: caretKeys })
+    const name = h('input', { class: 'pf-input', test: 'board-create-name', type: 'text', placeholder: 'My board', 'aria-label': 'Name of the new board', autocomplete: 'off', onkeydown: caretKeys })
     const starter = h('input', { type: 'checkbox', test: 'board-create-starter', checked: true })
     const submit = (event) => {
       event.preventDefault()
@@ -295,7 +291,6 @@ export function mountBoards(ctx) {
     me.renaming = row.id
     row.edit = editIn(row.main, {
       value: store.value(row.rec, 'name') || '',
-      max: nameMax,
       label: 'Board name',
       test: 'board-option-input',
       done: (text, quiet) => {
@@ -540,7 +535,6 @@ export function mountBoards(ctx) {
     if (me.edit) me.edit.cancel()
     const edit = (me.edit = editIn(row.title, {
       value: store.value(row.rec, 'name') || '',
-      max: nameMax,
       label: 'Board name',
       test: 'board-row-input',
       done: (text, quiet) => {
@@ -579,7 +573,6 @@ export function mountBoards(ctx) {
       class: 'pf-input pf-bm-desc',
       test: 'board-row-desc',
       rows: 1,
-      maxlength: fieldDef('board', 'desc').max,
       placeholder: 'Add a description',
       oninput: () => {
         grow(row.desc)

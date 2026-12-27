@@ -12,7 +12,7 @@
 //
 // The store changes underneath an open dialog and an open popover (rule 2). The field follows the store while it is
 // untouched, and keeps what is being typed into it; the popover closes when the list it hangs on is gone.
-import { ESTIMATE_DECIMALS, UNITS, UNIT_MAX, closedUnit, estimateOf, estimateUnit, parseEstimate, setEstimate, setEstimateUnit, sumEstimates, withUnit } from './actions-looks.js'
+import { ESTIMATE_DECIMALS, UNITS, closedUnit, estimateOf, estimateUnit, parseEstimate, setEstimate, setEstimateUnit, sumEstimates, withUnit } from './actions-looks.js'
 import { button, fill, h, icon } from './dom.js'
 import { menuItem } from './popover.js'
 
@@ -145,7 +145,7 @@ export function mountEstimates(ctx) {
 
   /** The box of a workspace that can be written: the field, the unit after it, and under it why a text was refused. */
   function field(api) {
-    const input = h('input', { class: 'pf-input pf-est-input', test: 'estimate-input', type: 'text', inputmode: 'decimal', maxlength: 12, autocomplete: 'off', placeholder: 'None' })
+    const input = h('input', { class: 'pf-input pf-est-input', test: 'estimate-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'None' })
     const unitEl = h('span', { class: 'pf-est-unit', test: 'estimate-unit' })
     const note = h('p', { class: 'pf-est-note', test: 'estimate-note', role: 'alert', hidden: true })
     let held // the estimate the field was last brought in line with
@@ -281,7 +281,7 @@ export function mountEstimates(ctx) {
     layers.open(
       anchor,
       (box, close) => {
-        const input = h('input', { class: 'pf-input', test: 'estimate-unit-input', type: 'text', maxlength: UNIT_MAX, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: UNITS[0] })
+        const input = h('input', { class: 'pf-input', test: 'estimate-unit-input', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: UNITS[0] })
         input.value = unit()
         input.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' && !event.isComposing) {

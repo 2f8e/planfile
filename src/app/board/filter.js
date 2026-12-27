@@ -17,7 +17,6 @@ const DUE_ROWS = [
   ['week', 'Due this week'],
   ['none', 'No due date'],
 ]
-const TEXT_MAX = 200
 // Where the pieces of the menu stand among the facets, which say their own `order`: a facet from 21 to 89 comes after
 // Due date and before the loose row "Hide done cards". "Clear filter" is always last.
 const ORDER = { labels: 10, due: 20, done: 90 }
@@ -50,7 +49,7 @@ function cleanMore(more) {
 export function cleanFilter(store, filter) {
   if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return null
   const out = {}
-  const text = typeof filter.text === 'string' ? filter.text.slice(0, TEXT_MAX).trim() : ''
+  const text = typeof filter.text === 'string' ? filter.text.trim() : ''
   if (text) out.text = text
   const isLabel = (id, at, all) => {
     const rec = typeof id === 'string' && all.indexOf(id) === at ? store.get(id) : null
@@ -106,7 +105,6 @@ export function mountFilter(ctx) {
     class: 'pf-filter-input',
     test: 'filter-text',
     type: 'text',
-    maxlength: TEXT_MAX,
     placeholder: 'Filter cards',
     'aria-label': 'Filter cards',
     autocomplete: 'off',

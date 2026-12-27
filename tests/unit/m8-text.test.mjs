@@ -5,8 +5,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { clip, closed, cut, listed, quoted, shut } from '../../src/app/board/text.js'
-import { titlesFrom } from '../../src/app/board/model.js'
-import { fieldDef } from '../../src/core/registry.js'
 
 const t = suite('m8-text')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -55,13 +53,6 @@ const PDI = '\u2069'
   t.eq(quoted('Z'.repeat(36) + FAMILY, 40), '“' + 'Z'.repeat(36) + '…”', 'quoted: a name is never cut through an emoji that joiners hold together')
   t.eq([listed([]), listed(['a']), listed(['a', 'b']), listed(['a', 'b', 'c']), listed(['a', 'b', 'c', 'd']), listed(['a', 'b', 'c', 'd', 'e'])], ['', '“a”', '“a” and “b”', '“a”, “b” and “c”', '“a”, “b” and 2 others', '“a”, “b” and 3 others'], 'listed: one, two, three by name; of more than three, two and how many others')
   t.eq(listed(['abcdefgh', 'x'], 5), '“abcd…” and “x”', 'listed: each name is cut at the length it is given')
-}
-
-// ---- one of those who cut with it: what is stored never ends inside a character ----
-{
-  const max = fieldDef('card', 'title').max
-  const at = 'Z'.repeat(max - 4) // a family of four begins four units before the limit, and ends seven units after it
-  t.eq(titlesFrom(at + FAMILY + ' tail\nsecond'), [at, 'second'], 'titlesFrom (model.js): a pasted line that is too long for a title ends before the emoji that the limit falls into, never inside it')
 }
 
 // ---- the module itself ----

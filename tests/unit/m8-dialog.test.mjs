@@ -66,8 +66,8 @@ const ticks = (store, cardId) => store.children(cardId, 'check').map((k) => stor
   t.eq(fresh(), ['local:Rename card', 'local:Rename card'], 'rule 3: each rename is one transaction labelled "Rename card"; the refused ones made none')
   store.undo()
   t.eq(store.get(one).title, 'Uno', 'one undo takes one rename back')
-  t.throws(() => renameCard(store, one, 'x'.repeat(501)), 'E_VALIDATION', 'a title that is too long is refused by the store, not cut')
-  t.eq(store.get(one).title, 'Uno', 'and nothing changed')
+  t.eq([renameCard(store, one, 'x'.repeat(50000)), store.get(one).title.length], [true, 50000], 'a title may be as long as somebody makes it')
+  store.undo()
   fresh()
 
   const text = 'Steps:\n\n- [ ] first\n- [x] second\n\nDone.\n'
@@ -104,7 +104,7 @@ const ticks = (store, cardId) => store.children(cardId, 'check').map((k) => stor
   store.redo()
   t.eq([addCheckItems(store, one, ['  ', '']), addCheckItems(store, one, []), addCheckItems(store, one, null), fresh()], [[], [], [], ['undo:Add 3 checklist items', 'redo:Add 3 checklist items']], 'addCheckItems with no text makes no transaction')
   const [long] = addCheckItems(store, two, ['y'.repeat(700)])
-  t.eq(store.get(long).text.length, 500, 'an item is cut to the 500 characters it holds')
+  t.eq(store.get(long).text.length, 700, 'an item holds its text whole, however long it is')
   fresh()
 
   t.eq([setCheckDone(store, b, true), store.get(b).done, checkProgress(store, one)], [true, true, { done: 1, total: 4 }], 'setCheckDone ticks an item')

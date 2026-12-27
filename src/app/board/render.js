@@ -24,7 +24,6 @@ import { createLayers, menuItem } from './popover.js'
 import { browserStorage, createState } from './state.js'
 import { cut } from './text.js'
 import { mountWorkbench } from '../workbench.js'
-import { fieldDef } from '../../core/registry.js'
 import { mountMembers } from './members.js'
 import { mountComments } from './comments.js'
 import { mountCovers } from './covers.js'
@@ -286,7 +285,6 @@ export function mountBoard(planfile, root) {
       class: 'pf-input pf-board-name-input',
       test: 'board-name-input',
       type: 'text',
-      maxlength: fieldDef('board', 'name').max,
       'aria-label': 'Board name',
       onkeydown: (event) => {
         if (event.key === 'Enter' && !event.isComposing) {
@@ -442,7 +440,7 @@ export function mountBoard(planfile, root) {
       fill(emptyEl, h('div', { class: 'pf-empty-col' }, h('div', { class: 'pf-empty-card' }, mark, head, line)))
       return
     }
-    const name = h('input', { class: 'pf-input', test: 'first-board-name', type: 'text', maxlength: fieldDef('board', 'name').max, placeholder: 'My board', 'aria-label': 'Board name', autocomplete: 'off' })
+    const name = h('input', { class: 'pf-input', test: 'first-board-name', type: 'text', placeholder: 'My board', 'aria-label': 'Board name', autocomplete: 'off' })
     const starter = h('input', { type: 'checkbox', test: 'first-board-starter', checked: true })
     const create = (event) => {
       event.preventDefault()

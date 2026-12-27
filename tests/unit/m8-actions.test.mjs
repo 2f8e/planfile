@@ -89,8 +89,8 @@ const names = (store, boardId) => listsOf(store, boardId).map((l) => l.name)
   fresh()
 
   t.eq(titlesFrom('  One  \r\n\n Two\n\t\nThree '), ['One', 'Two', 'Three'], 'titlesFrom: one title per line that is not blank, trimmed')
-  t.eq(titlesFrom('x'.repeat(600))[0].length, 500, 'titlesFrom cuts a title to the 500 characters a card title holds')
-  t.eq(titlesFrom(Array.from({ length: 300 }, (_, i) => 'line ' + i).join('\n')).length, 200, 'titlesFrom makes at most 200 cards of one paste')
+  t.eq(titlesFrom('x'.repeat(60000))[0].length, 60000, 'titlesFrom takes a title whole, however long it is')
+  t.eq(titlesFrom(Array.from({ length: 3000 }, (_, i) => 'line ' + i).join('\n')).length, 3000, 'titlesFrom makes a card of every line of a paste')
   t.eq(titlesFrom('  \n '), [], 'titlesFrom: nothing but blanks gives no title')
 
   const [one] = addCards(store, todo, ['One'])

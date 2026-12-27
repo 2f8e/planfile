@@ -26,7 +26,6 @@ import { button, fill, h, icon, place, setCaret } from './dom.js'
 import { renderMarkdown } from './markdown.js'
 import { dueInfo, labelsOf, showsTick, titlesFrom } from './model.js'
 import { stampTime } from '../../core/clock.js'
-import { TEXT_MAX, fieldDef } from '../../core/registry.js'
 
 const DUE_WORDS = { done: 'Done', overdue: 'Overdue', soon: 'Due soon', later: '' }
 const DRAG_SLOP = 4 // px a pressed checklist item travels before it is being dragged
@@ -248,7 +247,6 @@ export function mountDialog(ctx) {
         class: 'pf-input pf-dlg-title-input',
         test: 'dialog-title-input',
         rows: 1,
-        maxlength: fieldDef('card', 'title').max,
         'aria-label': 'Card title',
         oninput: () => grow(input),
         onkeydown: (event) => {
@@ -405,7 +403,6 @@ export function mountDialog(ctx) {
         class: 'pf-input pf-dlg-desc-input',
         test: 'dialog-desc-input',
         rows: 5,
-        maxlength: TEXT_MAX,
         placeholder: 'Add a more detailed description…',
         'aria-label': 'Description',
         oninput: () => grow(input),
@@ -520,7 +517,6 @@ export function mountDialog(ctx) {
 
     // ---- the checklist ----
 
-    const itemMax = fieldDef('check', 'text').max
     const countEl = h('span', { class: 'pf-count', test: 'dialog-check-count' })
     const hideBtn = button('Hide checked items', { class: 'pf-btn pf-quiet pf-dlg-small', test: 'dialog-check-hide', onclick: () => state.set({ hideChecked: state.get('hideChecked') !== true }) })
     const clearBtn = button('Delete checklist', { class: 'pf-btn pf-quiet pf-dlg-small', test: 'dialog-check-clear', onclick: clearChecks })
@@ -645,7 +641,6 @@ export function mountDialog(ctx) {
         class: 'pf-input pf-dlg-item-input',
         test: 'dialog-check-input',
         type: 'text',
-        maxlength: itemMax,
         'aria-label': 'Checklist item',
         onkeydown: (event) => {
           if (event.key !== 'Enter' || event.isComposing) return
@@ -712,7 +707,6 @@ export function mountDialog(ctx) {
         class: 'pf-input',
         test: 'dialog-check-new',
         type: 'text',
-        maxlength: itemMax,
         placeholder: 'Add an item, or paste a list',
         'aria-label': 'New checklist item',
         autocomplete: 'off',

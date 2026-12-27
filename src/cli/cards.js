@@ -101,9 +101,8 @@ function dateOf(said, now) {
   const ahead = (days) => dayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days))
   if (word === 'today') return ahead(0)
   if (word === 'tomorrow') return ahead(1)
-  const step = /^\+(\d{1,4})([dw])$/.exec(word)
-  if (step) return ahead(Number(step[1]) * (step[2] === 'w' ? 7 : 1))
-  const value = String(said).trim().replace(/^(\d{4}-\d{2}-\d{2})[ t](?=\d{2}:\d{2}$)/, '$1T')
+  const step = /^\+(\d+)([dw])$/.exec(word)
+  const value = step ? ahead(Number(step[1]) * (step[2] === 'w' ? 7 : 1)) : String(said).trim().replace(/^(\d{4}-\d{2}-\d{2})[ t](?=\d{2}:\d{2}$)/, '$1T')
   if (!isDate(value)) throw usageError('not a date: ' + JSON.stringify(said) + ' (2027-01-15, 2027-01-15T14:00, today, tomorrow, +3d, +2w or none)')
   return value
 }

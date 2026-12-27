@@ -14,16 +14,15 @@
 // An estimate is a number in whatever unit the team counts in. The unit is one word of the workspace, kept in
 // `ws.settings` as `estimateUnit`. `settings` merges as one value, so the whole object is written back, with every
 // other key it holds kept.
-import { closed, cut } from './text.js'
+import { closed } from './text.js'
 import { COLORS } from '../../core/registry.js'
 
-/** The most an estimate typed here can be, and how many decimals it may have. */
-export const ESTIMATE_MAX = 9999
+/** How many decimals an estimate may have, and the largest number that can still be counted exactly with them. */
 export const ESTIMATE_DECIMALS = 2
-/** The unit of a workspace that has chosen none, the units offered at a press, and how long a unit may be. */
+export const ESTIMATE_MAX = Math.floor(Number.MAX_SAFE_INTEGER / 10 ** ESTIMATE_DECIMALS)
+/** The unit of a workspace that has chosen none, and the units offered at a press. */
 export const UNIT_DEFAULT = 'points'
 export const UNITS = Object.freeze(['points', 'hours', 'days'])
-export const UNIT_MAX = 20
 
 const FULL = ' full'
 const SCALE = 10 ** ESTIMATE_DECIMALS
@@ -87,10 +86,10 @@ export function parseEstimate(text) {
   const typed = typeof text === 'string' ? text.trim() : ''
   if (typed === '') return { ok: true, value: null }
   const m = /^(\d*)(?:[.,\u066b](\d*))?$/.exec(typed)
-  if (!m || !(m[1] + (m[2] || ''))) return { ok: false, reason: 'Type a number from 0 to ' + ESTIMATE_MAX + ', like 3 or 2.5' }
+  if (!m || !(m[1] + (m[2] || ''))) return { ok: false, reason: 'Type a number, like 3 or 2.5' }
   if (m[2] && m[2].length > ESTIMATE_DECIMALS) return { ok: false, reason: 'Use at most two decimals' }
   const value = Number((m[1] || '0') + '.' + (m[2] || '0'))
-  if (!(value <= ESTIMATE_MAX)) return { ok: false, reason: 'An estimate can be ' + ESTIMATE_MAX + ' at most' }
+  if (!(value <= ESTIMATE_MAX)) return { ok: false, reason: 'That number is too large to be counted exactly' }
   return { ok: true, value }
 }
 
@@ -143,10 +142,9 @@ export function sumEstimates(store, cards) {
 // ---- the unit ----
 
 /**
- * A unit as it is kept and shown: on one line, without space around it, UNIT_MAX characters at most, cut between
- * two characters as a reader sees them (text.js).
+ * A unit as it is kept and shown: on one line, without space around it.
  */
-const unitText = (word) => (typeof word === 'string' ? cut(word.replace(/\s+/g, ' ').trim(), UNIT_MAX).trim() : '')
+const unitText = (word) => (typeof word === 'string' ? word.replace(/\s+/g, ' ').trim() : '')
 
 /** The settings object of the workspace, or an empty one when it holds none (or something that is no object). */
 function settingsOf(store) {

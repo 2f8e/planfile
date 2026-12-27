@@ -3,7 +3,8 @@
 import { SEED_STAMP, isStamp } from './clock.js'
 import { PlanfileError } from './errors.js'
 import { isId } from './ids.js'
-import { cmp } from './json.js'
+import { cmp, stableStringify } from './json.js'
+import { mergeRecord } from './mergerecord.js'
 import { keyBetween } from './order.js'
 import { canonRecord } from './record.js'
 import { POS_RE, RESERVED, fieldDef, isFieldName, isOrdered, isTypeName, normaliseValue, parentField } from './registry.js'
@@ -11,6 +12,14 @@ import { POS_RE, RESERVED, fieldDef, isFieldName, isOrdered, isTypeName, normali
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 const POS_MAX = 64
 const OLD_REASON = 'quarantined earlier'
+
+/**
+ * How long a value could be up to 2026.12.5. Nothing is too long now (DECISIONS 64), but a copy of that age still sets
+ * a record with a longer one aside, and this table tells such an entry from one that is there for another reason.
+ */
+const HELD = { workspace: { name: 200, keyPrefix: 8 }, member: { name: 100 }, label: { name: 60 }, sprint: { name: 200 }, board: { name: 200 }, list: { name: 200 }, card: { title: 500, cover: 20 }, check: { text: 500 }, view: { name: 200 } }
+const HELD_TEXT = 100000
+const HELD_JSON = 20000
 
 const isObject = (x) => typeof x === 'object' && x !== null && !Array.isArray(x)
 const missing = (x) => x === undefined || x === null
@@ -74,10 +83,53 @@ export function quarantineReason(entry) {
   return faultOf(entry, null, null)
 }
 
+/** Was `entry`, a valid record by now, set aside by an older version because something in it was too long for that one? */
+function wasTooLong(entry) {
+  const names = Object.hasOwn(HELD, entry.type) ? HELD[entry.type] : {}
+  return Object.keys(entry).some((key) => {
+    const def = RESERVED.includes(key) ? null : fieldDef(entry.type, key)
+    const v = entry[key]
+    if (def === null || missing(v)) return false
+    if (def.kind === 'json') return stableStringify(v).length > HELD_JSON
+    if (typeof v !== 'string') return false
+    return def.kind === 'text' ? v.length > HELD_TEXT : Object.hasOwn(names, key) && v.trim().length > names[key]
+  })
+}
+
+/**
+ * Take back what an older version set aside for its length: `entry` becomes a record again, or, where the older
+ * version went on with the record as it knew it, the two merge like any two copies (G2 to G4). → false when the
+ * entry has to stay where it is: it is there for another reason, or the merge could not tell which value is newer.
+ */
+function takeBack(entry, records, at) {
+  const fixes = []
+  if (faultOf(entry, null, fixes) !== null || !wasTooLong(entry)) return false
+  let rec = entry
+  if (fixes.length > 0) {
+    rec = { ...entry }
+    for (let i = 0; i < fixes.length; i += 2) rec[fixes[i]] = fixes[i + 1]
+  }
+  rec = canonRecord(rec)
+  const i = at.get(rec.id)
+  if (i === undefined) {
+    at.set(rec.id, records.length)
+    records.push(rec)
+    return true
+  }
+  if (missing(rec.c) || missing(records[i].c)) return false
+  const changes = []
+  const both = mergeRecord(records[i], rec, changes)
+  if (changes.some((change) => change.tie)) return false
+  records[i] = both
+  return true
+}
+
 /**
  * R8 and R9. Returns `{ data, problems, changed }`. `raw` is read, never modified: records come out as new
  * canonical frozen objects in their original order, quarantined entries are the very objects that came in.
  * Only a record that was accepted claims its id; a quarantined one does not make a later record a duplicate.
+ * What an older version set aside for its length is a record again (`takeBack`). `changed` does not say so: a copy
+ * of that version would set it aside anew, and the two would write the file in turns for ever.
  */
 export function normaliseData(raw) {
   if (!isObject(raw) || !Array.isArray(raw.records)) throw new PlanfileError('E_NOT_PLANFILE', 'records is not a list')
@@ -87,10 +139,6 @@ export function normaliseData(raw) {
   let changed = oldList.length > 0 && oldList !== old
   const quarantine = []
   const problems = []
-  for (const entry of oldList) {
-    quarantine.push(entry)
-    problems.push(problemOf(entry, faultOf(entry, null, null) || OLD_REASON))
-  }
   const records = []
   const seen = new Set()
   const fixes = []
@@ -112,7 +160,12 @@ export function normaliseData(raw) {
     }
     records.push(canonRecord(rec))
   }
-  if (!seen.has('ws')) {
+  const at = new Map()
+  if (oldList.length > 0) records.forEach((rec, i) => at.set(rec.id, i))
+  const kept = oldList.filter((entry) => !takeBack(entry, records, at))
+  quarantine.unshift(...kept)
+  problems.unshift(...kept.map((entry) => problemOf(entry, faultOf(entry, null, null) || OLD_REASON)))
+  if (!seen.has('ws') && !at.has('ws')) {
     records.unshift(canonRecord({ id: 'ws', type: 'workspace', c: SEED_STAMP }))
     changed = true
   }

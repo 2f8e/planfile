@@ -9,9 +9,6 @@ import { cardPlan, makeCard, placeCard } from './actions.js'
 import { cardsOf, dueInfo } from './model.js'
 import { RESERVED, fieldDef } from '../../core/registry.js'
 
-/** The highest card limit a list takes. */
-export const LIMIT_MAX = 999
-
 /** The orders "Sort by…" offers, with the words that name them. */
 export const SORTS = Object.freeze({ due: 'due date', title: 'title', newest: 'newest first', oldest: 'oldest first' })
 
@@ -46,7 +43,7 @@ export function copyList(store, listId) {
   const list = live(store, listId, 'list')
   if (!list || !live(store, store.value(list, 'board'), 'board')) return null
   const name = store.value(list, 'name') || ''
-  const fields = { ...fieldsOf(store, list, ['collapsed', 'archived']), name: (name.slice(0, fieldDef('list', 'name').max - COPY.length) + COPY).trim() }
+  const fields = { ...fieldsOf(store, list, ['collapsed', 'archived']), name: (name + COPY).trim() }
   const plans = cardsOf(store, listId).map((card) => cardPlan(store, card))
   return store.tx('Copy list', (t) => {
     const copy = t.create('list', fields)
@@ -116,10 +113,10 @@ export function sortList(store, listId, by) {
   return true
 }
 
-/** The card limit a typed value stands for: a whole number from 1 to LIMIT_MAX, or null (no limit) for 0, nothing or anything else. */
+/** The card limit a typed value stands for: a whole number from 1 on, or null (no limit) for 0, nothing or anything else. */
 export function limitOf(value) {
   const n = Math.floor(Number(value))
-  return Number.isFinite(n) && n > 0 ? Math.min(n, LIMIT_MAX) : null
+  return Number.isFinite(n) && n > 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : null // (above that a number is no longer exact)
 }
 
 /**

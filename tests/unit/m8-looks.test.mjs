@@ -12,7 +12,7 @@ import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, setCardDone } from '../../src/app/board/actions.js'
 import { archiveDays, setArchiveDays } from '../../src/app/board/actions-archive.js'
-import { ESTIMATE_MAX, UNITS, UNIT_DEFAULT, UNIT_MAX, closedUnit, coverOf, estimateOf, estimateUnit, parseEstimate, removeCover, setCover, setEstimate, setEstimateUnit, sumEstimates, withUnit } from '../../src/app/board/actions-looks.js'
+import { ESTIMATE_MAX, UNITS, UNIT_DEFAULT, closedUnit, coverOf, estimateOf, estimateUnit, parseEstimate, removeCover, setCover, setEstimate, setEstimateUnit, sumEstimates, withUnit } from '../../src/app/board/actions-looks.js'
 import { listsOf } from '../../src/app/board/model.js'
 
 const t = suite('m8-looks')
@@ -45,8 +45,7 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   const code = src.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n')
   t.eq(code.match(/\b(window|document|navigator|localStorage|indexedDB|Intl)\b/g) || [], [], 'actions-looks.js never names window, document, browser storage or the locale, so it runs in Node and says the same everywhere')
   t.eq(Array.from(code.matchAll(/store\.tx\('([^']+)'|\? '([^']+)' : '([^']+)'/g)).flatMap((m) => [m[1], m[2], m[3]]).filter(Boolean).sort(), ['Change estimate unit', 'Clear estimate', 'Remove cover', 'Set cover', 'Set estimate'], 'rule 3: its transactions carry these five labels and no other')
-  t.eq([fieldDef('card', 'cover'), fieldDef('card', 'estimate'), fieldDef('workspace', 'settings').kind], [{ kind: 'string', max: 20 }, { kind: 'number' }, 'json'], 'the registry holds what this module writes: a cover of 20 characters at most, a number, and the settings as one JSON value')
-  t.ok(COLORS.every((color) => (color + ' full').length <= fieldDef('card', 'cover').max), 'every colour with " full" after it fits the cover field')
+  t.eq([fieldDef('card', 'cover'), fieldDef('card', 'estimate'), fieldDef('workspace', 'settings').kind], [{ kind: 'string' }, { kind: 'number' }, 'json'], 'the registry holds what this module writes: a cover, a number, and the settings as one JSON value')
 }
 
 // ---- what a cover value means ----
@@ -104,13 +103,14 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
 // ---- reading an estimate as it was typed ----
 {
   const ok = (value) => ({ ok: true, value })
-  t.eq(['3', '0', '2.5', '2,5', '0.25', ',5', '.5', '5.', '5,', '007', '9999', '9999.0', '9999,00', ' 12 ', '12\n', '2\u066b5'].map(parseEstimate), [3, 0, 2.5, 2.5, 0.25, 0.5, 0.5, 5, 5, 7, 9999, 9999, 9999, 12, 12, 2.5].map(ok), 'parseEstimate: digits, with a point or a comma before the decimals as it was typed, space around them left out')
+  t.eq(['3', '0', '2.5', '2,5', '0.25', ',5', '.5', '5.', '5,', '007', '9999', '9999.0', '9999,00', '10000', '90071992547409', ' 12 ', '12\n', '2\u066b5'].map(parseEstimate), [3, 0, 2.5, 2.5, 0.25, 0.5, 0.5, 5, 5, 7, 9999, 9999, 9999, 10000, 90071992547409, 12, 12, 2.5].map(ok), 'parseEstimate: digits, with a point or a comma before the decimals as it was typed, space around them left out')
   t.eq(['', '   ', '\n', null, undefined].map(parseEstimate), [null, null, null, null, null].map(ok), 'an empty field means no estimate')
   const bad = ['abc', '3 points', '3h', '-1', '+1', '1e3', '0x10', 'Infinity', 'NaN', '.', ',', '1.2.3', '1,234.5', '1.234,5', '1 000', '१२', '<img src=x onerror=1>']
   t.eq(bad.map((text) => [parseEstimate(text).ok, typeof parseEstimate(text).reason]), bad.map(() => [false, 'string']), 'anything else is refused with a reason: words, a unit, a sign, an exponent, two marks, a space inside, markup. Nothing is guessed')
   t.eq(['1.234', '0,001', '2.500'].map((text) => parseEstimate(text)), [1, 2, 3].map(() => ({ ok: false, reason: 'Use at most two decimals' })), 'more than two decimals are refused, and said so (also "1,234", which one reader means as a thousand and another as a fraction)')
-  t.eq(['10000', '9999.01', '9999,5', '123456789012345678901234567890'].map((text) => parseEstimate(text)), [1, 2, 3, 4].map(() => ({ ok: false, reason: 'An estimate can be ' + ESTIMATE_MAX + ' at most' })), 'more than 9999 is refused, and said so')
-  t.eq(parseEstimate('x').reason, 'Type a number from 0 to 9999, like 3 or 2.5', 'what is no number at all gets an example')
+  t.eq(['90071992547410', '123456789012345678901234567890', '9'.repeat(400)].map((text) => parseEstimate(text)), [1, 2, 3].map(() => ({ ok: false, reason: 'That number is too large to be counted exactly' })), 'a number the computer cannot count exactly to the hundredth is refused, and said so')
+  t.eq([ESTIMATE_MAX, Number.isSafeInteger(ESTIMATE_MAX * 100), Number.isSafeInteger((ESTIMATE_MAX + 1) * 100)], [90071992547409, true, false], 'and that is the only end there is')
+  t.eq(parseEstimate('x').reason, 'Type a number, like 3 or 2.5', 'what is no number at all gets an example')
 }
 
 // ---- setting and clearing an estimate ----
@@ -122,7 +122,7 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   fresh()
   const v = store.version
   t.eq([setEstimate(store, one, 2.25), setEstimate(store, two, 0), setEstimate(store, cards[2], null)], [false, false, false], 'the estimate it has, and none for a card that has none, is nothing to do')
-  t.eq([-1, -0.01, 10000, 9999.01, NaN, Infinity, -Infinity, '3', '', undefined, true, {}, [3]].map((value) => setEstimate(store, one, value)), new Array(13).fill(false), 'what is no number from 0 to 9999 is refused: a negative one, one too large, no number, a text')
+  t.eq([-1, -0.01, 1e16, 1e308, NaN, Infinity, -Infinity, '3', '', undefined, true, {}, [3]].map((value) => setEstimate(store, one, value)), new Array(13).fill(false), 'what is no such number is refused: a negative one, one too large to be exact, no number, a text')
   t.eq([store.version, fresh(), est(store, one)], [v, [], 2.25], 'and none of these made a transaction')
   t.eq([setEstimate(store, one, 9999), setEstimate(store, one, null), est(store, one), store.get(one).estimate, estimateOf(store, store.get(one)), fresh()], [true, true, null, undefined, null, ['local:Set estimate', 'local:Clear estimate']], 'null clears it: one transaction labelled "Clear estimate"')
   store.undo()
@@ -160,10 +160,10 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   t.eq([many.reduce((sum) => sum + 0.01, 0) === 3, sumEstimates(store, many.map((id) => store.get(id)))], [false, { count: 300, sum: 3, done: 0 }], 'three hundred cards of 0.01 are 3, exactly')
   store.tx('by hand', (tx) => {
     tx.update(one, { estimate: 1.006 })
-    tx.update(two, { estimate: 12345.678 })
+    tx.update(two, { estimate: 1e15 })
   })
   const both = sumEstimates(store, [store.get(one), store.get(two)])
-  t.eq([sumEstimates(store, [store.get(one)]).sum, estimateOf(store, store.get(two)), [both.count, both.sum], sumEstimates(store, [])], [1.01, null, [1, 1.01], { count: 0, sum: 0, done: 0 }], 'a number a file brought with more decimals is counted to the hundredth; one larger than the field takes (12345.678) is no estimate, as the field would have refused it: it is not counted')
+  t.eq([sumEstimates(store, [store.get(one)]).sum, estimateOf(store, store.get(two)), [both.count, both.sum], sumEstimates(store, [])], [1.01, null, [1, 1.01], { count: 0, sum: 0, done: 0 }], 'a number a file brought with more decimals is counted to the hundredth; one too large to be exact to the hundredth (1e15) is no estimate, as the field would have refused it: it is not counted')
   store.tx('by hand', (tx) => {
     tx.update(one, { estimate: 1.005 })
     tx.update(two, { estimate: -0.004 })
@@ -176,11 +176,11 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
     tx.update(one, { estimate: 1e308 })
     tx.update(two, { estimate: 1e308 })
     tx.update(three, { estimate: -1 })
-    tx.update(many[0], { estimate: 9999.004 })
+    tx.update(many[0], { estimate: 1e15 })
     tx.update(many[1], { estimate: 9999.006 })
   })
   const far = [one, two, three, many[0], many[1]].map((id) => store.get(id))
-  t.eq([far.map((card) => estimateOf(store, card)), sumEstimates(store, far), sumEstimates(store, far.slice(0, 3)), far.map((card) => store.value(card, 'estimate'))], [[null, null, null, 9999, null], { count: 1, sum: 9999, done: 0 }, { count: 0, sum: 0, done: 0 }, [1e308, 1e308, -1, 9999.004, 9999.006]], 'what the field would refuse a file cannot bring in either: 1e308, a number below nought and one that is more than 9999 to the hundredth are no estimates. estimateOf answers null for them; a sum counts the others alone and stays a number (two cards of 1e308 added up were the sign of infinity, on the tile and in the sum); 9999.004 is 9999; and the records keep what the file brought, nothing is written to mend them')
+  t.eq([far.map((card) => estimateOf(store, card)), sumEstimates(store, far), sumEstimates(store, far.slice(0, 3)), far.map((card) => store.value(card, 'estimate'))], [[null, null, null, null, 9999.01], { count: 1, sum: 9999.01, done: 0 }, { count: 0, sum: 0, done: 0 }, [1e308, 1e308, -1, 1e15, 9999.006]], 'what the field would refuse a file cannot bring in either: 1e308, a number below nought and one too large to be exact to the hundredth are no estimates. estimateOf answers null for them; a sum counts the others alone and stays a number (two cards of 1e308 added up were the sign of infinity, on the tile and in the sum); 9999.006 is 9999.01; and the records keep what the file brought, nothing is written to mend them')
   const junk = (value) => estimateOf({ value: () => value }, {})
   t.eq(['NaN', '12', '', NaN, Infinity, -Infinity, true, null, undefined, [3], { valueOf: () => 3 }].map(junk), [null, null, null, null, null, null, null, null, null, null, null], 'and whatever is no number is no estimate: a text (also one that reads as a number, or says NaN), NaN itself, the two infinities, true, nothing, a list, an object')
 }
@@ -188,7 +188,7 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
 // ---- the unit ----
 {
   const { store, fresh } = open()
-  t.eq([UNIT_DEFAULT, UNITS, UNIT_MAX, estimateUnit(store), store.value(store.get('ws'), 'settings')], ['points', ['points', 'hours', 'days'], 20, 'points', null], 'a workspace that has chosen no unit counts in points, and holds no setting for it')
+  t.eq([UNIT_DEFAULT, UNITS, estimateUnit(store), store.value(store.get('ws'), 'settings')], ['points', ['points', 'hours', 'days'], 'points', null], 'a workspace that has chosen no unit counts in points, and holds no setting for it')
   t.eq([setEstimateUnit(store, 'points'), setEstimateUnit(store, ''), setEstimateUnit(store, '   '), setEstimateUnit(store, null), fresh()], [false, false, false, false, []], 'the unit in force, and an empty word (which means the default), is nothing to do: no transaction')
   t.eq([setEstimateUnit(store, '  hours '), estimateUnit(store), store.value(store.get('ws'), 'settings'), fresh()], [true, 'hours', { estimateUnit: 'hours' }, ['local:Change estimate unit']], 'setEstimateUnit: the word, trimmed, is ws.settings.estimateUnit, in one transaction labelled "Change estimate unit"')
   // settings is one JSON value: the keys of others are kept, in both directions
@@ -203,9 +203,9 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
   t.eq([setEstimateUnit(store, ''), estimateUnit(store), store.value(store.get('ws'), 'settings').estimateUnit], [true, 'points', 'points'], 'an empty word sets the default again')
   t.eq([setEstimateUnit(store, 'story\n  points'), estimateUnit(store)], [true, 'story points'], 'a unit is one line: space of any kind inside it is one space')
   const long = 'x'.repeat(19) + '\ud83d\ude00' + 'tail'
-  t.eq([setEstimateUnit(store, long), estimateUnit(store), estimateUnit(store).isWellFormed()], [true, 'x'.repeat(19), true], 'a longer word is cut to 20 characters, and never through the middle of a character')
+  t.eq([setEstimateUnit(store, long), estimateUnit(store), estimateUnit(store).isWellFormed()], [true, long, true], 'a longer word is kept whole')
   const hostile = '<img src=x onerror="window.__pwned=1">'
-  t.eq([setEstimateUnit(store, hostile), estimateUnit(store)], [true, hostile.slice(0, 20)], 'markup is a word like any other: text, cut to length')
+  t.eq([setEstimateUnit(store, hostile), estimateUnit(store)], [true, hostile], 'markup is a word like any other: text')
 
   // what a hand edit or another version left in the settings
   const held = (settings) => {
@@ -213,7 +213,7 @@ const est = (store, id) => store.value(store.get(id), 'estimate')
     return estimateUnit(store)
   }
   t.eq([held({ estimateUnit: 7 }), held({ estimateUnit: '' }), held({ estimateUnit: '   ' }), held({ estimateUnit: null }), held({ estimateUnit: ['hours'] }), held({ estimateUnit: { a: 1 } }), held([1, 2]), held('hours'), held(7), held(null), held({})], new Array(11).fill('points'), 'settings that hold no usable word read as points: a number, an empty text, a list, an object; settings that are no object at all')
-  t.eq([held({ estimateUnit: ' T-shirt\tsizes ' + 'y'.repeat(40) }), held({ estimateUnit: 'ünïts ✓' })], ['T-shirt sizes yyyyyy', 'ünïts ✓'], 'a word that came with a file is read the same way: one line, 20 characters at most')
+  t.eq([held({ estimateUnit: ' T-shirt\tsizes ' + 'y'.repeat(40) }), held({ estimateUnit: 'ünïts ✓' })], ['T-shirt sizes ' + 'y'.repeat(40), 'ünïts ✓'], 'a word that came with a file is read the same way: on one line')
   store.tx('by hand', (tx) => tx.update('ws', { settings: [1, 2] }))
   t.eq([setEstimateUnit(store, 'hours'), store.value(store.get('ws'), 'settings')], [true, { estimateUnit: 'hours' }], 'settings that are no object are replaced by one that holds the unit')
   t.eq(['5 points', '5 Ann \u202egnp.exe', '5 \u2067a\u202eb', '5 \u202ea\u202c', '5 \u2066\u202eab\u2069', '5 a\u202c\u2069b'].map(closedUnit), ['5 points', '5 Ann \u202egnp.exe\u202c', '5 \u2067a\u202eb\u202c\u2069', '5 \u202ea\u202c', '5 \u2066\u202eab\u2069', '5 a\u202c\u2069b'], 'closedUnit: a unit that leaves a mark open which turns the direction of writing (U+202E, an isolate) gets it closed where the unit ends, innermost first, so that the sentence after it is not turned; what the unit closed itself, and a closing mark that closes nothing, stay as they are; a unit without such marks comes back untouched')

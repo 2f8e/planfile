@@ -40,7 +40,7 @@ import { button, fill, h, icon, isTextField, place, setCaret } from './dom.js'
 import { cardsOf, checkProgress, dueInfo, labelsOf, listsOf, matches, showsTick, titlesFrom } from './model.js'
 import { menuItem, menuLabel } from './popover.js'
 import { closed, cut } from './text.js'
-import { TYPES, fieldDef } from '../../core/registry.js'
+import { TYPES } from '../../core/registry.js'
 
 
 // The four ways a due date is written, made when first needed. (To ask the date itself, toLocaleString with options,
@@ -669,7 +669,6 @@ export function mountLists(ctx) {
         class: 'pf-input pf-list-name-input',
         test: 'list-name-input',
         type: 'text',
-        maxlength: fieldDef('list', 'name').max,
         'aria-label': 'List name',
         onkeydown: (event) => {
           if (event.key === 'Enter' && !event.isComposing) {
@@ -1305,7 +1304,6 @@ export function mountLists(ctx) {
       class: 'pf-input',
       test: 'new-list-input',
       type: 'text',
-      maxlength: fieldDef('list', 'name').max,
       placeholder: 'Enter list name',
       'aria-label': 'Name of the new list',
       onkeydown: (event) => {

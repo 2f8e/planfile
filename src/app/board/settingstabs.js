@@ -11,11 +11,10 @@
 // A setting shown here may have another place in the interface as well: both read and write the same thing.
 import { CLEANUP_DAYS, ageText, archiveDays, expiredCards, setArchiveDays } from './actions-archive.js'
 import { renameWorkspace } from './actions-board.js'
-import { UNITS, UNIT_MAX, estimateUnit, setEstimateUnit } from './actions-looks.js'
+import { UNITS, estimateUnit, setEstimateUnit } from './actions-looks.js'
 import { connectionsPage } from './connections.js'
 import { button, fill, h } from './dom.js'
 import { fileBar } from './filebar.js'
-import { fieldDef } from '../../core/registry.js'
 
 const BROWSER = 'This browser'
 const WORKSPACE = 'This workspace'
@@ -59,8 +58,8 @@ function general({ state }) {
 
 function workspace(ctx, tools) {
   const { store } = ctx
-  const name = h('input', { type: 'text', class: 'pf-input', test: 'set-name', maxlength: fieldDef('workspace', 'name').max, placeholder: 'Planfile', autocomplete: 'off', onkeydown: typed, onchange: () => act(ctx, tools, 'Rename workspace', () => renameWorkspace(store, name.value), () => 'The workspace is now called \u201c' + ctx.workspace() + '\u201d') })
-  const unit = h('input', { type: 'text', class: 'pf-input', test: 'set-unit', maxlength: UNIT_MAX, placeholder: UNITS[0], autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: typed, onchange: () => act(ctx, tools, 'Change estimate unit', () => setEstimateUnit(store, unit.value), () => 'Estimates are now counted in \u201c' + estimateUnit(store) + '\u201d') })
+  const name = h('input', { type: 'text', class: 'pf-input', test: 'set-name', placeholder: 'Planfile', autocomplete: 'off', onkeydown: typed, onchange: () => act(ctx, tools, 'Rename workspace', () => renameWorkspace(store, name.value), () => 'The workspace is now called \u201c' + ctx.workspace() + '\u201d') })
+  const unit = h('input', { type: 'text', class: 'pf-input', test: 'set-unit', placeholder: UNITS[0], autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: typed, onchange: () => act(ctx, tools, 'Change estimate unit', () => setEstimateUnit(store, unit.value), () => 'Estimates are now counted in \u201c' + estimateUnit(store) + '\u201d') })
   return {
     kids: [field('Name', name), field('Count estimates in', unit)],
     draw() {

@@ -71,6 +71,12 @@ export function quarantineReason(entry)   // why an entry would be quarantined o
 - `changed` is true when any value was repaired (`fixed`), any record was newly quarantined, or the `ws` record had to be added. If no record has id `ws`, add `{ id: 'ws', type: 'workspace', c: SEED_STAMP }`.
 - `fillMissing` applies R10: a record without `c` gets `c = stamp`; an ordered record (per `isOrdered(type)`) without `pos` gets a key after the last sibling (siblings: same type, same value of `parentField(type)`), with `fu.pos = stamp` when the record already had a `c`. Returns new canonical records; untouched records keep their identity.
 
+`normaliseData` also takes back what an app up to 2026.12.5 set aside for its length (DECISIONS 64): such an entry is a record again, merged with the one of its id by `mergeRecord`, and `changed` does not say so.
+
+## src/core/mergerecord.js
+
+`mergeRecord(ra, rb, changes)`: one canonical record held by both sides (G2 to G4), `ra` or `rb` itself when the result is line-identical to it. Its own module because both `merge.js` and `normalise.js` need it. Also `textOf`, `cmpJson`, `unionNames`.
+
 ## src/core/merge.js
 
 ```js

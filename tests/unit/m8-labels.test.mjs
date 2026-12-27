@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData } from '../../src/core/format.js'
-import { COLORS, fieldDef } from '../../src/core/registry.js'
+import { COLORS } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard } from '../../src/app/board/actions.js'
@@ -101,8 +101,10 @@ const raw = (store, cardId) => store.value(store.get(cardId), 'labels')
   const loose = createLabel(store, { name: 'loose', color: 'pink' }, 'c_nope')
   t.eq([store.get(loose).name, fresh()], ['loose', ['local:Create label']], 'createLabel for a card that has gone still makes the label, and does not throw')
   t.throws(() => createLabel(store, { name: 'x', color: 'mauve' }), 'E_VALIDATION', 'a colour the registry does not know is refused by the store')
-  t.throws(() => createLabel(store, { name: 'x'.repeat(fieldDef('label', 'name').max + 1), color: 'red' }), 'E_VALIDATION', 'so is a name longer than a label name may be: nothing is cut silently')
   t.eq(fresh(), [], 'a refused action changed nothing')
+  t.eq(store.get(createLabel(store, { name: 'x'.repeat(3000), color: 'red' })).name.length, 3000, 'a name may be as long as somebody makes it')
+  store.undo()
+  fresh()
 
   // editing
   t.eq([editLabel(store, urgent, { name: '  now  ', color: 'red' }), store.get(urgent).name, store.get(urgent).color], [true, 'now', 'red'], 'editLabel renames (trimmed) and recolours')

@@ -408,7 +408,7 @@ with `made-`.
   `markDone` makes no next card for a card whose `template` is true.
 
 **Dates** (`due.js`, `actions-dates.js`). `start` and `due` of a card are dates of the registry. Its repeat rule is
-the small object in `recur`: `{ unit: 'day' | 'weekday' | 'week' | 'month' | 'year', every: 1 … 999 }`, to which the
+the small object in `recur`: `{ unit: 'day' | 'weekday' | 'week' | 'month' | 'year', every: 1 or more }`, to which the
 module adds `day` (29 to 31) for `month` and `year` while a due date had to stop short of the day the series aims at
 (monthly on the 31st: February's card is due on the 28th and carries `day: 31`). Anything else in `recur` reads as
 "Never" (`ruleOf`) and is left as it is until the user chooses.

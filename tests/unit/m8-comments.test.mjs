@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { SEED_STAMP, createClock, makeStamp } from '../../src/core/clock.js'
 import { emptyData } from '../../src/core/format.js'
-import { TEXT_MAX, TYPES, fieldDef } from '../../src/core/registry.js'
+import { TYPES, fieldDef } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard } from '../../src/app/board/actions.js'
@@ -81,8 +81,9 @@ const bodies = (store, cardId) => commentsOf(store, cardId).map((rec) => rec.bod
   fresh()
   store.undo()
   t.eq([store.get(late), fresh()], [undefined, ['undo:Add comment']], 'X3: one undo takes the comment back')
-  t.throws(() => addComment(store, one, 'x'.repeat(TEXT_MAX + 1), ada), 'E_VALIDATION', 'a text that is too long is refused by the store, not cut')
-  t.eq(commentsOf(store, one).length, 6, 'and nothing was added')
+  t.eq(store.get(addComment(store, one, 'x'.repeat(300000), ada)).body.length, 300000, 'a comment may be as long as somebody makes it')
+  store.undo()
+  t.eq(commentsOf(store, one).length, 6, 'and one undo takes it back')
 }
 
 // ---- the order ----
@@ -122,8 +123,7 @@ const bodies = (store, cardId) => commentsOf(store, cardId).map((rec) => rec.bod
   store.undo()
   t.eq([store.get(id).body, fresh()], ['before', ['undo:Edit comment']], 'X3: one undo takes the edit back')
   t.eq(commentTimes(store.get(id)), { made: START + 5000, edited: START + 5000 + 3 * MIN + 5000 }, 'an Undo of an edit writes the text again: the comment still counts as edited, at the time of the Undo (docs/BOARD.md says so: a decision, not an accident)')
-  t.throws(() => editComment(store, id, 'x'.repeat(TEXT_MAX + 1)), 'E_VALIDATION', 'a text that is too long is refused by the store, not cut')
-  t.eq(store.get(id).body, 'before', 'and nothing changed')
+  t.eq([editComment(store, id, 'x'.repeat(300000)), store.get(id).body.length], [true, 300000], 'and an edit may make it as long')
 }
 
 // ---- delete ----

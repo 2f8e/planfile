@@ -74,7 +74,6 @@ refused(['lists', '--delete', 'Doin'], 1, /no list is called "Doin"; there is l_
   refused(['add', 'X', '--due', '2027-02-30'], 2, /not a date/, 'a day that does not exist')
   refused(['add', 'X', '--repeat', 'weekly'], 1, /needs a due date/, 'repeating without a due date')
   refused(['add', 'X', '--start', '+5d', '--due', '+1d'], 1, /after it is due/, 'a start after the due date')
-  refused(['add', 'X'.repeat(600)], 1, /E_VALIDATION/, 'a title that is too long')
   refused(['add', ' '], 2, /empty/, 'an empty title')
   t.eq(card('A').num, 5, 'a card is found by its whole title')
 }

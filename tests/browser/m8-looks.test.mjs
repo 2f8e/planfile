@@ -856,14 +856,14 @@ try {
     // what is no estimate is said under the field, and not saved
     const refused = []
     const spot = await P(page, 'spot')
-    for (const text of ['abc', '-1', '1e3', '3 points', '1.234', '0,001', '10000', '9999.01', '1,234.5']) {
+    for (const text of ['abc', '-1', '1e3', '3 points', '1.234', '0,001', '90071992547410', '1,234.5']) {
       await T('estimate-input').fill(text)
       const made = await cost(() => page.keyboard.press('Enter'))
       const d = await P(page, 'dialog')
       refused.push([text, d.note, d.est === text && d.invalid === 'true' && made[0].length === 0 && made[1] === 0])
     }
-    const SAY = { number: 'Type a number from 0 to 9999, like 3 or 2.5', decimals: 'Use at most two decimals', most: 'An estimate can be 9999 at most' }
-    t.eq(refused, [['abc', SAY.number, true], ['-1', SAY.number, true], ['1e3', SAY.number, true], ['3 points', SAY.number, true], ['1.234', SAY.decimals, true], ['0,001', SAY.decimals, true], ['10000', SAY.most, true], ['9999.01', SAY.most, true], ['1,234.5', SAY.number, true]], 'X5: anything else is said under the field and not saved: words, a sign, an exponent, a unit, more than two decimals, more than 9999. The text stays in the field, marked invalid; no transaction, no write')
+    const SAY = { number: 'Type a number, like 3 or 2.5', decimals: 'Use at most two decimals', most: 'That number is too large to be counted exactly' }
+    t.eq(refused, [['abc', SAY.number, true], ['-1', SAY.number, true], ['1e3', SAY.number, true], ['3 points', SAY.number, true], ['1.234', SAY.decimals, true], ['0,001', SAY.decimals, true], ['90071992547410', SAY.most, true], ['1,234.5', SAY.number, true]], 'X5: anything else is said under the field and not saved: words, a sign, an exponent, a unit, more than two decimals, more than can be counted exactly. The text stays in the field, marked invalid; no transaction, no write')
     t.eq([await card(page, ids.a), await P(page, 'toasts'), await P(page, 'focus')], [['yellow full', 0.1], [], 'estimate-input'], 'the card keeps its estimate, no toast is shown for it, and the focus stays in the field')
     t.eq(await P(page, 'spot'), spot, 'X5: the note is said under the field, which stays where it was: a long note does not push the box to another row of the dialog')
     await shot(page, 'x5-1280-light-refused')
@@ -1241,7 +1241,7 @@ try {
     await p.keyboard.press('Escape')
     await p.locator(q('estimate-input')).fill('1.5.')
     await p.keyboard.press('Enter')
-    t.eq((await P(p, 'dialog')).note, 'Type a number from 0 to 9999, like 3 or 2.5', 'X5: 2560 px, dark: a text that is no number is said under the field')
+    t.eq((await P(p, 'dialog')).note, 'Type a number, like 3 or 2.5', 'X5: 2560 px, dark: a text that is no number is said under the field')
     await shot(p, 'x5-2560-dark-dialog')
     await p.keyboard.press('Escape')
     await p.keyboard.press('Escape')

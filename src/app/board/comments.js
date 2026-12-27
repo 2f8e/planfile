@@ -23,7 +23,6 @@
 import { addComment, ago, closed, commentTimes, commentsOf, editComment, removeComment } from './actions-comments.js'
 import { button, fill, h, icon, place, setCaret } from './dom.js'
 import { renderMarkdown } from './markdown.js'
-import { TEXT_MAX } from '../../core/registry.js'
 
 const FIRST = 20 // the comments that are drawn when a card is opened
 const MORE = 50 // how many "Show older comments" adds
@@ -178,7 +177,6 @@ export function mountComments(ctx) {
           class: 'pf-input pf-cm-input',
           test: 'comments-input',
           rows: 3,
-          maxlength: TEXT_MAX,
           placeholder: 'Write a comment…',
           'aria-label': 'New comment',
           oninput: () => {
@@ -362,7 +360,6 @@ export function mountComments(ctx) {
         class: 'pf-input pf-cm-input',
         test: 'comments-edit-input',
         rows: 3,
-        maxlength: TEXT_MAX,
         'aria-label': 'Comment',
         oninput: () => {
           keepEdit(row)

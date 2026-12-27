@@ -18,7 +18,7 @@
 // On a read-only workspace the hook does nothing: there is nothing in the picker that does not write. The tile and
 // the dialog show spans and repeat marks all the same.
 import { setCardDone } from './actions.js'
-import { EVERY_MAX, REPEATS, isDate, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from './actions-dates.js'
+import { REPEATS, isDate, nextDue, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from './actions-dates.js'
 import { dueParts, dueValue, quickDays } from './actions-labels.js'
 import { button, fill, h, icon } from './dom.js'
 import { attempt, isArrow, openPicker, pickerHead } from './labels.js'
@@ -205,7 +205,8 @@ export function mountDue(ctx) {
     let recur
     if (view.touched.repeat) {
       recur = due ? chosen() : null
-      if (recur === undefined) return say('Every how many? A whole number from 1 to ' + EVERY_MAX + '.', view.every)
+      if (recur === undefined) return say('Every how many? A whole number, 1 or more.', view.every)
+      if (recur && nextDue(due, recur, todayOf(Date.now())) === null) return say('The next date would lie after the year 9999.', view.every)
     }
     // (Fields that were not touched are not written: what the card holds there and is no date is not mended on the way.)
     const kept = !quick && !view.touched.date && !view.touched.time
@@ -355,7 +356,6 @@ export function mountDue(ctx) {
         test: 'dates-every',
         type: 'text',
         inputmode: 'numeric',
-        maxlength: String(EVERY_MAX).length,
         autocomplete: 'off',
         'aria-label': 'Every how many',
         oninput: () => {

@@ -11,7 +11,7 @@ import { emptyData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, addList, createBoard, duplicateCard, moveCard, setCardDone } from '../../src/app/board/actions.js'
-import { LIMIT_MAX, SORTS, copyList, limitOf, moveAllCards, setDoneRule, setListCollapsed, setListLimit, sortList } from '../../src/app/board/actions-list.js'
+import { SORTS, copyList, limitOf, moveAllCards, setDoneRule, setListCollapsed, setListLimit, sortList } from '../../src/app/board/actions-list.js'
 import { cleanFilter, filterCount } from '../../src/app/board/filter.js'
 import { cardsOf, listsOf, matches } from '../../src/app/board/model.js'
 
@@ -89,7 +89,7 @@ const AT = () => Date.UTC(2026, 11, 24, 15)
 
   store.tx('Long name', (tx) => tx.update(doing, { name: 'n'.repeat(200) }))
   const long = store.get(copyList(store, doing)).name
-  t.eq([long.length, long.endsWith(' (copy)'), long.startsWith('n'.repeat(193))], [200, true, true], 'a name of 200 characters is cut so that "(copy)" still fits into the 200 a list name holds')
+  t.eq(long, 'n'.repeat(200) + ' (copy)', 'a long name is copied whole, with "(copy)" after it')
   const empty = copyList(store, done)
   t.eq([titles(store, empty), store.get(empty).name, store.get(empty).doneRule], [[], 'Done (copy)', true], 'an empty list is copied as an empty list')
   fresh()
@@ -214,7 +214,7 @@ const AT = () => Date.UTC(2026, 11, 24, 15)
   const board = createBoard(store, 'Board', { starter: true })
   const [todo] = listsOf(store, board).map((l) => l.id)
   fresh()
-  t.eq([limitOf('5'), limitOf(12), limitOf('0'), limitOf(''), limitOf(null), limitOf(undefined), limitOf('-3'), limitOf('abc'), limitOf('2.9'), limitOf('5000'), LIMIT_MAX], [5, 12, null, null, null, null, null, null, 2, 999, 999], 'limitOf: a whole number from 1 to 999; nothing, 0 and anything else mean no limit')
+  t.eq([limitOf('5'), limitOf(12), limitOf('0'), limitOf(''), limitOf(null), limitOf(undefined), limitOf('-3'), limitOf('abc'), limitOf('2.9'), limitOf('5000'), limitOf('9'.repeat(40))], [5, 12, null, null, null, null, null, null, 2, 5000, Number.MAX_SAFE_INTEGER], 'limitOf: a whole number from 1 on, as far as a number is exact; nothing, 0 and anything else mean no limit')
   t.eq([setListLimit(store, todo, '3'), store.get(todo).wip, fresh()], [true, 3, ['local:Set card limit']], 'setListLimit sets the limit in one transaction labelled "Set card limit"')
   t.eq([setListLimit(store, todo, 3), setListLimit(store, todo, '3.4'), fresh()], [false, false, []], 'the limit it has already: no transaction')
   t.eq([setListLimit(store, todo, ''), store.get(todo).wip, store.value(store.get(todo), 'wip'), fresh()], [true, undefined, null, ['local:Remove card limit']], 'an empty value removes the limit: "Remove card limit"')
@@ -257,7 +257,7 @@ const AT = () => Date.UTC(2026, 11, 24, 15)
   t.eq(JSON.stringify(cleanFilter(store, { due: 'none', text: 'x' })), '{"text":"x","due":"none"}', 'the parts come in one fixed order, so that the same filter is the same text in the interface state')
   t.eq([cleanFilter(store, { labels: [ids.old, 't_never', ids.bug, ids.bug, 5, null, todo] }), cleanFilter(store, { labels: [ids.old, 't_never'] })], [{ labels: [ids.bug] }, null], 'a label that no longer exists (or is no label, or is named twice) is dropped; when none is left the filter is off')
   t.eq([cleanFilter(store, { labels: 'x', text: 5, hideDone: 'yes', due: 'tomorrow' }), cleanFilter(store, { labels: { 0: ids.bug }, due: 'overdue', extra: 1 })], [null, { due: 'overdue' }], 'parts of the wrong shape (a remembered state can hold anything) are dropped, unknown parts too')
-  t.eq(cleanFilter(store, { text: 'x'.repeat(500) }).text.length, 200, 'the text is cut to 200 characters')
+  t.eq(cleanFilter(store, { text: 'x'.repeat(5000) }).text.length, 5000, 'the text is kept whole, however long it is')
   for (const bad of [{ labels: 'x' }, { labels: 7, text: {} }, { due: [], hideDone: 1 }, 'x', 3]) {
     let threw = null
     try {

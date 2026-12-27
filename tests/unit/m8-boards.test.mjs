@@ -62,8 +62,9 @@ const everyName = (store) => store.list('board').map((b) => b.name)
   const hostile = '<img src=x onerror=alert(1)> "quoted" & \'single\''
   t.eq([renameWorkspace(store, hostile), store.get('ws').name], [true, hostile], 'a name is text: markup in it is kept as it was typed')
   t.ok(serializeData(store.data()).includes('\\u003cimg src=x'), 'and the engine writes it into the file with its angle brackets escaped')
-  t.throws(() => renameWorkspace(store, 'x'.repeat(201)), 'E_VALIDATION', 'a name longer than the 200 characters the field holds is refused by the store')
-  t.eq([store.get('ws').name, fresh()], [hostile, ['local:Rename workspace']], 'and a refused name changes nothing')
+  t.eq([store.get('ws').name, fresh()], [hostile, ['local:Rename workspace']], 'in one transaction')
+  renameWorkspace(store, 'x'.repeat(5000))
+  t.eq([store.get('ws').name.length, fresh()], [5000, ['local:Rename workspace']], 'a name may be as long as somebody makes it')
 }
 
 // ---- reordering ----

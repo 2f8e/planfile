@@ -12,7 +12,7 @@ import { emptyData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, duplicateCard, markDone, moveCard, moveCards, setCardDone, setCardsDone } from '../../src/app/board/actions.js'
-import { EVERY_MAX, REPEATS, isDate, nextDue, nextOf, nextStart, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from '../../src/app/board/actions-dates.js'
+import { REPEATS, isDate, nextDue, nextOf, nextStart, repeatKey, repeatWords, ruleOf, setDates, startsAfter, todayOf } from '../../src/app/board/actions-dates.js'
 import { moveAllCards } from '../../src/app/board/actions-list.js'
 import { cardsOf, dueInfo, listsOf, matches } from '../../src/app/board/model.js'
 
@@ -27,14 +27,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
     [{ unit: 'week', every: 2 }, { unit: 'week', every: 2 }],
     [{ every: 3, unit: 'month' }, { unit: 'month', every: 3 }],
     [{ unit: 'year', every: 1 }, { unit: 'year', every: 1 }],
-    [{ unit: 'day', every: EVERY_MAX }, { unit: 'day', every: 999 }],
+    [{ unit: 'day', every: 5000 }, { unit: 'day', every: 5000 }],
     [{ unit: 'month', every: 1, day: 31 }, { unit: 'month', every: 1, day: 31 }],
     [{ unit: 'year', every: 1, day: 29 }, { unit: 'year', every: 1, day: 29 }],
     [Object.freeze({ unit: 'week', every: 1 }), { unit: 'week', every: 1 }],
   ]
-  t.eq(rules.map(([value]) => ruleOf(value)), rules.map(([, want]) => want), 'ruleOf: a rule is { unit, every }, every a whole number from 1 to 999; month and year may name the day they aim at (29 to 31)')
-  const none = [null, undefined, '', 'weekly', 7, true, [], [{ unit: 'day', every: 1 }], {}, { unit: 'day' }, { every: 1 }, { unit: 'hour', every: 1 }, { unit: 'day', every: 0 }, { unit: 'day', every: -1 }, { unit: 'day', every: 1.5 }, { unit: 'day', every: '1' }, { unit: 'day', every: 1000 }, { unit: 'weekday', every: 2 }, { unit: 'week', every: 1, days: [1, 3] }, { unit: 'week', every: 1, day: 31 }, { unit: 'month', every: 1, day: 28 }, { unit: 'month', every: 1, day: 32 }, { unit: 'month', every: 1, day: '31' }, { unit: 'day', every: 1, until: '2027-01-01' }, { freq: 'DAILY' }]
-  t.eq(none.map((value) => ruleOf(value)).filter((rule) => rule !== null), [], 'ruleOf: anything else is no rule: another unit, a number that is no whole number from 1 to 999, a weekday rule that skips, a key it does not know, a string, an array')
+  t.eq(rules.map(([value]) => ruleOf(value)), rules.map(([, want]) => want), 'ruleOf: a rule is { unit, every }, every a whole number from 1 on; month and year may name the day they aim at (29 to 31)')
+  const none = [null, undefined, '', 'weekly', 7, true, [], [{ unit: 'day', every: 1 }], {}, { unit: 'day' }, { every: 1 }, { unit: 'hour', every: 1 }, { unit: 'day', every: 0 }, { unit: 'day', every: -1 }, { unit: 'day', every: 1.5 }, { unit: 'day', every: '1' }, { unit: 'day', every: 1e300 }, { unit: 'weekday', every: 2 }, { unit: 'week', every: 1, days: [1, 3] }, { unit: 'week', every: 1, day: 31 }, { unit: 'month', every: 1, day: 28 }, { unit: 'month', every: 1, day: 32 }, { unit: 'month', every: 1, day: '31' }, { unit: 'day', every: 1, until: '2027-01-01' }, { freq: 'DAILY' }]
+  t.eq(none.map((value) => ruleOf(value)).filter((rule) => rule !== null), [], 'ruleOf: anything else is no rule: another unit, a number that is no whole number from 1 on (or too large to be exact), a weekday rule that skips, a key it does not know, a string, an array')
   t.eq(REPEATS.map((one) => [one.key, one.label, one.rule && ruleOf(one.rule) && repeatKey(one.rule)]), [['never', 'Never', null], ['daily', 'Daily', 'daily'], ['weekday', 'Every weekday', 'weekday'], ['weekly', 'Weekly', 'weekly'], ['two-weeks', 'Every two weeks', 'two-weeks'], ['monthly', 'Monthly', 'monthly'], ['yearly', 'Yearly', 'yearly']], 'the choices: Never, Daily, Every weekday, Weekly, Every two weeks, Monthly, Yearly; each holds a rule and is found again from it')
   t.eq([repeatKey({ unit: 'day', every: 3 }), repeatKey({ unit: 'year', every: 2 }), repeatKey({ unit: 'month', every: 1, day: 31 }), repeatKey(null), repeatKey({ freq: 'DAILY' })], ['custom', 'custom', 'monthly', 'never', 'never'], 'repeatKey: any other rule is "custom"; the day a rule aims at does not make it another choice; what is no rule reads as "never"')
   const words = [

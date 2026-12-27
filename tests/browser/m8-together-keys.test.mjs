@@ -877,7 +877,7 @@ async function legDialog() {
   await k.press('Escape')
   await k.hidden('estimate-note')
   await k.held('Escape in the field of the estimate', 'estimate-input')
-  t.eq([wrong, await X(page, 'layers'), await inPage(page, () => document.querySelector('[data-test="estimate-input"]').value), await X(page, 'attr', 'estimate-input', 'aria-invalid')], [[['alert', ''], 'Type a number from 0 to 9999, like 3 or 2.5', 'true', [null], []], DLG, '', null], 'X11: letters in the estimate and Enter write nothing: the field says that it is wrong, and the reason comes as an alert; Escape in the field gives up what was typed and nothing else: the dialog stays open')
+  t.eq([wrong, await X(page, 'layers'), await inPage(page, () => document.querySelector('[data-test="estimate-input"]').value), await X(page, 'attr', 'estimate-input', 'aria-invalid')], [[['alert', ''], 'Type a number, like 3 or 2.5', 'true', [null], []], DLG, '', null], 'X11: letters in the estimate and Enter write nothing: the field says that it is wrong, and the reason comes as an alert; Escape in the field gives up what was typed and nothing else: the dialog stays open')
 
   // ---- the cover: a band, the whole card, none ----
   await k.to('dialog-act-cover')

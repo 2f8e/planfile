@@ -268,8 +268,8 @@ Each field in the registry has a kind and a merge rule.
 
 | Kind | Stored as | Notes |
 | --- | --- | --- |
-| `string` | string | has a maximum length; longer input is rejected, not truncated |
-| `text` | string | long text (Markdown); maximum 100,000 characters |
+| `string` | string | trimmed; of any length (DECISIONS 64) |
+| `text` | string | long text (Markdown), of any length |
 | `int`, `number` | number | finite |
 | `bool` | boolean | default false |
 | `date` | `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm` | local, no zone |
@@ -277,7 +277,7 @@ Each field in the registry has a kind and a merge rule.
 | `ref` | id string | names the target type |
 | `set` | array of id strings | unique, sorted; names the target type |
 | `enum` | string | from a fixed list |
-| `json` | any JSON | opaque to the engine and merged as one value; maximum 20,000 characters when serialised |
+| `json` | any JSON | opaque to the engine and merged as one value |
 
 Merge rules: `lww` (the later stamp wins; the default) and `max` (the larger value wins regardless of stamps; for counters).
 
@@ -301,7 +301,7 @@ A card's board is its list's board; cards do not store it. Registry order for F9
 
 ### 7.6 Loading: normalise or quarantine
 
-- **R8** A record that is not an object, lacks a valid `id` or `type`, repeats an earlier id, or has a known field whose value cannot be normalised, goes to quarantine whole. Quarantined entries are written back verbatim in the `quarantine` array on every save, are never modified or dropped by the engine, and are listed by `store.problems` with a reason.
+- **R8** A record that is not an object, lacks a valid `id` or `type`, repeats an earlier id, or has a known field whose value cannot be normalised, goes to quarantine whole. Quarantined entries are written back verbatim in the `quarantine` array on every save, are never modified or dropped by the engine, and are listed by `store.problems` with a reason. The one exception is a record that a version up to 2026.12.5 set aside for a value that was too long for it: it is a record again (DECISIONS 64).
 - **R9 Normalisation** is limited to these lossless cases: trim surrounding whitespace on `string` fields; a numeric string for `int` or `number`; a full ISO datetime for a `date` field (keep the date, and the time if not midnight); a single id for a `set` field; duplicate or unsorted `set` members. Anything else is quarantine.
 - **R10 Missing pieces** are legal in hand-written records. A record without `c` is given one from the clock with client `0ext`. An ordered record without `pos` is placed after its siblings and given a key.
 - **R11 Orphans.** A record whose required `ref` points at a missing or deleted record is valid but an orphan. Orphans are excluded from ordinary queries and listed by `store.orphans()`. `store.adoptOrphans()` moves orphan cards into a list named "Recovered" on their last known board, or on the first board.

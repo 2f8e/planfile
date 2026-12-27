@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { suite } from '../lib/assert.mjs'
 import { createClock } from '../../src/core/clock.js'
 import { emptyData } from '../../src/core/format.js'
-import { COLORS, fieldDef } from '../../src/core/registry.js'
+import { COLORS } from '../../src/core/registry.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
 import { addCards, createBoard, duplicateCard, moveCards } from '../../src/app/board/actions.js'
@@ -146,8 +146,10 @@ const member = (store, id) => [store.value(store.get(id), 'name'), store.value(s
   t.eq([store.version, fresh(), store.list('member').length], [v, [], 2], 'and no transaction: no version, no event')
   t.eq([nameTaken(store, 'ANN bell'), nameTaken(store, ' Bob '), nameTaken(store, 'Ann'), nameTaken(store, ''), nameTaken(store, 'Ann Bell', ann), nameTaken(store, 'bob', ann), nameTaken(store, undefined)], [true, true, false, false, false, true, false], 'nameTaken: trimmed and whatever the case; a part of a name is free; a member does not clash with itself; an empty name is nobody\'s')
   t.throws(() => createMember(store, { name: 'x', color: 'mauve' }), 'E_VALIDATION', 'a colour the registry does not know is refused by the store')
-  t.throws(() => createMember(store, { name: 'x'.repeat(fieldDef('member', 'name').max + 1) }), 'E_VALIDATION', 'so is a name longer than a member name may be: nothing is cut silently')
   t.eq(fresh(), [], 'a refused action changed nothing')
+  t.eq(store.get(createMember(store, { name: 'x'.repeat(3000) })).name.length, 3000, 'a name may be as long as somebody makes it')
+  store.undo()
+  fresh()
 
   // one transaction for the member and its tick
   const cy = createMember(store, { name: 'Cy' }, one)

@@ -16,14 +16,11 @@
 //           while the due date of the card had to stop short of it (monthly on the 31st: the card of February is due
 //           on the 28th and carries `day: 31`, so the one of March is due on the 31st again and carries none)
 //
-// Nothing else is a rule: another key, another unit, a number that is no whole number from 1 to 999. Whatever else
+// Nothing else is a rule: another key, another unit, a number that is no whole number from 1 on. Whatever else
 // is found in `recur` reads as "Never" and is left as it is until the user chooses a rule or "Never".
 const VALUE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/
 const UNITS = ['day', 'weekday', 'week', 'month', 'year']
 const WORDS = { day: ['daily', 'days'], week: ['weekly', 'weeks'], month: ['monthly', 'months'], year: ['yearly', 'years'] }
-
-/** The most units a rule can skip. */
-export const EVERY_MAX = 999
 
 /** The choices of "Repeat", in the order they are offered; any other rule is one of "Every N days, weeks, months or years". */
 export const REPEATS = Object.freeze([
@@ -107,7 +104,7 @@ export function startsAfter(start, due) {
 export function ruleOf(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const { unit, every, day } = value
-  if (!UNITS.includes(unit) || !Number.isInteger(every) || every < 1 || every > EVERY_MAX || (unit === 'weekday' && every !== 1)) return null
+  if (!UNITS.includes(unit) || !Number.isSafeInteger(every) || every < 1 || (unit === 'weekday' && every !== 1)) return null
   const aimed = unit === 'month' || unit === 'year'
   if (Object.keys(value).some((key) => key !== 'unit' && key !== 'every' && !(key === 'day' && aimed))) return null
   if (day === undefined) return { unit, every }

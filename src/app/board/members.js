@@ -29,7 +29,7 @@ import { assigneesOf, cardsWithMember, closed, createMember, deleteMember, editM
 import { button, h, icon, place, setCaret } from './dom.js'
 import { menuItem } from './popover.js'
 import { stampOf } from '../../core/record.js'
-import { COLORS, fieldDef } from '../../core/registry.js'
+import { COLORS } from '../../core/registry.js'
 
 const FACES_MAX = 3 // the faces a tile shows before it counts the rest: "+2"
 const ME = '@me' // values of the filter's facet that are no member: no id can hold an "@"
@@ -45,7 +45,6 @@ const seen = (el) => !!el && !el.hidden && el.getClientRects().length > 0
 /** Called once with the board context, after the screen is built and before its first paint. */
 export function mountMembers(ctx) {
   const { store, state, layers } = ctx
-  const nameMax = fieldDef('member', 'name').max
   let sheet = null // the open "Members" sheet
   let pick = null // the open picker
   let lost = null // the member "me" was when it went: { id, doc }
@@ -171,7 +170,6 @@ export function mountMembers(ctx) {
       class: 'pf-input',
       test: 'members-name',
       type: 'text',
-      maxlength: nameMax,
       placeholder: label,
       'aria-label': label,
       autocomplete: 'off',
@@ -665,7 +663,7 @@ export function mountMembers(ctx) {
         const quiet = (event) => {
           if (ARROWS.includes(event.key)) event.stopPropagation()
         }
-        p.search = h('input', { class: 'pf-input', test: 'member-search', type: 'text', maxlength: nameMax, placeholder: 'Search or add a member', 'aria-label': 'Search or add a member', autocomplete: 'off', spellcheck: 'false', oninput: () => paintPicker(), onkeydown: searchKeys })
+        p.search = h('input', { class: 'pf-input', test: 'member-search', type: 'text', placeholder: 'Search or add a member', 'aria-label': 'Search or add a member', autocomplete: 'off', spellcheck: 'false', oninput: () => paintPicker(), onkeydown: searchKeys })
         p.mineFace = h('span', { class: 'pf-face', 'aria-hidden': 'true' })
         p.mine = h('button', { type: 'button', class: 'pf-mem-row', test: 'member-mine', hidden: true, onclick: () => (me() ? toggle(state.get('me')) : ask()) }, p.mineFace, h('span', { class: 'pf-mem-name' }, 'Assign to me'), h('span', { class: 'pf-mem-mark' }, icon('check')))
         // "Who are you?": asked where the list is, when "Assign to me" is pressed and this browser is nobody yet.

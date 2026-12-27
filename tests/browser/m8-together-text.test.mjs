@@ -1238,7 +1238,7 @@ function fixture() {
     }
     // a cover that is no colour: within the 20 characters the registry allows, it reaches the board
     for (const value of ['red;x:url(//a)', 'url(javascript:1)', 'expression(1)', '"><b onclick=1>', 'mauve', 'red full x', ' full', 'RED', 'constructor', 'pf-cover-full', 'red  full']) put(file, 'cover', value, { held: value === ' full' ? 'full' : value })
-    for (const value of [7, ['red'], { color: 'red' }, 'x'.repeat(21)]) put(file, 'cover', value, { aside: true })
+    for (const value of [7, ['red'], { color: 'red' }]) put(file, 'cover', value, { aside: true })
     // a rule that is no rule: `recur` is any JSON, so all of it reaches the board
     for (const value of ['weekly', ['day'], { unit: 'day', every: 1e9 }, { unit: '<img src=x onerror=' + P + '>', every: 1 }, { unit: 'day', every: 1, extra: { a: { b: [1, 2, { c: '<script>' + P + '</script>' }] } } }, { unit: 'weekday', every: 2 }, 42, true, { unit: 'day', every: '1' }, { unit: 'month', every: 1, day: 99 }, { every: 1 }]) put(file, 'recur', value)
     // dates no calendar has: the registry takes any four digits, any month to 12, any day to 31, any two digits of time
@@ -1526,7 +1526,7 @@ try {
     d = drive(p)
     await p.waitForSelector(q('canvas'))
     await until(p, (id) => !!document.querySelector('[data-test="card-tile"][data-id="' + id + '"]'), ids.five)
-    t.eq(await walk(p, 'boot'), [], 'X11: a file with every hostile text as member, label, template and comment, and one junk value to a record: it opens; ' + fx.aside.length + ' entries are put aside (a cover that is no text or too long, a date that is none, an estimate that is no number), and ' + (fx.junk.length - fx.aside.length) + ' junk values are held as they came')
+    t.eq(await walk(p, 'boot'), [], 'X11: a file with every hostile text as member, label, template and comment, and one junk value to a record: it opens; ' + fx.aside.length + ' entries are put aside (a cover that is no text, a date that is none, an estimate that is no number), and ' + (fx.junk.length - fx.aside.length) + ' junk values are held as they came')
     t.eq(await inPage(p, () => document.querySelector('[data-test="board-name"]').textContent), 'Together', 'the first board is open')
     await shot(p, '01-canvas')
   })

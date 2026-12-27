@@ -1,16 +1,14 @@
 // The schema-1 registry: record types, their fields, field kinds and value normalisation (spec 7.4, 7.5, R9).
 import { isId } from './ids.js'
-import { cmp, stableStringify } from './json.js'
+import { cmp } from './json.js'
 
 export const COLORS = Object.freeze(['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'teal', 'pink', 'gray'])
 export const RESERVED = Object.freeze(['id', 'type', 'c', 'fu'])
 export const NAME_RE = /^[a-z][A-Za-z0-9]{0,31}$/
 export const POS_RE = /^[0-9A-Za-z]{1,64}$/
-export const TEXT_MAX = 100000
-export const JSON_MAX = 20000
 
 const EMPTY = Object.freeze([])
-const str = (max) => ({ kind: 'string', max })
+const str = { kind: 'string' }
 const text = { kind: 'text' }
 const bool = { kind: 'bool' }
 const date = { kind: 'date' }
@@ -28,25 +26,25 @@ const POS = { kind: 'pos' }
  */
 export const TYPES = Object.freeze({
   __proto__: null, // no inherited keys: a record may have the type `constructor` or `toString` (R1)
-  workspace: { prefix: 'w', parent: null, ordered: false, fields: { name: str(200), cardSeq: { kind: 'int', rule: 'max' }, keyPrefix: str(8), settings: json } },
-  member: { prefix: 'u', parent: null, ordered: false, fields: { name: str(100), color } },
-  label: { prefix: 't', parent: null, ordered: false, fields: { name: str(60), color } },
-  sprint: { prefix: 's', parent: null, ordered: false, fields: { name: str(200), start: date, end: date, state: { kind: 'enum', values: ['planned', 'active', 'closed'], default: 'planned' } } },
-  board: { prefix: 'b', parent: null, ordered: true, fields: { name: str(200), desc: text, hideTicks: bool, archived: bool } },
-  list: { prefix: 'l', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str(200), wip: { kind: 'int' }, doneRule: bool, collapsed: bool, archived: bool } },
+  workspace: { prefix: 'w', parent: null, ordered: false, fields: { name: str, cardSeq: { kind: 'int', rule: 'max' }, keyPrefix: str, settings: json } },
+  member: { prefix: 'u', parent: null, ordered: false, fields: { name: str, color } },
+  label: { prefix: 't', parent: null, ordered: false, fields: { name: str, color } },
+  sprint: { prefix: 's', parent: null, ordered: false, fields: { name: str, start: date, end: date, state: { kind: 'enum', values: ['planned', 'active', 'closed'], default: 'planned' } } },
+  board: { prefix: 'b', parent: null, ordered: true, fields: { name: str, desc: text, hideTicks: bool, archived: bool } },
+  list: { prefix: 'l', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str, wip: { kind: 'int' }, doneRule: bool, collapsed: bool, archived: bool } },
   card: {
     prefix: 'c', parent: 'list', ordered: true,
     fields: {
-      list: ref('list', true), title: { kind: 'string', max: 500, required: true }, desc: text, num: { kind: 'int' },
+      list: ref('list', true), title: { kind: 'string', required: true }, desc: text, num: { kind: 'int' },
       labels: set('label'), assignees: set('member'), due: date, start: date, done: bool, doneAt: instant,
-      estimate: { kind: 'number' }, cover: str(20), archived: bool, archivedAt: instant, sprint: ref('sprint'),
+      estimate: { kind: 'number' }, cover: str, archived: bool, archivedAt: instant, sprint: ref('sprint'),
       template: bool, recur: json,
     },
   },
-  check: { prefix: 'k', parent: 'card', ordered: true, fields: { card: ref('card', true), text: str(500), done: bool } },
+  check: { prefix: 'k', parent: 'card', ordered: true, fields: { card: ref('card', true), text: str, done: bool } },
   comment: { prefix: 'm', parent: 'card', ordered: false, fields: { card: ref('card', true), body: text, author: ref('member') } },
   link: { prefix: 'n', parent: null, ordered: false, fields: { from: ref('card', true), to: ref('card', true), kind: { kind: 'enum', values: ['blocks', 'relates'], default: 'relates' } } },
-  view: { prefix: 'v', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str(200), config: json } },
+  view: { prefix: 'v', parent: 'board', ordered: true, fields: { board: ref('board', true), name: str, config: json } },
 })
 
 /** F9 order of types in the file. */
@@ -123,7 +121,7 @@ const realDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1
 /**
  * Check and normalise one field value against its definition (`def` from fieldDef, or null for an unknown field).
  * Returns { ok: true, value, fixed } or { ok: false, reason }. `fixed` is true when a lossless repair (R9) changed
- * the value. null and undefined are always valid and mean "no value".
+ * the value. null and undefined are always valid and mean "no value". No text is too long (DECISIONS 64).
  */
 export function normaliseValue(def, value) {
   if (value === null || value === undefined) return good(null, false)
@@ -133,8 +131,6 @@ export function normaliseValue(def, value) {
     case 'text': {
       if (typeof value !== 'string') return bad('not a string')
       const v = def.kind === 'string' ? value.trim() : value
-      const max = def.kind === 'text' ? TEXT_MAX : def.max
-      if (v.length > max) return bad('longer than ' + max + ' characters')
       if (v === '') return good(null, true)
       return good(v, v !== value)
     }
@@ -177,7 +173,7 @@ export function normaliseValue(def, value) {
     case 'enum':
       return def.values.includes(value) ? good(value) : bad('not one of ' + def.values.join(', '))
     case 'json':
-      return stableStringify(value).length > JSON_MAX ? bad('longer than ' + JSON_MAX + ' characters') : good(value)
+      return good(value)
     default:
       return bad('unknown kind ' + def.kind)
   }

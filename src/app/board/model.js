@@ -5,12 +5,9 @@
 // "Visible" means live and not archived. store.list and store.children already leave out deleted records and
 // orphans; archived ones are left out here.
 
-import { cut } from './text.js'
-import { fieldDef } from '../../core/registry.js'
 
 const DAY_MS = 86400000
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-const PASTE_MAX = 200 // cards made from one paste
 
 const shown = (store) => (rec) => store.value(rec, 'archived') !== true
 
@@ -202,13 +199,12 @@ export function archiveOf(store, boardId) {
   return { lists: lists.filter((list) => !shown(store)(list)), cards }
 }
 
-/** The card titles in a pasted or typed text: one per line that is not blank, trimmed and cut to what a title holds. */
+/** The card titles in a pasted or typed text: one per line that is not blank, trimmed: every line, however many and however long. */
 export function titlesFrom(text) {
   const out = []
-  const max = fieldDef('card', 'title').max
   for (const line of String(text).split(/\r?\n/)) {
-    const title = cut(line.trim(), max).trim() // a cut lies between two characters (text.js)
-    if (title && out.length < PASTE_MAX) out.push(title)
+    const title = line.trim()
+    if (title) out.push(title)
   }
   return out
 }

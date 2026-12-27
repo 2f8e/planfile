@@ -11,8 +11,7 @@
 // On a read-only workspace the picker does not open, and the page only shows the labels.
 import { cardsWithLabel, createLabel, deleteLabel, editLabel, freeColor, setCardLabel } from './actions-labels.js'
 import { button, fill, h, icon } from './dom.js'
-import { cut } from './text.js'
-import { COLORS, fieldDef } from '../../core/registry.js'
+import { COLORS } from '../../core/registry.js'
 
 const EDGE = 8 // what a popover keeps clear of the window's edge
 const GAP = 4 // between an anchor and its popover (src/app/board/popover.js)
@@ -124,7 +123,6 @@ export function attempt(ctx, label, fn, out = {}) {
 /** Called once with the board context, after the screen is built and before its first paint. */
 export function mountLabels(ctx) {
   const { store } = ctx
-  const nameMax = fieldDef('label', 'name').max
   let view = null // the open picker
 
   const cardOf = (id) => {
@@ -299,8 +297,8 @@ export function mountLabels(ctx) {
     const label = labelOf(id)
     if (id && !label) return
     const e = { id: label ? label.id : null, rec: label, color: label ? store.value(label, 'color') : freeColor(store), touched: { name: false, color: false } }
-    e.name = h('input', { class: 'pf-input', test: 'label-name-input', type: 'text', maxlength: nameMax, placeholder: 'A name, or none: a colour alone', 'aria-label': 'Label name', autocomplete: 'off' })
-    e.name.value = label ? store.value(label, 'name') || '' : cut(view.search.value.trim(), nameMax) // a cut lies between two characters (text.js)
+    e.name = h('input', { class: 'pf-input', test: 'label-name-input', type: 'text', placeholder: 'A name, or none: a colour alone', 'aria-label': 'Label name', autocomplete: 'off' })
+    e.name.value = label ? store.value(label, 'name') || '' : view.search.value.trim()
     e.name.addEventListener('input', () => {
       e.touched.name = true
       paintEditor()

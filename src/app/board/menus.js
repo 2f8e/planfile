@@ -216,7 +216,6 @@ export function mountMenus(ctx) {
       test: 'list-menu-limit',
       type: 'text',
       inputmode: 'numeric',
-      maxlength: 3,
       autocomplete: 'off',
       placeholder: 'None',
       'aria-label': 'Card limit (empty for none)',
