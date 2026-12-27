@@ -30,7 +30,10 @@ function fixture() {
     const other = tx.create('board', { name: 'Home' })
     const shelf = tx.create('list', { board: other, name: 'Later' })
     const away = tx.create('card', { list: shelf, title: 'At home' })
-    return { board, todo, doing, done, cards, check, other, away }
+    const third = tx.create('board', { name: 'Shop' })
+    const [wait, soon] = ['Waiting room', 'Counter'].map((name) => tx.create('list', { board: third, name }))
+    const shelved = tx.create('card', { list: wait, title: 'Shelved' })
+    return { soon, shelved, board, todo, doing, done, cards, check, other, away }
   })
   ms = real - 2 * DAY
   store.tx('move', (tx) => tx.update(ids.cards[0], { list: ids.doing }))
@@ -143,7 +146,7 @@ async function classic() {
   await page.fill(q('filter-text'), '')
   await page.selectOption(q('timeline-scope'), 'all')
   await drawn(page)
-  t.eq([await groups(page), await page.isVisible(q('timeline-add'))], [['In progress 1', 'To do 12'], false], 'all boards at once, a group for each kind')
+  t.eq([await groups(page), await page.isVisible(q('timeline-add'))], [['In progress 1', 'To do 13'], false], 'all boards at once, a group for each kind')
   await page.click(q('rail-board') + '[data-id="' + ids.other + '"]')
   await page.waitForFunction(() => document.querySelectorAll('[data-test="timeline-row"]').length === 1)
   t.eq(await groups(page), ['Later 1'], 'a board at the side leads to its own timeline')
@@ -162,8 +165,71 @@ async function classic() {
   await page.waitForFunction(() => document.querySelectorAll('[data-test="timeline-row"]').length === 1)
   t.eq(await page.locator(q('timeline-open')).count(), 0, 'a card that goes takes its open row with it')
   await page.evaluate((id) => window.planfile.store.tx('Remove', (tx) => tx.remove(id)), ids.other)
-  await page.waitForFunction(() => document.querySelectorAll('[data-test="timeline-row"]').length > 1)
-  t.eq((await groups(page))[0], 'Doing 1', 'a board that goes hands over to the next')
+  await page.waitForFunction(() => document.querySelector('[data-test="timeline-group"] span').textContent === 'Waiting room')
+  t.eq(await groups(page), ['Waiting room 1'], 'a board that goes hands over to the one beside it')
+  await page.context().close()
+}
+
+/** What the board and the timeline do to each other. */
+async function between() {
+  const page = await start({ viewport: { width: 700, height: 420 } })
+  const move = (id, list) => page.evaluate(([card, to]) => window.planfile.store.tx('Move', (tx) => tx.update(card, { list: to })), [id, list])
+  const places = () => page.evaluate(() => { const c = document.querySelector('[data-test="canvas"]'); return [Math.round(c.scrollLeft), Math.round(c.querySelector('[data-test="list-cards"]').scrollTop)] })
+  await page.evaluate(() => { const c = document.querySelector('[data-test="canvas"]'); c.querySelector('[data-test="list-cards"]').scrollTop = 90; c.scrollLeft = 120 })
+  await drawn(page)
+  const was = await places()
+  await toTimeline(page)
+  await page.click(q('app-menu'))
+  await page.click(q('menu-timeline'))
+  await page.waitForSelector(q('card-tile'))
+  await drawn(page)
+  t.eq([was[0] > 0 && was[1] > 0, await places()], [true, was], 'the board comes back where it was scrolled to')
+
+  // the board in lanes is drawn anew while it is out of sight
+  await page.click(q('lanes-button'))
+  await page.click(q('lanes-by-label'))
+  await page.waitForSelector(q('lane-cell'))
+  await page.keyboard.press('t')
+  await page.waitForSelector(q('timeline-row'))
+  await move(ids.cards[3], ids.doing)
+  await drawn(page)
+  await page.keyboard.press('t')
+  await page.waitForSelector(q('card-tile'))
+  await drawn(page)
+  const laid = await page.evaluate((id) => {
+    const tile = document.querySelector('[data-test="card-tile"][data-id="' + id + '"]')
+    const col = tile.closest('[data-test="list-column"]')
+    const head = col.querySelector('.pf-list-head').getBoundingClientRect()
+    const box = tile.getBoundingClientRect()
+    return [col.getAttribute('data-id'), box.height > 20, box.top >= head.bottom - 1, box.left >= head.left - 1 && box.right <= head.right + 1]
+  }, ids.cards[3])
+  t.eq(laid, [ids.doing, true, true, true], 'a card moved meanwhile lies in its new list, under the head of it, in lanes too')
+
+  // a card of a board that is not the one open
+  await page.keyboard.press('t')
+  await page.waitForSelector(q('timeline-row'))
+  await page.selectOption(q('timeline-scope'), 'all')
+  await drawn(page)
+  await page.click(q('timeline-more'))
+  await page.click(row(ids.shelved))
+  await page.waitForSelector(q('timeline-open'))
+  await page.click(q('timeline-next'))
+  await drawn(page)
+  t.eq([await listOf(page, ids.shelved), await page.locator(q('timeline-open')).count()], [ids.soon, 1], 'of all boards: a card moves on within its own board')
+  await page.click(q('timeline-card'))
+  await page.waitForSelector(q('card-dialog'))
+  t.eq(await page.textContent(q('card-dialog') + ' ' + q('dialog-title')), 'Shelved', 'and its window opens')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(q('card-dialog'), { state: 'detached' })
+
+  // the filter field
+  await page.keyboard.press('/')
+  await page.keyboard.type('card 5')
+  await page.waitForFunction(() => document.querySelectorAll('[data-test="timeline-row"]').length === 1)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await drawn(page)
+  t.eq([await page.isVisible(q('timeline-view')), await page.evaluate(() => document.activeElement.checkVisibility())], [true, true], 'Escape in the filter field leaves the focus on something that can be seen')
   await page.context().close()
 }
 
@@ -173,13 +239,16 @@ async function panels() {
   await toPanels(page)
   t.eq([await page.getAttribute('.pf-app', 'data-look'), await page.isVisible(q('sidebar')), await page.isVisible(q('numbers')), await page.isVisible(q('canvas'))], ['panels', true, true, true], 'the look is chosen in Settings: boards at the side, numbers above the board')
   const item = (id) => q('sidebar-item') + '[data-id="' + id + '"]'
-  t.eq([await page.textContent(item(ids.board) + ' .pf-side-count'), await page.locator(item(ids.board) + ' .pf-side-dot').count(), await page.textContent(item('all') + ' .pf-side-count')], ['12', 1, '13'], 'each with its open cards, and a dot where something is in progress')
+  t.eq([await page.textContent(item(ids.board) + ' .pf-side-count'), await page.locator(item(ids.board) + ' .pf-side-dot').count(), await page.textContent(item('all') + ' .pf-side-count')], ['12', 1, '14'], 'each with its open cards, and a dot where something is in progress')
   await page.click(item(ids.other))
   await page.waitForFunction((id) => document.querySelector('[data-test="sidebar-item"][aria-current]').getAttribute('data-id') === id, ids.other)
   t.eq([await page.locator(q('card-tile')).count(), await focused(page)], [1, ['sidebar-item', ids.other]], 'a press opens the board, and the focus stays')
+  await page.locator(q('card-tile')).first().click({ modifiers: ['Control'] })
+  await page.waitForSelector(q('select-bar'))
   await page.click(item('all'))
   await page.waitForSelector(q('timeline-row'))
-  t.eq(await groups(page), ['In progress 1', 'To do 12'], 'all boards open the timeline')
+  await drawn(page)
+  t.eq([await groups(page), await page.locator(q('select-bar')).count()], [['In progress 1', 'To do 13'], 0], 'all boards open the timeline; what was selected on the board is not any more')
   await page.click(q('view-board'))
   await page.waitForSelector(q('card-tile'))
   t.eq(await page.evaluate(() => JSON.stringify(window.planfile.store.data())), text, 'nothing of this is in the file')
@@ -219,7 +288,7 @@ async function phone(width, look) {
   await page.context().close()
 }
 
-await Promise.all([classic(), panels(), phone(320, 'classic'), phone(360, 'panels')])
+await Promise.all([classic(), between(), panels(), phone(320, 'classic'), phone(360, 'panels')])
 t.eq(errors, [], 'no error in any of these pages')
 await b.close()
 fs.rmSync(dir, { recursive: true, force: true })

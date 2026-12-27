@@ -31,6 +31,7 @@ export function mountTimeline(ctx) {
   let shownFor = null // the board, or 'all', the rows were drawn for
   let timer = 0
   let from = null // the card the keyboard was on when the view was changed: it is given the focus there too
+  let up = false // whether the timeline was on screen when it was painted last
   let turn = false // whether the view was just changed and that is still to be done
 
   const on = () => state.get('view') === 'timeline'
@@ -43,7 +44,6 @@ export function mountTimeline(ctx) {
     const at = document.activeElement && document.activeElement.closest('.pf-card, .pf-tl-row')
     if (at) from = at.getAttribute('data-id')
     turn = (view === 'timeline') !== on() && !bar.contains(document.activeElement)
-    if (view === 'timeline' && ctx.hooks.clearSelection) ctx.hooks.clearSelection()
     state.set(view === 'board' ? { view, scope: null } : { view })
   }
   const toBoard = button('Board', { class: 'pf-seg-btn', test: 'view-board', icon: 'board', onclick: pick('board') })
@@ -294,6 +294,9 @@ export function mountTimeline(ctx) {
     const panels = state.get('look') === 'panels'
     const live = on() && !!board
     if (el.hidden === live) el.hidden = !live
+    // whichever way led here: a bar over the timeline would act on cards that nobody can see
+    if (live && !up && ctx.hooks.clearSelection) ctx.hooks.clearSelection()
+    up = live
     bar.hidden = !board || !(live || panels)
     strip.hidden = !board || !(live || panels)
     for (const one of [bar, strip]) one.setAttribute('data-over', live ? 'timeline' : 'board')

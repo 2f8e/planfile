@@ -748,7 +748,7 @@ optionally `order`, `groupTitle`, `repeat`:
   build with every module mounted. Hand rows in when the module is mounted, not later, so that the check at
   mounting sees them.
 - **Taken:** the four arrows, the same with `Shift+`, `Home`, `End`, `Escape`, `Space`, `Enter` (with Shift or Ctrl
-  too: the canvas opens the card), `,` `.` `/` `?`, `e` `l` `d` `c` `n` `f` `b`, and `Ctrl+z`, `Ctrl+y`, `Ctrl+s`,
+  too: the canvas opens the card), `,` `.` `/` `?`, `e` `l` `d` `c` `n` `f` `b` `t`, and `Ctrl+z`, `Ctrl+y`, `Ctrl+s`,
   each with Shift too. `Tab` is the browser's, as are `Ctrl+f`, `Ctrl+p`, `Ctrl+r`, `Ctrl+t`, `Ctrl+w`, `F5` and
   their like: leave them alone. `Escape` stays the built-in row's (it lets go of the card) and cannot be a part's
   key: a module that has something of its own for Escape uses `ctx.layers.onEscape(fn)`, which is asked first. A
