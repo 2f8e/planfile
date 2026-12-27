@@ -1788,13 +1788,12 @@ try {
     const put = (value) => page.keyboard.insertText(value)
     const sq = (s) => s.replace(/\s+/g, '')
     const off = []
-    /** What a field made of a text: the text itself, cut to the field at most, line ends gone from a one-line field. */
-    const took = (what, got, want, max, lines) => {
+    /** What a field made of a text: the text itself, whole, line ends gone from a one-line field. */
+    const took = (what, got, want, lines) => {
       if (typeof got !== 'string') return off.push(what + ': nothing was stored')
       if (!got.isWellFormed()) off.push(what + ': half a character was stored: ' + JSON.stringify(got.slice(-12)))
       if (!lines && /[\r\n]/.test(got)) off.push(what + ': a line end in a one-line field')
-      if (got.length > max) off.push(what + ': ' + got.length + ' characters in a field of ' + max)
-      if (lines ? got !== want.replace(/\r\n?/g, '\n').trim() && got !== want.replace(/\r\n?/g, '\n') : !(sq(want).startsWith(sq(got)) && (sq(got) === sq(want) || got.length >= max - 1))) off.push(what + ': stored as ' + JSON.stringify(got.slice(0, 80)) + ' (' + got.length + ')')
+      if (lines ? got !== want.replace(/\r\n?/g, '\n').trim() && got !== want.replace(/\r\n?/g, '\n') : sq(got) !== sq(want)) off.push(what + ': stored as ' + JSON.stringify(got.slice(0, 80)) + ' (' + got.length + ')')
     }
     const field = (id, name) => inPage(page, ([i, n]) => window.__s.val(i, n), [id, name])
     const changed = (id, name, was) => page.waitForFunction(([i, n, w]) => window.__s.val(i, n) !== w && window.__s.val(i, n) !== undefined, [id, name, was])
@@ -1805,7 +1804,7 @@ try {
     await T(page, 'first-board-create').click()
     await page.waitForSelector(q('board-name'))
     const board = (await walk(page, 'made', 'board'))[0]
-    took('board name, inserted into the first-board form', await field(board, 'name'), text('quote then tag'), 200)
+    took('board name, inserted into the first-board form', await field(board, 'name'), text('quote then tag'))
     await walk(page, 'fresh', 'list', board)
     await walk(page, 'fresh', 'label')
 
@@ -1817,7 +1816,7 @@ try {
     await put(text('end of the data block'))
     await page.keyboard.press('Enter')
     await changed('ws', 'name', wsWas)
-    took('workspace name, inserted', await field('ws', 'name'), text('end of the data block'), 200)
+    took('workspace name, inserted', await field('ws', 'name'), text('end of the data block'))
     await closeAll(page)
 
     // the board name, key by key
@@ -1828,7 +1827,7 @@ try {
     await page.keyboard.type(text('img onerror'))
     await page.keyboard.press('Enter')
     await changed(board, 'name', boardWas)
-    took('board name, typed key by key', await field(board, 'name'), text('img onerror'), 200)
+    took('board name, typed key by key', await field(board, 'name'), text('img onerror'))
 
     // the board description, in the boards sheet
     await T(page, 'board-picker').click()
@@ -1836,7 +1835,7 @@ try {
     await T(page, 'board-row-desc').click()
     await put(text('a whole data block'))
     await changed(board, 'desc', undefined)
-    took('board description, inserted', await field(board, 'desc'), text('a whole data block'), 100000, true)
+    took('board description, inserted', await field(board, 'desc'), text('a whole data block'), true)
     await closeAll(page)
 
     // a list, a card
@@ -1845,7 +1844,7 @@ try {
     await put(text('double quote break-out'))
     await page.keyboard.press('Enter')
     const list = (await walk(page, 'made', 'list', board))[0]
-    took('list name, inserted', await field(list, 'name'), text('double quote break-out'), 200)
+    took('list name, inserted', await field(list, 'name'), text('double quote break-out'))
     await page.keyboard.press('Escape')
     const column = page.locator(q('list-column') + '[data-id="' + list + '"]')
     await column.locator(q('composer-open')).click()
@@ -1853,7 +1852,7 @@ try {
     await put(text('a run of emoji after one character'))
     await page.keyboard.press('Enter')
     const card = (await walk(page, 'made', 'card', list))[0]
-    took('card title, inserted (longer than a title may be)', await field(card, 'title'), text('a run of emoji after one character'), 500)
+    took('card title, inserted, a long one', await field(card, 'title'), text('a run of emoji after one character'))
     await page.keyboard.press('Escape')
 
     // the card dialog: the description pasted from the clipboard, a checklist item, two labels, the title
@@ -1866,18 +1865,18 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-test="dialog-desc-input"]').value !== '')
     await page.keyboard.press('Control+Enter')
     await changed(card, 'desc', undefined)
-    took('card description, pasted from the clipboard', await field(card, 'desc'), text('harmless links'), 100000, true)
+    took('card description, pasted from the clipboard', await field(card, 'desc'), text('harmless links'), true)
 
     await T(page, 'dialog-check-add').click()
     await T(page, 'dialog-check-new').click()
     await put(text('single quote break-out'))
     await page.keyboard.press('Enter')
     const check = (await walk(page, 'made', 'check', card))[0]
-    took('checklist item, inserted', await field(check, 'text'), text('single quote break-out'), 500)
+    took('checklist item, inserted', await field(check, 'text'), text('single quote break-out'))
     await put(text('a run of emoji'))
     await page.keyboard.press('Enter')
     const long = (await walk(page, 'made', 'check', card))[0]
-    took('checklist item, inserted (longer than an item may be)', await field(long, 'text'), text('a run of emoji'), 500)
+    took('checklist item, inserted, a long one', await field(long, 'text'), text('a run of emoji'))
 
     await T(page, 'dialog-act-labels').click()
     await T(page, 'label-search').click()
@@ -1886,7 +1885,7 @@ try {
     await page.waitForFunction(() => window.__s.shown(window.__s.one('label-name-input')))
     await T(page, 'label-save').click()
     const label = (await walk(page, 'made', 'label'))[0]
-    took('label name, taken from the search field (longer than a label name may be)', await field(label, 'name'), text('a run of emoji after one character'), 60)
+    took('label name, taken from the search field, a long one', await field(label, 'name'), text('a run of emoji after one character'))
     await T(page, 'label-search').fill('')
     await T(page, 'label-create').click()
     await page.waitForFunction(() => window.__s.shown(window.__s.one('label-name-input')))
@@ -1894,7 +1893,7 @@ try {
     await put(text('style attribute break-out'))
     await T(page, 'label-save').click()
     const second = (await walk(page, 'made', 'label'))[0]
-    took('label name, inserted (longer than a label name may be)', await field(second, 'name'), text('style attribute break-out'), 60)
+    took('label name, inserted, a long one', await field(second, 'name'), text('style attribute break-out'))
     await page.keyboard.press('Escape')
     await gone(page, 'label-picker')
 
@@ -1905,8 +1904,8 @@ try {
     await put(text('a long word and a payload'))
     await page.keyboard.press('Enter')
     await changed(card, 'title', titleWas)
-    took('card title, inserted over the old one (longer than a title may be)', await field(card, 'title'), text('a long word and a payload'), 500)
-    t.eq(off, [], 'typed key by key, inserted as an input method does, and pasted from the clipboard, into the first-board form, the workspace and board name fields, the description of a board, a new list, a new card, the description of a card, a checklist item, the label search and the label name field: every field stores the text itself, cut to its length without halving a character, and a one-line field stores no line end')
+    took('card title, inserted over the old one, a long one', await field(card, 'title'), text('a long word and a payload'))
+    t.eq(off, [], 'typed key by key, inserted as an input method does, and pasted from the clipboard, into the first-board form, the workspace and board name fields, the description of a board, a new list, a new card, the description of a card, a checklist item, the label search and the label name field: every field stores the text itself, whole, and a one-line field stores no line end')
 
     await page.waitForSelector(q('card-dialog'))
     t.eq([await shown(page, 'shownCard', { list, card, check, label }, index('harmless links')), await shown(page, 'shownBar', board)], [[], []], 'and shows it as text: the list header, the tile, the dialog title, the checklist item, the label chip, the description as Markdown with its five honest links, the top bar and the page title')

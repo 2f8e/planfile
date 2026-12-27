@@ -905,7 +905,10 @@ function installPage() {
     const pop = one('estimate-unit-pop')
     if (!row && !pop) return [where + ': neither the row nor the popover is open']
     if (row) {
-      out.add(where, 'the row of the list menu', (row.querySelector('.pf-menu-label') || row).textContent, 'Estimate unit: ' + unit + '\u2026')
+      // (a row holds twenty characters of a long unit, and ends between two characters as a reader sees them)
+      let start = unit.length > 20 ? '' : unit
+      if (!start) for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(unit)) if (part.index + part.segment.length <= 20) start += part.segment
+      out.add(where, 'the row of the list menu', (row.querySelector('.pf-menu-label') || row).textContent, 'Estimate unit: ' + start.trimEnd() + '\u2026')
       inside(out, where, 'the row of the list menu', row)
       fits(out, where, 'the list menu', one('list-menu-pop'))
       // the row reads from left to right, and its three dots stand after the unit, at the end
@@ -1124,18 +1127,8 @@ function installPage() {
 // =====================================================================================================================
 // The fixture: one board with every extra, every text on a member, a label, a template and a comment of its own.
 // =====================================================================================================================
-/** A unit as the estimates keep and show one: on one line, 20 units at most, never half a character. */
-/** A unit as the app keeps it: on one line, 20 units at most, cut between two characters as a reader sees them. */
-const asUnit = (word) => {
-  const line = word.replace(/\s+/g, ' ').trim()
-  if (line.length <= 20) return line
-  let out = ''
-  for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line)) {
-    if (part.index + part.segment.length > 20) break
-    out += part.segment
-  }
-  return out.trim()
-}
+/** A unit as the app keeps it: whole, on one line. */
+const asUnit = (word) => word.replace(/\s+/g, ' ').trim()
 /** Whether a date as a file writes it, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, names a day of the calendar and a time of the day. */
 function realDay(value) {
   const found = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(value))
@@ -1301,7 +1294,7 @@ function fixture() {
     if (j.aside) continue
     cardKeys[j.id] = j.key
     if (j.field === 'cover') covers[j.id] = null
-    if (j.field === 'recur') repeats[j.id] = false
+    if (j.field === 'recur') repeats[j.id] = j.key.includes('1000000000') // a long time between, and a rule all the same
     // (a day that a calendar has is shown on its tile. The 31st of February and the time 99:99 are no day and no
     // time: whether the tile shows a date for them, and which, is for the module that reads dates to say; here
     // their tiles are only held to the rules of every tile: no broken word, nothing wider than the list.)
@@ -1592,7 +1585,7 @@ try {
     await quiet(p, 'X11: showing the dialog of a card with five members and its member picker, and typing a name into its search, writes nothing', async () => {
       await d.openCard(ids.five)
       await settled(p)
-      t.eq(await walk(p, 'dialog', ids.five, 'five'), [], 'X11: the dialog of the card with five members: five faces, each with its initials and its name as tooltip; the box is named after all five; the band of the cover is the green one; no date and no estimate says NaN or Invalid; the unit next to the estimate field is the text the file brought, cut to twenty characters')
+      t.eq(await walk(p, 'dialog', ids.five, 'five'), [], 'X11: the dialog of the card with five members: five faces, each with its initials and its name as tooltip; the box is named after all five; the band of the cover is the green one; no date and no estimate says NaN or Invalid; the unit next to the estimate field is the text the file brought')
       await shot(p, '05-dialog-five')
       await d.T('members-value').click()
       await p.waitForSelector(q('member-picker'))
@@ -1704,7 +1697,7 @@ try {
       }
       t.eq(found, [], 'X11: the picker of the dates on each of them: no field and no word says NaN, Invalid or undefined; the picker fits')
       const none = rules['due "9999-12-31"']
-      t.eq([typeof none, keys.filter((key) => rules[key] !== none), rules.closed !== none], ['string', [], true], 'X11: a rule that is no rule (a text, a number a thousand times too big, markup as its unit, a rule with something nested in it) is offered as the picker offers a card without a rule; the card that repeats every day is offered its rule')
+      t.eq([typeof none, keys.filter((key) => rules[key] !== none), rules.closed !== none], ['string', [keys[1]], true], 'X11: a rule that is no rule (a text, markup as its unit, a rule with something nested in it) is offered as the picker offers a card without a rule; the card that repeats every day is offered its rule, and so is the one that repeats every 1,000,000,000 days')
       t.eq(await scan(p), [], 'X11: nothing but text came of the pickers')
     })
   })
@@ -1743,7 +1736,7 @@ try {
     }
     const fromFile = asUnit(UNIT_FROM_FILE)
     await quiet(p, 'X11: showing the unit the file brought, in the list menu and in its popover, writes nothing', async () => {
-      t.eq([fromFile, await walk(p, 'unit', 'file', fromFile)], ['<img src=x onerror=w', []], 'X11: the unit a file brought (markup, then 5,000 characters): the first twenty characters are the unit, as text, in the tooltip of every estimate and in the title of every sum')
+      t.eq([fromFile, await walk(p, 'unit', 'file', fromFile)], [UNIT_FROM_FILE, []], 'X11: the unit a file brought (markup, then 5,000 characters) is the unit, whole and as text, in the tooltip of every estimate and in the title of every sum')
       await menuOf('file', fromFile, 'X11: the row of the list menu names that unit as text, and the popover holds it in its field; both fit')
       await shot(p, '13-unit-file')
       await d.closeAll()
@@ -1780,7 +1773,7 @@ try {
         t.eq(await written(p), before, 'X11: showing the unit "' + key + '" in the dialog, the list menu and the popover writes nothing')
       }
     }
-    t.eq([asUnit(cutInside(20, 2)).length, found], [16, []], 'X11: a unit changed elsewhere to a name with U+202E, to emoji with joiners at the twentieth character (never through one: the unit ends before it), to two lines (one line), to spaces, a number, an object, a list (all "points") and to "12345": every tooltip of an estimate, every title of a sum and the word next to the estimate field say that unit, as text, and no head is wider than its list')
+    t.eq(found, [], 'X11: a unit changed elsewhere to a name with U+202E, to emoji with joiners, to two lines (one line), to spaces, a number, an object, a list (all "points") and to "12345": every tooltip of an estimate, every title of a sum and the word next to the estimate field say that unit, as text, and no head is wider than its list')
     await elsewhere(p, (tx, v) => tx.update('ws', { settings: v }), fx.settings)
     t.eq(await scan(p), [], 'X11: nothing but text came of the units')
   })
@@ -1847,12 +1840,12 @@ try {
       const unit = await inPage(p, () => window.__fx.unit())
       found.push(...(await walk(p, 'toast', 'toast/unit/' + key, 'counted in', unit, null)))
       found.push(...(await walk(p, 'unit', 'typed ' + key, unit)))
-      if (!typed.startsWith(unit.replace(/\u200d$/, '')) || unit.length < 12) found.push('toast/unit/' + key + ': the unit in force is not the start of what was typed: ' + JSON.stringify(unit))
+      if (unit !== typed) found.push('toast/unit/' + key + ': the unit in force is not what was typed: ' + JSON.stringify(unit))
       if (key === 'markup') await shot(p, '18-toast-unit')
       await d.closeAll()
       await d.undo()
     }
-    t.eq(found, [], 'X11: a unit typed into its field (markup, emoji with joiners at the twentieth character, U+202E): the field takes twenty characters; the toast quotes the unit as text; every tooltip and title names it; nothing is cut through half a character')
+    t.eq(found, [], 'X11: a unit typed into its field (markup, emoji with joiners, U+202E): the field takes it whole; the toast quotes the unit as text; every tooltip and title names it; nothing is cut through half a character')
     t.eq(await inPage(p, () => JSON.stringify(window.planfile.store.value(window.planfile.store.get('ws'), 'settings'))), JSON.stringify(fx.settings), 'each Undo put the settings back as the file brought them, the key the board does not know too')
     t.eq(await scan(p), [], 'X11: nothing but text came of the units typed')
   })

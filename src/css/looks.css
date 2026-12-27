@@ -54,7 +54,7 @@
 .pf-est { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 168px; max-width: 288px; }
 .pf-est-input { flex: none; width: 88px; height: 32px; font-variant-numeric: tabular-nums; }
 .pf-est-input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--pf-danger); }
-.pf-est-unit { min-width: 0; color: var(--pf-muted); font-size: 13px; overflow-wrap: anywhere; }
+.pf-est-unit { min-width: 0; color: var(--pf-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-est-note { flex: 1 1 100%; width: 0; min-width: 100%; margin: 4px 0 0; color: var(--pf-danger); font-size: 12px; line-height: 16px; }
 .pf-est-units { display: flex; flex-wrap: wrap; gap: 6px; }
 

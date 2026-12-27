@@ -966,7 +966,7 @@ try {
     t.eq([spent, (await settings(page)).estimateUnit], [[['local:Change estimate unit'], 1], HOSTILE_UNIT], 'the "Save" button saves what the field holds: one transaction, one write')
     await menuOf(ids.l1).click()
     await T('list-menu-pop').waitFor()
-    t.eq([await P(page, 'text', 'list-menu-estimate-unit'), await T('list-menu-estimate-unit').evaluate((el) => el.querySelectorAll('img, script, iframe, a').length)], ['Estimate unit: ' + HOSTILE_UNIT + '…', 0], 'X5: the row of the menu names that unit as the text it is: no element is made of it')
+    t.eq([await P(page, 'text', 'list-menu-estimate-unit'), await T('list-menu-estimate-unit').evaluate((el) => el.querySelectorAll('img, script, iframe, a').length)], ['Estimate unit: ' + HOSTILE_UNIT.slice(0, 20) + '…', 0], 'X5: the row of the menu names that unit as the text it is: no element is made of it')
     await page.keyboard.press('Escape')
     await T('list-menu-pop').waitFor({ state: 'detached' })
     await see(page, 'face', [ids.a], { cover: ['yellow', 'full', 'img', 'Yellow cover'], est: ['0.1', 'Estimate: 0.1 ' + HOSTILE_UNIT, true] }, 'X5: a unit that looks like markup is shown as the text it is, in the title of the badge')

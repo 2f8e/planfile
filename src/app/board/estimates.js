@@ -15,6 +15,7 @@
 import { ESTIMATE_DECIMALS, UNITS, closedUnit, estimateOf, estimateUnit, parseEstimate, setEstimate, setEstimateUnit, sumEstimates, withUnit } from './actions-looks.js'
 import { button, fill, h, icon } from './dom.js'
 import { menuItem } from './popover.js'
+import { cut, quoted } from './text.js'
 
 /** The icon of an estimate: a dial with its needle, on the 24 by 24 grid of dom.js. */
 const DIAL = 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4.5'
@@ -221,6 +222,7 @@ export function mountEstimates(ctx) {
         const word = unit()
         if (unitEl.textContent !== word) {
           unitEl.textContent = word
+          unitEl.title = word // its box shows one line of it
           input.setAttribute('aria-label', 'Estimate in ' + word)
         }
         // The field follows the store while it is untouched. A text of its own stays: while it is being typed, and
@@ -272,7 +274,7 @@ export function mountEstimates(ctx) {
     const out = {}
     if (!attempt('Change estimate unit', () => setEstimateUnit(store, word), out)) return
     closeUnit(true)
-    if (out.value) ctx.sayUndo('Estimates are now counted in “' + estimateUnit(store) + '”', 'estimate-unit')
+    if (out.value) ctx.sayUndo('Estimates are now counted in ' + quoted(estimateUnit(store)), 'estimate-unit')
   }
 
   function openUnit(anchor) {
@@ -325,9 +327,10 @@ export function mountEstimates(ctx) {
     // estimate as well as after. The row names the unit in force, so the menu tells it without being opened further.
     // The unit stands in an element that keeps the direction of its writing to itself: one that leaves U+202E open
     // took the three dots to its front.
+    // (a row of a menu holds twenty characters of it; the popover, and the title of every estimate, have the whole)
     rows(listId, menu) {
       return menuItem(
-        ['Estimate unit: ', h('bdi', null, unit()), '…'],
+        ['Estimate unit: ', h('bdi', null, cut(unit(), 20)), '…'],
         () => {
           const at = menu.anchor
           menu.close(false)
