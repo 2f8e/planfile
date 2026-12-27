@@ -1,0 +1,112 @@
+/* The look "Panels" (docs/BOARD.md, "The two looks"): calm grey surfaces with a line around them and one strong colour,
+   and the boards at the side. It is the same board: this file gives other colours to the names of tokens.css and lays
+   out the sidebar. It comes last, so that a value here wins over the one of any module; the dark values are said again
+   after the light ones, because both rules above stand on one attribute each. */
+.pf-side { display: none; }
+
+.pf-app[data-look="panels"] {
+  --pf-side: #f4f4f1;
+  --pf-board-solid: #ecece8;
+  --pf-board: #ecece8;
+  --pf-top: #f4f4f1;
+  --pf-on-board: #17181a;
+  --pf-focus-board: #4d6a00;
+  --pf-glass: rgba(23, 24, 26, 0.07);
+  --pf-glass-hover: rgba(23, 24, 26, 0.13);
+  --pf-slot-board: rgba(23, 24, 26, 0.1);
+  --pf-scroll-board: rgba(23, 24, 26, 0.45);
+  --pf-list: #f7f7f4;
+  --pf-card: #ffffff;
+  --pf-surface: #ffffff;
+  --pf-field: #ffffff;
+  --pf-hover: rgba(23, 24, 26, 0.06);
+  --pf-press: rgba(23, 24, 26, 0.13);
+  --pf-slot: rgba(23, 24, 26, 0.09);
+  --pf-text: #17181a;
+  --pf-muted: #565a5e;
+  --pf-line: #dcdcd6;
+  --pf-line-strong: #83868a;
+  --pf-accent: #4d6a00;
+  --pf-accent-hover: #3d5500;
+  --pf-accent-soft: #eef5d8;
+  --pf-on-accent: #ffffff;
+  --pf-focus: #4d6a00;
+  --pf-tick: #1a7a52;
+  --pf-shadow-list: 0 0 0 1px #dcdcd6;
+  --pf-shadow-card: 0 0 0 1px #dcdcd6;
+  --pf-shadow-card-hover: 0 0 0 1px #83868a;
+  --pf-mark: #a5d02a;
+  --pf-on-mark: #14180a;
+  --pf-quiet-board: #565a5e;
+  --pf-faint-board: #83868a;
+  --pf-card-focus: #f3f8e2;
+  --pf-go: #7fa51a;
+  --pf-go-ink: #4d6a00;
+  --pf-todo: #75787c;
+  --pf-toast: #17181a;
+}
+.pf-app[data-look="panels"][data-theme="dark"] {
+  --pf-side: #121314;
+  --pf-board-solid: #0d0e0f;
+  --pf-board: #0d0e0f;
+  --pf-top: #121314;
+  --pf-on-board: #eeefec;
+  --pf-focus-board: #cbf25c;
+  --pf-glass: rgba(238, 239, 236, 0.08);
+  --pf-glass-hover: rgba(238, 239, 236, 0.14);
+  --pf-slot-board: rgba(238, 239, 236, 0.09);
+  --pf-scroll-board: rgba(238, 239, 236, 0.4);
+  --pf-list: #151617;
+  --pf-card: #1d1f20;
+  --pf-surface: #17191a;
+  --pf-field: #0f1011;
+  --pf-hover: rgba(238, 239, 236, 0.07);
+  --pf-press: rgba(238, 239, 236, 0.14);
+  --pf-slot: rgba(238, 239, 236, 0.08);
+  --pf-text: #eeefec;
+  --pf-muted: #a3a6a9;
+  --pf-line: #2b2d2f;
+  --pf-line-strong: #74777a;
+  --pf-accent: #cbf25c;
+  --pf-accent-hover: #dcf98a;
+  --pf-accent-soft: #283014;
+  --pf-on-accent: #14180a;
+  --pf-focus: #cbf25c;
+  --pf-tick: #2aa775;
+  --pf-shadow-list: 0 0 0 1px #2b2d2f;
+  --pf-shadow-card: 0 0 0 1px #2e3133;
+  --pf-shadow-card-hover: 0 0 0 1px #74777a;
+  --pf-mark: #cbf25c;
+  --pf-on-mark: #14180a;
+  --pf-quiet-board: #a3a6a9;
+  --pf-faint-board: #74777a;
+  --pf-card-focus: #262b1a;
+  --pf-go: #cbf25c;
+  --pf-go-ink: #cbf25c;
+  --pf-todo: #85888b;
+  --pf-toast: #eeefec;
+}
+.pf-app[data-look="panels"] .pf-top { border-bottom: 1px solid var(--pf-line); }
+.pf-app[data-look="panels"] .pf-file[data-save="dirty"] .pf-i { color: var(--pf-warn); }
+
+/* ---- the boards at the side, where there is room for them ---- */
+@media (min-width: 901px) {
+  .pf-side { flex: 0 0 232px; display: flex; flex-direction: column; min-height: 0; border-inline-end: 1px solid var(--pf-line); background: var(--pf-side); color: var(--pf-text); }
+}
+.pf-side-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 12px 8px; scrollbar-width: thin; scrollbar-color: var(--pf-line-strong) transparent; }
+.pf-side-foot { flex: none; padding: 8px 12px 12px; border-top: 1px solid var(--pf-line); }
+.pf-side-cap { margin: 0; padding: 14px 10px 4px; color: var(--pf-muted); font: 12px/16px var(--pf-font); }
+.pf-side-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--pf-muted); font: 14px/20px var(--pf-font); text-align: start; cursor: pointer; }
+.pf-side-item:hover { background: var(--pf-hover); color: var(--pf-text); }
+.pf-side-item[aria-current="true"] { background: var(--pf-hover); color: var(--pf-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--pf-line); }
+.pf-side-item > .pf-i { flex: none; width: 16px; height: 16px; }
+.pf-side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-side-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--pf-go); }
+.pf-side-count { flex: none; font-weight: 400; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .pf-side-item { min-height: 40px; }
+}
+@media (forced-colors: active) {
+  .pf-side-item[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pf-side-dot { forced-color-adjust: none; background: Highlight; }
+}

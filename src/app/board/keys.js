@@ -114,7 +114,7 @@ export function mountKeys(ctx) {
   const colOf = (listId) => columns().find((col) => idOf(col) === listId) || null
   const tileOf = (cardId) => canvas.querySelector(TILE + '[data-id="' + CSS.escape(cardId) + '"]')
   const hook = (name) => typeof ctx.hooks[name] === 'function'
-  const onBoard = () => !!ctx.board()
+  const onBoard = () => !!ctx.board() && !canvas.hidden // (hidden: the timeline stands in its place)
   const writable = () => !ctx.frozen()
   const editable = () => onBoard() && writable()
 
@@ -182,6 +182,7 @@ export function mountKeys(ctx) {
    * the nearest list. Never to the top of the page. While a popover or a sheet is open this waits for it to close.
    */
   function settle() {
+    if (canvas.hidden) return
     if (!last || layers.isOpen() || layers.modalOpen() || ctx.drag.active()) return
     const board = ctx.board()
     if (!board || board.id !== last.board) {
@@ -407,8 +408,9 @@ export function mountKeys(ctx) {
     { id: 'due', group: 'card', text: 'Dates', keys: ['d'], can: () => editable() && hook('duePicker'), on: 'card', run: onCard('duePicker') },
     { id: 'archive', group: 'card', text: 'Archive the card', keys: ['c'], can: () => editable() && hook('archiveCards'), on: 'card', run: (at) => ctx.hooks.archiveCards([idOf(at.tile)]) },
     { id: 'new-card', group: 'board', text: 'Add a card to this list, or to the first one', keys: ['n'], can: editable, run: compose },
-    { id: 'filter', group: 'board', text: 'Filter the cards', keys: ['/', 'f'], can: () => onBoard() && hook('focusFilter'), run: () => ctx.hooks.focusFilter() },
+    { id: 'filter', group: 'board', text: 'Filter the cards', keys: ['/', 'f'], can: () => !!ctx.board() && hook('focusFilter'), run: () => ctx.hooks.focusFilter() },
     { id: 'boards', group: 'board', text: 'Switch boards', keys: ['b'], can: () => hook('openBoards'), run: () => ctx.hooks.openBoards(boardAnchor()) },
+    { id: 'view', group: 'board', text: 'Show the timeline, or the board', keys: ['t'], can: () => !!ctx.board() && hook('toggleView'), run: () => ctx.hooks.toggleView() },
     { id: 'undo', group: 'board', text: 'Undo', keys: ['Ctrl+z'], can: writable },
     { id: 'redo', group: 'board', text: 'Redo', keys: ['Ctrl+Shift+z', 'Ctrl+y'], can: writable },
     { id: 'save', group: 'board', text: 'Save now', keys: ['Ctrl+s'], can: () => /^(linked|error)$/.test(ctx.planfile.file.status.state) },

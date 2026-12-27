@@ -17,3 +17,5 @@ templates.css
 dates.css
 select.css
 settings.css
+timeline.css
+panels.css

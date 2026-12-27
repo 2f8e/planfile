@@ -46,8 +46,6 @@
    that much shorter while the bar is up. Under the bar is the place of the toasts (board.css: 20 px from the edge,
    8 px on a phone), kept free: a toast of the bar comes up below it and the bar does not move. A stack of toasts
    that needs more is given more by select.js. ---- */
-.pf-main:has(> .pf-sel-dock) { flex-direction: column; }
-.pf-main:has(> .pf-sel-dock) > .pf-canvas { min-height: 0; }
 .pf-sel-dock { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 16px 0; }
 .pf-sel-room { flex: none; height: 72px; }
 .pf-sel-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; max-width: 100%; padding: 6px 6px 6px 16px; border-radius: 12px; background: var(--pf-surface); color: var(--pf-text); box-shadow: var(--pf-shadow-raised); animation: pf-rise 0.16s ease-out; }

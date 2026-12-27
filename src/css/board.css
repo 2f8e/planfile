@@ -8,13 +8,15 @@
 .pf-screen, .pf-screen *, .pf-layers, .pf-layers *, .pf-diag, .pf-diag-bar, .pf-diag-bar *, .pf-diag-body { box-sizing: border-box; }
 .pf-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--pf-board); }
 .pf-main { flex: 1; min-height: 0; display: flex; }
+.pf-stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.pf-stage > .pf-canvas { min-height: 0; }
 .pf-grow { flex: 1; }
 .pf-row { display: flex; align-items: center; gap: 4px; }
 .pf-i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---- focus: a ring in the accent on surfaces, in white on the board ---- */
 .pf-screen :focus-visible, .pf-layers :focus-visible, .pf-diag-bar :focus-visible { outline: 2px solid var(--pf-focus); outline-offset: 1px; }
-.pf-top :focus-visible, .pf-app .pf-on-board:focus-visible { outline-color: #ffffff; }
+.pf-top :focus-visible, .pf-app .pf-on-board:focus-visible { outline-color: var(--pf-focus-board); }
 
 /* ---- buttons and fields ---- */
 .pf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--pf-r-ctl); font: 500 14px/20px var(--pf-font); color: var(--pf-text); background: var(--pf-hover); white-space: nowrap; cursor: pointer; transition: background-color 0.12s ease, transform 0.08s ease; }

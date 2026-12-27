@@ -31,6 +31,8 @@ import { mountEstimates } from './estimates.js'
 import { mountTemplates } from './templates.js'
 import { mountSettings } from './settings.js'
 import { mountSelect } from './select.js'
+import { mountSidebar } from './sidebar.js'
+import { mountTimeline } from './timeline.js'
 
 /**
  * The modules that add to the board (menus, the card dialog, the archive, more keys, …): each entry is a function
@@ -480,7 +482,9 @@ export function mountBoard(planfile, root) {
 
   ctx.lists = mountLists(ctx)
   ctx.drag = mountDrag(ctx, ctx.lists)
-  const main = h('main', { class: 'pf-main' }, ctx.lists.el, emptyEl)
+  const timeline = mountTimeline(ctx) // the second view, and the row above both
+  const sidebar = mountSidebar(ctx)
+  const main = h('main', { class: 'pf-main' }, sidebar.el, h('div', { class: 'pf-stage' }, timeline.bar, timeline.strip, ctx.lists.el, timeline.el, emptyEl))
   const screen = h('div', { class: 'pf-screen', test: 'board-screen' }, top, filebar.banners, main)
   const diagBody = h('div', { class: 'pf-diag-body' })
   const backBtn = button('Back to board', { class: 'pf-btn pf-quiet', test: 'diag-back', icon: 'back', onclick: () => {
@@ -522,6 +526,7 @@ export function mountBoard(planfile, root) {
     const choice = state.get('theme')
     root.setAttribute('data-theme', choice === 'system' ? (prefersDark.matches ? 'dark' : 'light') : choice)
     root.setAttribute('data-theme-choice', choice)
+    root.setAttribute('data-look', state.get('look'))
   }
 
   // ---- painting ----
@@ -583,10 +588,12 @@ export function mountBoard(planfile, root) {
     filebar.paint()
     emptyEl.hidden = !!board
     if (fromEmpty) nameBtn.focus()
-    ctx.lists.el.hidden = !board
+    ctx.lists.el.hidden = !board || timeline.on()
     if (!board) paintEmpty()
     ctx.drag.check() // a drag does not outlive its board
     if (!ctx.drag.active()) ctx.lists.paint(board)
+    timeline.paint(board)
+    sidebar.paint(board)
     for (const fn of painters) fn(board)
   }
 

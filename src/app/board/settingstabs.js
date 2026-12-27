@@ -20,6 +20,7 @@ const BROWSER = 'This browser'
 const WORKSPACE = 'This workspace'
 const IN_FILE = 'Kept in the file, so it is the same for everybody who uses it.'
 const THEMES = [['system', 'Match the device'], ['light', 'Light'], ['dark', 'Dark']]
+const LOOKS = [['classic', 'Classic'], ['panels', 'Panels']]
 
 const quiet = (words, test) => h('p', { class: 'pf-fs-text pf-fs-dim pf-set-note', test }, words)
 const field = (label, control) => h('label', { class: 'pf-set-row' }, h('span', { class: 'pf-set-label' }, label), control)
@@ -46,11 +47,13 @@ const act = (ctx, tools, label, fn, done) => {
 
 function general({ state }) {
   const theme = h('select', { class: 'pf-input', test: 'set-theme', onchange: () => state.set({ theme: theme.value }) }, THEMES.map(([value, label]) => h('option', { value }, label)))
+  const look = h('select', { class: 'pf-input', test: 'set-look', onchange: () => state.set({ look: look.value }) }, LOOKS.map(([value, label]) => h('option', { value }, label)))
   const single = h('input', { type: 'checkbox', test: 'set-single', onchange: () => state.set({ singleKeys: single.checked }) })
   return {
-    kids: [field('Theme', theme), check(single, 'Shortcuts of a single key, such as \u201ce\u201d or \u201c/\u201d. Turn them off if you dictate text or press keys by accident.')],
+    kids: [field('Theme', theme), field('Look', look), check(single, 'Shortcuts of a single key, such as \u201ce\u201d or \u201c/\u201d. Turn them off if you dictate text or press keys by accident.')],
     draw() {
       theme.value = state.get('theme')
+      look.value = state.get('look')
       single.checked = state.get('singleKeys') !== false
     },
   }

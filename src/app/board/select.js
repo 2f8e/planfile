@@ -244,6 +244,8 @@ export function mountSelect(ctx) {
     }
   }
 
+  ctx.hooks.clearSelection = clear // the timeline takes the place of the canvas: nothing stays selected behind it
+
   // ---- Escape ----
 
   function disarm() {

@@ -15,6 +15,7 @@
   --pf-board: radial-gradient(1400px 700px at 88% -12%, rgba(255, 255, 255, 0.1), transparent 62%), linear-gradient(155deg, #1259b0 0%, #166fae 46%, #1a8296 100%);
   --pf-top: rgba(0, 16, 40, 0.26);
   --pf-on-board: #ffffff;
+  --pf-focus-board: #ffffff;
   --pf-glass: rgba(0, 20, 50, 0.24);
   --pf-glass-hover: rgba(0, 20, 50, 0.36);
   --pf-slot-board: rgba(0, 16, 40, 0.22);

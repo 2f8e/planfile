@@ -7,8 +7,11 @@
 
 /** The themes a person can choose; `system` follows the device. */
 export const THEMES = Object.freeze(['system', 'light', 'dark'])
+/** The two looks of the board, and the two ways to look at it. The first of each is what a new browser has. */
+export const LOOKS = Object.freeze(['classic', 'panels'])
+export const VIEWS = Object.freeze(['board', 'timeline'])
 
-const DEFAULTS = Object.freeze({ boardId: null, filter: null, openCardId: null, theme: 'system' })
+const DEFAULTS = Object.freeze({ boardId: null, filter: null, openCardId: null, theme: 'system', look: 'classic', view: 'board', scope: null, range: 'week' })
 const VOLATILE = ['openCardId'] // never remembered: a reload starts with no card open
 const PREFIX = 'planfile:ui:'
 
@@ -24,7 +27,8 @@ export function browserStorage() {
 /**
  * The interface state of one page. `storage` is localStorage or anything with getItem and setItem, or null.
  * → { get(key), set(patch), subscribe(fn), use(docId) }
- *   get(key)       the value: `boardId`, `filter`, `openCardId`, `theme`, or any key a module has set
+ *   get(key)       the value: `boardId`, `filter`, `openCardId`, `theme`, `look`, `view`, `scope` ('all': the timeline is
+ *                  of every board), `range` (how far back the timeline goes), or any key a module has set
  *   set(patch)     change keys; listeners hear about it once, and only when a value really changed
  *   subscribe(fn)  fn(changedKeys) after every change; returns a function that ends the subscription
  *   use(docId)     follow a workspace: load what is remembered for it; when nothing is, keep the state as it is
@@ -61,6 +65,8 @@ export function createState(storage) {
     if (!changed.length) return changed
     values = { ...values, ...next }
     if (!THEMES.includes(values.theme)) values.theme = DEFAULTS.theme
+    if (!LOOKS.includes(values.look)) values.look = DEFAULTS.look
+    if (!VIEWS.includes(values.view)) values.view = DEFAULTS.view
     for (const fn of Array.from(listeners)) {
       try {
         fn(changed)

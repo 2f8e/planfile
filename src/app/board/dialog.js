@@ -1289,6 +1289,7 @@ export function mountDialog(ctx) {
   function focusBack(id) {
     const at = document.activeElement
     if (layers.modalOpen() || (at && at !== document.body && at.isConnected)) return
+    if (ctx.hooks.focusTimeline && ctx.hooks.focusTimeline(id)) return // (the canvas is behind it, out of sight)
     const canvas = ctx.lists.el
     const tile = canvas.querySelector('.pf-card[data-id="' + id + '"]')
     if (tile && ctx.hooks.focusCard) ctx.hooks.focusCard(id)
