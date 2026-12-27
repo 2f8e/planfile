@@ -28,7 +28,7 @@ The engine is:
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
 - the workbench (the Diagnostics screen) and the test suite.
 
-Version 2026.12.6, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
+Version 2026.12.7, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
 ## Build
 

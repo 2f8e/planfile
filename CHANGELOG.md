@@ -2,6 +2,22 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.7
+
+A timeline that shows where your cards spend their time, and a second look for Planfile.
+
+- **The timeline.** "Show the timeline" in the "⋯" menu, or the key "t". A row for each card with a bar: how long it was to do, how long it has been in progress, since when it is done. For a day, a week, a month or everything; for one board or all of them. A row opens in place, with its checklist, its description and buttons to move the card on.
+- **Numbers above it:** in progress, to do, done in seven days, overdue, and which card has been there longest.
+- **A second look, "Panels",** in Settings, General. Calm greys with one strong colour, light and dark, the boards at the side with the number of their open cards, and a switch between board and timeline.
+- **Nothing changes until you ask for it.** The look you know stays. The choice belongs to the browser and not to the file, so a phone and a computer can differ.
+
+### Good to know
+
+- Moves from list to list are kept since 2026.12.6. What was not written down before is drawn as a hollow bar, "Steps not known".
+- The list that marks its cards done is done. The first of the others is to do, and so are lists right behind it with a name such as "Up next" or "Backlog" (in English). All others count as in progress.
+- If you have the command-line program, `planfile self-update` brings you this version.
+- The programs for the Mac and for Linux on ARM still have not been run.
+
 ## 2026.12.6
 
 Planfile no longer limits how long or how large things may be, and it begins to keep where your cards have been.
