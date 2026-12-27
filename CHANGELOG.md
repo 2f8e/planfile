@@ -2,6 +2,23 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.6
+
+Planfile no longer limits how long or how large things may be, and it begins to keep where your cards have been.
+
+- **No more length limits.** Titles, names, descriptions, checklist items, comments and the filter take a text of any length. Before, a title ended at 500 characters and a description at 100,000.
+- **Paste as many cards as you like.** A list pasted into "Add a card" stopped at 200 cards.
+- **Larger numbers** for estimates, for the card limit of a list and for "Every … days".
+- **A file of any size can be opened**, as long as the browser can hold it. Files above 256 MB were refused.
+- **Every move from list to list is kept**, with its time, from this version on. You see nothing of it yet: it is for a view of where cards spend their time, which is being built, and which can only show what was written down.
+
+### Good to know
+
+- **Update all your devices.** One that still has 2026.12.5 or older shows the older text of a card whose new text is longer than it allowed, until it is updated. Nothing is lost, but what you write over it there replaces the longer text.
+- Moves made on a device with an older version are not kept. The card still knows when it came into the list it is in.
+- If you have the command-line program, `planfile self-update` brings you this version.
+- The programs for the Mac and for Linux on ARM still have not been run.
+
 ## 2026.12.5
 
 A board can now do without the checkbox on its cards.
