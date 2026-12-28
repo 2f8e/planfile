@@ -381,6 +381,14 @@ async function caughtUp(w) {
     await window.__t.saved()
   }, key)
 }
+/**
+ * Nobody is about to write the file. A second tab that has not caught up may be in the middle of its own save, and what
+ * a hand or another program puts into the file in that moment is lost: no lock reaches them. That is not tested here.
+ */
+async function quietFile(w) {
+  if (w.B) await caughtUp(w)
+  await settled(w)
+}
 const settled = (w) => Promise.all([w.A, w.B].filter(Boolean).map((p) => inPage(p, () => window.__t.saved())))
 
 const outside = {
@@ -398,7 +406,7 @@ const outside = {
   },
   /** The file is edited by hand: record lines are changed or deleted; the header and every stamp stay as they are. */
   async disk(w, ops) {
-    await settled(w)
+    await quietFile(w)
     const text = await inPage(w.A, (name) => window.__t.read(name), w.file)
     const from = await mark(w)
     await inPage(w.A, ([name, text]) => window.__t.write(name, text), [w.file, handEdit(text, ops)])
@@ -407,7 +415,7 @@ const outside = {
   },
   /** Another program loads the file, changes the workspace and saves: a new revision by another client. */
   async writer(w, ops) {
-    await settled(w)
+    await quietFile(w)
     const text = await inPage(w.A, (name) => window.__t.read(name), w.file)
     const from = await mark(w)
     await inPage(w.A, ([name, text]) => window.__t.write(name, text), [w.file, otherWriter(text, ops)])
