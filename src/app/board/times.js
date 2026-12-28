@@ -176,6 +176,17 @@ export function windowOf(range, groups, now) {
 }
 
 /**
+ * The dates above the lines `ticks` of the window: `{ at, left, thin }`, `left` in percent. One too near to an end is left
+ * out: at the right stands "Now". `thin` marks those that go where there is little room (timeline.css): then a date has
+ * to be further from "Now" to keep clear of it, and every other one before it goes as well.
+ */
+export function datesOf({ from, to }, ticks) {
+  const out = ticks.map((at) => ({ at, left: ((at - from) / (to - from)) * 100 })).filter(({ left }) => left >= 4 && left <= 88)
+  const last = out.findLastIndex(({ left }) => left <= 78)
+  return out.map((one, i) => ({ ...one, thin: i > last || (last - i) % 2 === 1 }))
+}
+
+/**
  * The upright lines: the moments between `from` and `to` that get one, oldest first, at midnight or every six hours of
  * the local day, or on the first of the month, so that there are about seven of them.
  */

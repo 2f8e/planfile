@@ -11,7 +11,7 @@ import { renderMarkdown } from './markdown.js'
 import { listsOf } from './model.js'
 import { menuItem } from './popover.js'
 import { clip, quoted } from './text.js'
-import { RANGES, latestOf, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from './times.js'
+import { RANGES, datesOf, latestOf, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from './times.js'
 
 const FEW = 8 // rows of a group before "Show more"
 const MORE = 200 // and how many come with each press
@@ -172,15 +172,13 @@ export function mountTimeline(ctx) {
     const all = win.to - win.from
     const days = all / DAY
     const out = h('div', { class: 'pf-tl-dates' })
-    ticks.forEach((tick, i) => {
-      const left = ((tick - win.from) / all) * 100
-      if (left > 88 || left < 4) return
-      const d = new Date(tick)
+    for (const { at, left, thin } of datesOf(win, ticks)) {
+      const d = new Date(at)
       const word = days <= 2 ? d.toLocaleTimeString(undefined, { hour: 'numeric' }) : d.toLocaleDateString(undefined, days <= 9 ? { weekday: 'short', day: 'numeric' } : days > 90 ? { month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short' })
-      const one = h('span', { 'data-odd': (ticks.length - i) % 2 === 1 }, word)
+      const one = h('span', { 'data-thin': thin }, word)
       one.style.left = left + '%'
       out.append(one)
-    })
+    }
     out.append(h('span', { class: 'pf-tl-now' }, 'Now'))
     return h('div', { class: 'pf-tl-axis', 'aria-hidden': 'true' }, h('span'), out, h('span', null, 'In list'))
   }

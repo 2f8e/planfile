@@ -298,14 +298,20 @@ async function dates() {
   await page.click(q('view-timeline'))
   await page.waitForSelector(q('timeline-row'))
   const bad = []
-  for (const width of [320, 390, 800, 920, 1000, 1200, 1440]) {
+  // (where a date stands goes by the time of day: this once passed in the evening and failed in the morning)
+  const real = Date.now()
+  for (const [hours, width] of [0, 4, 8, 12, 16, 20].flatMap((h) => [320, 390, 800, 920, 1000, 1200, 1440].map((w) => [h, w]))) {
     await page.setViewportSize({ width, height: 800 })
+    await page.clock.setFixedTime(real + hours * 3600000)
+    await page.click(q('view-board'))
+    await page.click(q('view-timeline'))
+    await page.waitForSelector(q('timeline-row'))
     await drawn(page)
     const [shown, touch] = await page.evaluate(() => {
       const all = [...document.querySelectorAll('.pf-tl-dates > span')].map((el) => el.getBoundingClientRect()).filter((r) => r.width).sort((a, b) => a.left - b.left)
       return [all.length, all.filter((r, i) => i && r.left < all[i - 1].right + 2).length]
     })
-    if (touch || shown < 3) bad.push(width + ': ' + shown + ' shown, ' + touch + ' touch')
+    if (touch || shown < 3) bad.push('+' + hours + ' h, ' + width + ': ' + shown + ' shown, ' + touch + ' touch')
   }
   t.eq(bad, [], 'the dates above the timeline never run into each other, from a phone to a wide window')
   await page.context().close()

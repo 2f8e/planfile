@@ -42,8 +42,8 @@
 .pf-tl-axis { height: 26px; color: var(--pf-muted); font-size: 12px; }
 .pf-tl-axis > :last-child { text-align: end; }
 .pf-tl-dates { container-type: inline-size; position: relative; height: 20px; }
-@container (max-width: 380px) { /* the dates need some 45 px each: every other one goes before they touch */
-  .pf-tl-dates > [data-odd] { display: none; }
+@container (max-width: 460px) { /* a date is up to 54 px wide and "Now" 26: datesOf() says which go before they touch */
+  .pf-tl-dates > [data-thin] { display: none; }
 }
 .pf-tl-dates > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .pf-tl-dates > .pf-tl-now { inset-inline-end: 0; transform: none; color: var(--pf-text); }

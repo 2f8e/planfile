@@ -5,7 +5,7 @@ import { createClock } from '../../src/core/clock.js'
 import { emptyData } from '../../src/core/format.js'
 import { createStore } from '../../src/core/store.js'
 import { SCHEMA } from '../../src/core/version.js'
-import { latestOf, listKinds, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from '../../src/app/board/times.js'
+import { datesOf, latestOf, listKinds, numbersOf, openCounts, partsOf, spanWords, ticksOf, timelineOf, windowOf } from '../../src/app/board/times.js'
 
 const t = suite('m20-times')
 const MIN = 60000
@@ -115,6 +115,20 @@ t.eq([0, 59 * MIN, 35 * HOUR, 36 * HOUR, 9.9 * DAY, 9.96 * DAY, 59 * DAY, 60 * D
   t.eq(ticksOf(to - DAY, to).map((ms) => new Date(ms).getHours()), [18, 0, 6, 12], 'a day: every six hours')
   const year = ticksOf(to - 400 * DAY, to).map((ms) => new Date(ms))
   t.eq([year.every((d) => d.getDate() === 1 && d.getHours() === 0), year.length >= 5 && year.length <= 9], [true, true], 'a long time: firsts of a month, and not too many')
+  // The dates above the lines, at every hour of five weeks: 54 px is the widest date there is, 26 px "Now".
+  const bad = []
+  for (const days of [1, 7, 30, 60, 89, 91, 120, 200, 400, 1000]) {
+    for (let hour = 0; hour < 35 * 24; hour++) {
+      const now = to + hour * 3600000 + 60000
+      const all = datesOf({ from: now - days * DAY, to: now }, ticksOf(now - days * DAY, now))
+      for (const [px, some] of [[265, all.filter((one) => !one.thin)], [460, all.filter((one) => !one.thin)], [461, all]]) {
+        const wide = days === 1 ? 34 : 54
+        const xs = some.map((one) => (one.left / 100) * px)
+        if (!xs.length || xs.some((x, i) => i && x - xs[i - 1] < wide + 1) || px - xs[xs.length - 1] < 26 + wide / 2) bad.push([days, hour, px, xs.map(Math.round).join(' ')].join(' | '))
+      }
+    }
+  }
+  t.eq([bad.length, bad.slice(0, 5)], [0, []], 'the dates keep clear of each other and of "Now" at every hour, and there is always one')
   t.ok([1, 2, 3, 7, 30, 89, 91, 1000, 9000].every((days) => ticksOf(to - days * DAY, to).length <= 9), 'never more than nine lines')
   if (was === undefined) delete process.env.TZ
   else process.env.TZ = was
