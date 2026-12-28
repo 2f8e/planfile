@@ -1,6 +1,6 @@
 # The Planfile engine API
 
-App version 2026.12.8, schema 1.
+App version 2026.12.9, schema 1.
 
 This document describes `window.planfile`, the one object through which an interface uses the Planfile engine: the record store, the file engine, a few pure functions, and events. The workbench in this repository uses nothing else, and the product interface that will replace it must not either.
 
@@ -30,7 +30,7 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 | Member | Value |
 | --- | --- |
-| `version` | The app version, a string such as `'2026.12.8'`. |
+| `version` | The app version, a string such as `'2026.12.9'`. |
 | `build` | The build id from the page's `planfile-build` meta element: `<version>+<12 hex digits>`. |
 | `schema` | The highest data schema this app understands, an integer. |
 | `store` | The record store ([section 4](#4-the-store)). |
@@ -42,9 +42,9 @@ The app script sets `window.planfile` while the page loads. Boot then looks for 
 
 ```js browser
 await planfile.whenReady
-planfile.version              // → '2026.12.8'
+planfile.version              // → '2026.12.9'
 planfile.schema               // → 1
-planfile.build.startsWith('2026.12.8+')   // → true
+planfile.build.startsWith('2026.12.9+')   // → true
 Object.keys(planfile)         // → ['version', 'build', 'schema', 'store', 'file', 'core', 'journal', 'on', 'whenReady']
 planfile.file.status.state    // → 'unlinked'
 planfile.journal              // → []
@@ -504,7 +504,7 @@ A `status` event carries the same object whenever any field changes.
 | `error` | The last write failed. The file still holds what it held before. | Unsaved changes go to a draft. The write is retried after 3, 6, 12, 24 and 48 seconds, then every 60 seconds; `saveNow()` retries at once. |
 | `conflict` | The file cannot be used: it has been unreadable for 10 seconds, or it now holds a different workspace. | Nothing is written; unsaved changes go to a draft. Watching continues, and a readable file of this workspace ends the conflict. `overwrite()` replaces the file. |
 | `readonly-newer` | The data was written by a newer Planfile than this app. | See below. |
-| `unsupported` | This browser has no file pickers (anything but Chrome and Edge on desktop). | Like `unlinked`: unsaved changes go to a draft, and `downloadCopy()` is the way to save. |
+| `unsupported` | This browser has no file pickers (which ones do: README, "Browser support"). | Like `unlinked`: unsaved changes go to a draft, and `downloadCopy()` is the way to save. |
 
 `readonly-newer` comes about in two ways:
 
@@ -868,7 +868,7 @@ const source = await (await appHandle.getFile()).text()   // another Planfile fi
 const status = await planfile.file.updateApp(source)
 status.state     // → 'linked'
 reason           // → 'app-updated'
-planfile.version // → '2026.12.8'
+planfile.version // → '2026.12.9'
 ```
 
 ## 6. planfile.core

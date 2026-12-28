@@ -251,6 +251,7 @@ function open(data = smallWorkspace(3)) {
   t.ok(said.brave.includes(BRAVE_FLAG) && said.brave.includes('Enabled') && said.brave.includes('relaunch'), 'Brave: where the switch is and what to do with it')
   t.ok(!/(?<!or in )Chrome on an? iP|update Chrome/.test(said.ios) && said.ios.includes('on a computer') && said.ios.includes('on Android'), 'an iPhone is not told to use its own Chrome', said.ios)
   t.ok(said.android.includes('132') && said.http.includes('http://') && said.inside.includes('another app') && said.off.includes('switched off'), 'an old Chrome, an address without https, another app and a switched off function are named')
+  t.eq(Object.keys(said).filter((kind) => !said[kind].includes('Connections')), ['http'], 'a storage is the other way on, but not over http, where some cannot sign their requests')
   t.eq(new Set(Object.values(said)).size, Object.keys(said).length - 1, 'each has words of its own; an unknown one gets the general ones')
   t.ok(notices(env({ browser: 'brave' })).length === 0 && notices(env({ state: 'unlinked', browser: 'brave' }))[0].name === 'connect' && menuRows(env({ state: 'unlinked', browser: 'brave' })).every((row) => !row.off || !row.off.includes('Brave')), 'where the functions are there, the name of the browser changes nothing')
 }

@@ -2,6 +2,22 @@
 
 What changed for the people who use Planfile, newest version first. The section of a version is the text of its GitHub release (`tools/release-notes.mjs`), so a version cannot be released without one.
 
+## 2026.12.9
+
+Planfile finds its way back to a file that was moved, and says why a browser cannot save.
+
+- **A file that is not where it was.** On a flash drive that came back under another letter, or after the file was moved or renamed, Planfile showed "Saved" or the same message at every click. Now it says **File not found** and offers **Find the file…**: pick the file where it is now, and what was changed there and here is merged. A drive that comes back under its old letter is picked up by itself.
+- **Brave gets directions.** Brave can save into files, but has it switched off. Planfile now recognises Brave on a computer and says how to switch it on, with a button that copies the address of the setting.
+- **Other browsers are named too.** Firefox, Safari, browsers on an iPhone or iPad, an old Chrome on Android, a page inside another app, and a page opened over `http://` each get the reason and a way on that works there. The README has a table of all of them, under "Browser support".
+- **"Allow saving" that does nothing:** when the browser refuses without asking, Planfile now names the setting that blocks it.
+- **Put right:** in a narrow window, the last date above the timeline could touch "Now" at some hours of the day.
+
+### Good to know
+
+- A real flash drive has not been tried yet. If Chrome gives another error than expected, you see "Could not save", and **Other ways out** leads to choosing the file again.
+- If you have the command-line program, `planfile self-update` brings you this version.
+- The programs for the Mac and for Linux on ARM still have not been run.
+
 ## 2026.12.8
 
 Planfile in your colours: ten colour themes, or two colours of your own.
