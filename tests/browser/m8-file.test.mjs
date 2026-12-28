@@ -276,7 +276,7 @@ const ROWS = {
   unlinked: 'connect save-as open create connections download merge',
   linked: 'save save-as open create connections download merge',
   permission: 'allow connect save-as open create connections download merge',
-  error: 'save save-as open create connections download merge',
+  error: 'save find save-as open create connections download merge',
   conflict: 'connect save-as open create connections download overwrite merge',
   stale: 'reload save-as- open- create- connections- download merge',
   frozen: 'connect- save-as- open- create- connections- download- merge-',
@@ -682,7 +682,8 @@ try {
     await see(page, 'chip', [], ['error', '', 'Could not save'], 'a write that fails: the chip says "Could not save"')
     t.ok((await B(page, 'text', 'banner-error')).includes('write-protected'), 'the banner says why in words, not with the browser\u2019s error name', await B(page, 'text', 'banner-error'))
     await d.menu()
-    await see(page, 'menu', [], ROWS.error, 'after a failed write the menu offers "Save now", which tries at once')
+    await see(page, 'menu', [], ROWS.error, 'after a failed write the menu offers "Save now", which tries at once, and the file can be chosen again')
+    t.eq(await B(page, 'text', 'fm-find'), 'Choose the file again\u2026', 'that row does not speak of a file that is lost: this one is there, and cannot be written')
     const bad = await B(page, 'status')
     t.ok(bad[1] === 'bad' && bad[2] === 'f-perm.html: the last save failed' && bad[3].includes('write-protected') && bad[3].includes('kept in this browser') && bad[3].includes('Save now'), 'the status says what failed, why, that the changes are safe, and what to do', JSON.stringify(bad))
     const before = await d.writes()
@@ -701,15 +702,59 @@ try {
     await inPage(page, () => {
       window.__fake.fail = 'getFile'
     })
-    await seeToast(page, 'The file could not be checked: The file is no longer where it was: it was moved, renamed or deleted', 'a file that can no longer be read: a toast says so in words, before the state changes')
+    // (DECISIONS 68) No toast that passes: the chip stops saying "Saved", and a banner offers to find the file.
+    await see(page, 'chip', [], ['error', '', 'File not found'], 'a file that can no longer be read: the chip says "File not found", not "Saved"')
+    const gone = await B(page, 'text', 'banner-error')
+    t.ok(gone.includes('f-perm.html is not where it was') && gone.includes('moved, renamed or deleted') && gone.includes('another letter') && gone.includes('carries on by itself') && gone.includes('find it there'), 'the banner names the file, says what may have become of it (a drive with another letter too), and both ways on', gone)
+    t.eq([await B(page, 'banners'), await B(page, 'text', 'file-find'), await B(page, 'text', 'file-retry'), (await B(page, 'toasts')).filter((toast) => /could not be checked|no longer where/.test(toast[1]))], [['banner-error'], 'Find the file\u2026', 'Try again', []], 'it offers "Find the file" and "Try again", and no toast says it a second time')
+    await d.menu()
+    await see(page, 'menu', [], ROWS.error, 'the menu has the row too')
+    const lost = await B(page, 'status')
+    t.ok(lost[1] === 'bad' && lost[2] === 'f-perm.html is not where it was' && lost[3].includes('Find the file') && lost[3].includes('merged'), 'and its status says the same, with what picking the file does', JSON.stringify(lost))
+    t.eq(await B(page, 'text', 'fm-find'), 'Find the file\u2026', 'the row is "Find the file"')
+    await page.keyboard.press('Escape')
+    // a change made meanwhile is kept, and goes into the file where it is picked
+    await d.card(fx.ids.first).locator(q('card-done')).click()
+    await until(page, () => window.planfile.file.status.dirty === true)
+    await d.T('file-find').click()
+    await until(page, () => window.__picks > 0)
+    t.eq([await B(page, 'chip'), await B(page, 'banners')], [['error', '', 'File not found'], ['banner-error']], 'a picker that is closed changes nothing')
     await inPage(page, () => {
-      window.__fake.fail = null
+      window.__found = window.__makeFakeHandle('f-perm.html', window.__fake.text)
+      window.__pick = window.__found
     })
+    await d.T('file-find').click()
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], '"Find the file" with the file picked where it is now: connected and saved')
+    await seeToast(page, 'Every change is now saved into \u201cf-perm.html\u201d', 'a toast says where the changes go now')
+    t.eq([await B(page, 'banners'), await inPage(page, () => window.__found.writes), await inPage(page, () => window.__found.text.length !== window.__fake.text.length)], [[], 1, true], 'the banner is gone, and the change made meanwhile was written into the file that was picked')
   })
 
   // =================================================================================================================
   // Conflict (the file holds another workspace) and its ways out; a file that became newer.
   // =================================================================================================================
+  // =================================================================================================================
+  // The browser remembers the file in a place it has left (DECISIONS 68): a flash drive with another letter.
+  // =================================================================================================================
+  await scenario('a remembered file that is somewhere else now', async () => {
+    b.server.put('/f-moved.html', fx.text)
+    const page = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-moved.html', { init: fake('f-moved.html', fx.text, { permission: 'prompt', readPermission: 'prompt', fail: 'getFile' }) + REMEMBERED + PICKERS })
+    const d = drive(page)
+    await see(page, 'chip', [], ['needs-permission', '', 'Saving paused'], 'the browser remembers a file of this name and wants a click: saving is paused')
+    await d.T('file-allow').click()
+    await seeToast(page, 'The browser remembers this file in a place where it no longer is: its folder was renamed, or its drive has another letter now. Choose \u201cConnect file\u201d and pick the file this page was opened from.', '"Allow saving" on a file that is not there: a toast says what happened, and what to do', 'error')
+    await see(page, 'chip', [], ['unlinked', '', 'Not saved to file'], 'and the page is let go of that file')
+    t.eq([await B(page, 'banners'), await B(page, 'text', 'file-connect'), await inPage(page, () => window.__fake.calls.requestPermission)], [['banner-connect'], 'Connect file', 1], 'the banner now offers "Connect file", not "Allow saving" for the same dead place again')
+    await inPage(page, () => {
+      window.__here = window.__makeFakeHandle('f-moved.html', window.__fake.text)
+      window.__pick = window.__here
+    })
+    await d.T('file-connect').click()
+    await see(page, 'chip', [], ['linked', 'saved', 'Saved'], '"Connect file" with the file where it is now: connected')
+    await d.card(fx.ids.first).locator(q('card-done')).click()
+    await until(page, () => window.__here.writes === 1)
+    t.eq([await B(page, 'banners'), await inPage(page, () => window.__fake.writes)], [[], 0], 'changes go into that file; the banner is gone')
+  })
+
   await scenario('conflict and overwrite, a file that became newer', async () => {
     b.server.put('/f-conflict.html', fx.text)
     const page = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/f-conflict.html', { init: linkedInit('f-conflict.html') })

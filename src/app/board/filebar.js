@@ -20,7 +20,7 @@ const BARS = new WeakMap() // board context → what its file bar offers the fil
  * The file bar of the board `ctx`, for the file menu (src/app/board/filemenu.js):
  * { env(), run(key, name), watch(fn), buttons, openers }
  *   env()           the file state as src/app/board/filewords.js takes it
- *   run(key, name)  do what the banner button `key` does (connect, allow, retry, download, restore, discard,
+ *   run(key, name)  do what the banner button `key` does (connect, find, allow, retry, download, restore, discard,
  *                   reload, details, dismiss; `name` is the notice a dismiss puts away)
  *   watch(fn)       call fn() whenever anything a notice or the menu shows may have changed
  *   buttons         key → the label of that button
@@ -121,6 +121,13 @@ export function mountFilebar(ctx) {
 
   const RUN = {
     connect: () => ctx.act('Connect file', () => file.pickAndLink(), explain('connect')),
+    // The file is not where it was, or cannot be written there: it is picked where it is now. The engine takes only a
+    // file of this workspace, and merges what was changed there with what was changed here (DECISIONS 68).
+    find: () =>
+      ctx.act('Find the file', async () => {
+        const st = await file.pickAndLink()
+        if (st.state === 'linked') ctx.layers.toast('Every change is now saved into ' + fileWords(st.fileName), { key: 'file-done' })
+      }, explain('connect')),
     // The storage the page saved into until now becomes the second place by itself (DECISIONS 58).
     local: () =>
       ctx.act('Save into a file on this computer', async () => {
@@ -212,6 +219,7 @@ export function mountFilebar(ctx) {
   /** The buttons of a banner: key → [data-test, label]. */
   const BUTTONS = {
     connect: ['file-connect', 'Connect file'],
+    find: ['file-find', 'Find the file\u2026'],
     local: ['file-local', 'Choose the file\u2026'],
     'local-new': ['file-local-new', 'New file\u2026'],
     allow: ['file-allow', 'Allow saving'],

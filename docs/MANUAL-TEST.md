@@ -144,6 +144,17 @@ With an app of your own at each (README, "Saving to Dropbox or Google Drive"). D
 
 11. **Your file first.** In Chrome or Edge, with a page that saves into a storage alone (connect one with **Go on without it**): expect the notice that the workspace is only there. Choose **Choose the file…** and pick the HTML file you opened. Expect: the file chip names that file, and the storage's row says "Also saved here". Close the browser, open the file again, allow saving when asked. Expect: both are connected. When there is a newer version: **Update** in Settings puts it into that file, and nothing is downloaded.
 
+## 14. A file that goes away (DECISIONS 68)
+
+With a copy of `planfile.html` on a flash drive, opened from there and connected. A script cannot pull a drive, and only a real browser says which error it gives then: write the error's name into the notes when the words are not the ones expected.
+
+1. Pull the drive. Expect: within a few seconds the chip says **File not found**, and a banner says the file is not where it was, with **Find the file…** and **Try again**.
+2. Add a card, then plug the drive in again under the same letter and come back to the tab. Expect: **Saved** by itself within a minute (at once with **Try again**), and the card is in the file.
+3. Pull the drive, add a card, and plug it in under another letter (Disk Management, "Change Drive Letter", or another port on a computer that hands out letters in order). Expect: the banner stays. Choose **Find the file…** and pick the file on the new letter. Expect: **Saved**, a note that says where the changes go now, and the card in the file.
+4. Close the browser. Change the drive's letter again. Open the file from the new letter. Expect: either "Connect this page to its file", or "Saving is paused" where **Allow saving** answers that the browser remembers the file in a place where it no longer is, and then "Connect this page to its file". **Connect file** with the file on the new letter connects it. Reload. Expect: connected, or one click on **Allow saving**, and no message about a file that is gone.
+5. On the disk, with the page open: rename the file. Expect: as in step 1. **Find the file…** with the renamed file connects it.
+6. **Find the file…** with a Planfile file of another workspace. Expect: it is refused in words, nothing is written into it, and the banner stays.
+
 ## Results
 
 Browser and version: ____________  Windows version: ____________  Build id: ____________  Date: ____________
@@ -162,3 +173,4 @@ Browser and version: ____________  Windows version: ____________  Build id: ____
 | 10 | `validate` and `info` report a sound file | | |
 | 11 | Copy linked without a picker; app updated; data migrated after reload; going back refused | | |
 | 12 | Firefox: draft kept and restored; Download copy works | | |
+| 14 | A pulled drive is said and found again; another letter and a renamed file are picked with **Find the file…**; no click ends in the same message twice | | |

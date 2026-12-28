@@ -444,6 +444,14 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   }
 
   /**
+   * DECISIONS 68: a remembered handle whose file is not there, while the page was just loaded from a file of that
+   * very name, points at a place the file has left (another drive letter, a renamed folder). It is of no use again.
+   */
+  function forget(key, err) {
+    if (key !== null && err && err.name === 'NotFoundError') softHandle(handleStore.delete(key))
+  }
+
+  /**
    * DECISIONS 58: the file on this computer is the main place, always. When it takes over from a storage, that storage
    * is not forgotten: it is the second place from now on. Both are written down before the first is let go, so a page
    * that is closed in between still knows the storage.
@@ -763,7 +771,19 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
     }
     if (waiting) {
       const key = rememberedKey
-      if (await linkRemembered(h, key)) return status()
+      let same
+      try {
+        same = await linkRemembered(h, key)
+      } catch (err) {
+        // The remembered file cannot be read where the browser knows it: the page is let go of it, or every click
+        // would ask for the same dead place again. "Connect file" picks it where it is now (DECISIONS 68).
+        if (!isPermissionError(err) && handle === h && waiting === true) {
+          stopWaiting()
+          forget(key, err)
+        }
+        throw err
+      }
+      if (same) return status()
       stopWaiting()
       throw new PlanfileError('E_DIFFERENT_DOC', 'the remembered file no longer holds what this page was opened with; link it again to merge')
     }
@@ -885,7 +905,12 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   async function saveTask(options) {
     const always = !!(options && options.always)
     const render = (options && options.render) || splice
-    if (!always && settle()) return 'clean' // S7: an idle app does not even tidy up
+    if (!always && settle()) {
+      if (state !== 'error' || handle.server) return 'clean' // S7: an idle app does not even tidy up
+      // DECISIONS 68: after a failure nothing is called saved before the file was seen again. This throws while it is away.
+      if ((await pull()) === 'blocked') return hold()
+      if (settle()) return 'clean' // S7 still: the file is there and holds what is here
+    }
     maintainIfDue()
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (!always && settle()) return 'clean' // S7
@@ -966,6 +991,15 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   function saveDone(outcome) {
     saveRuns++
     if (outcome === 'held') {
+      // The file is there but cannot be used right now. After a failure the polls had stopped: they go on from here.
+      if (state === 'error') {
+        retries = 0
+        clearTimeout(retryTimer)
+        retryTimer = null
+        // It is what it was before it went away: a file that holds another workspace is a conflict still (W7).
+        if (blocked !== null && blocked.kind === 'foreign') enter('conflict', blocked.error)
+        else enter('linked')
+      }
       announce() // W2: polling goes on and takes the save up again
       return
     }
@@ -1052,6 +1086,13 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       report(err)
       scheduleDraft()
       announce()
+    } else if (!handle.server && pollFailing) {
+      // DECISIONS 68: the file is not there to be looked at (a drive that was pulled, a file that was moved). Nothing
+      // can be saved into it, so the state says so, and the retries of S8 look for it. Two looks in a row, a second
+      // apart: a program that replaces the file may leave nothing there for a moment.
+      saveFailed(err)
+    } else if (!handle.server) {
+      pollFailing = true
     } else if (!pollFailing) {
       pollFailing = true // say it once; the next poll tries again
       report(err)
@@ -1740,7 +1781,8 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
   }
 
   function onFocus() {
-    poll() // W1
+    if (handle !== null && !handle.server && state === 'error') runSave() // DECISIONS 68: the drive may be back
+    else poll() // W1
     second.wake(false)
   }
 
@@ -1769,6 +1811,7 @@ export function createFile({ store, clock, page, boot, emit, journal, handleStor
       await linkRemembered(h, key) // P1: and the data text must be the page's
     } catch (err) {
       if (isPermissionError(err) && !silent) waitForClick(h, key)
+      else forget(key, err)
     }
   }
 

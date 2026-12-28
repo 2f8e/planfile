@@ -121,6 +121,10 @@ export function mountFileMenu(ctx) {
       shut(true)
       bar.run(at && at.cloud && bar.env().state !== 'needs-permission' ? 'local' : 'connect')
     },
+    find: () => {
+      shut(true)
+      bar.run('find')
+    },
     'save-as': () => enter('save-as'),
     open: () => (unsavedFate(bar.env()) === 'park' ? enter('open') : openOther()),
     create: () => enter('create'),

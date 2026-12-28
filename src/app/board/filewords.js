@@ -65,6 +65,14 @@ const isWaiting = (env) => !!(env.server && env.server.waits) && !env.frozen && 
 /** Does the server this page came from offer to store it, while the page is connected to nothing? */
 const isOffered = (env) => !!(env.server && env.server.offer && !env.server.at) && !env.frozen && (env.state === 'unlinked' || env.state === 'unsupported')
 
+/**
+ * Is the connected file on this computer, and not there to be read or written: moved, renamed, deleted, or on a drive
+ * that was pulled or has another letter now? (DECISIONS 68)
+ */
+export const isGone = (env) => env.state === 'error' && !!env.error && env.error.code === 'NotFoundError' && !(env.server && env.server.at)
+/** Does the page save into a file on this computer which the last save or look failed at? It can be picked again where it is now. */
+const canFind = (env) => env.state === 'error' && !(env.server && env.server.at) && env.canPick === true && !env.frozen
+
 /** The name of the connected file as every sentence says it: on a server, with the server's name. */
 export function placeName(name, server) {
   return name && server && server.at ? closedName(name) + ' on ' + server.at.host : name
@@ -182,6 +190,7 @@ export function chipWords(st, now) {
       if (st.server && st.server.at) return ['lock', 'Saving paused', 'The server wants you to sign in before it takes ' + name]
       return ['lock', 'Saving paused', 'The browser needs your permission to save into ' + name]
     case 'error':
+      if (isGone(st)) return ['warn', 'File not found', name + ' is not where it was']
       return ['warn', 'Could not save', 'The last save into ' + name + ' failed']
     case 'conflict':
       return ['warn', 'Not saving', name + ' cannot be used right now']
@@ -240,7 +249,7 @@ const BY_CODE = {
   E_OLDER_BUILD: 'The file you picked carries an older Planfile than the one this file already has, so nothing was changed.',
   NotAllowedError: 'The browser did not give permission.',
   SecurityError: 'The browser did not give permission.',
-  NotFoundError: 'The file is no longer where it was: it was moved, renamed or deleted.',
+  NotFoundError: 'The file is no longer where it was: it was moved, renamed or deleted, or its drive is unplugged or has another letter now.',
   NotReadableError: 'The file could not be read. Another program may have it open.',
   QuotaExceededError: 'There is no room left to write the file: the disk is full.',
   NoModificationAllowedError: 'The file cannot be changed: it is write-protected, or another program has it locked.',
@@ -277,6 +286,7 @@ const BY_OP = {
     E_NOT_PLANFILE: 'The file no longer holds a Planfile workspace. Use \u201cConnect file\u2026\u201d to pick the right one, or \u201cSave as\u2026\u201d to write a new one.',
     E_NEWER_SCHEMA: 'A newer Planfile has saved into the file in the meantime. Reload this page to carry on.',
     E_STATE: 'No file is waiting for permission any more.',
+    NotFoundError: 'The browser remembers this file in a place where it no longer is: its folder was renamed, or its drive has another letter now. Choose \u201cConnect file\u201d and pick the file this page was opened from.',
   },
   server: {
     E_DIFFERENT_DOC: 'The file at that address holds a different workspace.',
@@ -453,6 +463,7 @@ export function statusWords(env) {
       if (env.server && env.server.at) return { tone: 'warn', icon: 'lock', title: name + ': saving is paused', text: 'The server wants you to sign in before Planfile may save into this file. Choose \u201cSign in\u2026\u201d.' + kept }
       return { tone: 'warn', icon: 'lock', title: name + ': saving is paused', text: 'The browser wants your OK before Planfile may save into this file. Choose \u201cAllow saving\u201d and answer Allow.' + kept }
     case 'error': {
+      if (isGone(env)) return { tone: 'bad', icon: 'warn', title: name + ' is not where it was', text: GONE + ' ' + (safe ? 'Your changes are kept in this browser meanwhile. ' : '') + 'Planfile keeps looking and carries on by itself when the file is back. ' + (env.canPick ? 'If it is somewhere else now, choose \u201cFind the file\u2026\u201d and pick it there: what was changed here and there is merged.' : '\u201cDownload a copy\u201d gives you a file with everything in it.') }
       const why = saveFailure(env.error, env.server)
       return { tone: 'bad', icon: 'warn', title: name + ': the last save failed', text: (why ? why + ' ' : '') + 'The file still holds what it held before. ' + (safe ? 'Your changes are kept in this browser and Planfile keeps trying; ' : 'Planfile keeps trying; ') + '\u201cSave now\u201d tries at once.' }
     }
@@ -475,6 +486,9 @@ export function statusWords(env) {
 }
 
 // ---- the rows of the file menu ----
+
+/** What may have become of a file that is not there. */
+const GONE = 'It was moved, renamed or deleted, or its drive is unplugged or has another letter now.'
 
 const WHY_FROZEN = 'Not possible here: this page can only show this workspace, because it was saved by a newer Planfile than the app in this file.'
 const WHY_STALE = 'Not possible until this page is reloaded: a newer Planfile has saved into the file.'
@@ -532,6 +546,7 @@ export function menuRows(env) {
   if (st === 'needs-permission') row('allow', at ? 'Sign in to ' + at.host + '\u2026' : 'Allow saving into ' + name, 'lock', null)
   if (st === 'unlinked' || st === 'unsupported' || frozen) row('connect', 'Connect file\u2026', 'link', frozen ? WHY_FROZEN : env.canPick ? null : WHY_NO_PICKER)
   else if (st === 'needs-permission' || st === 'conflict') row('connect', 'Connect a different file\u2026', 'link', env.canPick ? null : WHY_NO_PICKER)
+  else if (canFind(env)) row('find', isGone(env) ? 'Find the file\u2026' : 'Choose the file again\u2026', 'link', null)
   if (lacksHome(env) && st !== 'needs-permission') row('connect', 'Save into a file on this computer\u2026', 'file', null)
   row('save-as', 'Save as\u2026', 'copy', shut || (env.canSavePick ? null : WHY_NO_PICKER + ' Use \u201cDownload a copy\u201d instead.'))
   row('open', 'Open another file\u2026', 'folder', shut || (env.canPick ? null : WHY_NO_PICKER + ' Open the other file itself, in a new tab.'))
@@ -584,9 +599,11 @@ export function notices(env, { all = false } = {}) {
   if (st === 'conflict') {
     const other = env.error && env.error.code === 'E_DIFFERENT_DOC'
     add('conflict', 'warn', 'warn', other ? name + ' now holds a different workspace.' : name + ' cannot be read right now.', kept ? 'Nothing is saved into it. Your changes are kept in this browser.' : 'Nothing is saved into it. Download a copy to keep your changes.', ['download', 'options'])
+  } else if (isGone(env)) {
+    add('error', 'warn', 'warn', name + ' is not where it was.', GONE + (kept ? ' Your changes are kept in this browser.' : '') + ' Planfile carries on by itself when the file is back.' + (canFind(env) ? ' If it is somewhere else now, find it there.' : ''), canFind(env) ? ['find', 'retry'] : ['retry', 'download'])
   } else if (st === 'error') {
     const why = saveFailure(env.error, env.server)
-    add('error', 'warn', 'warn', 'Could not save into ' + name + '.', (why ? why + ' ' : '') + (kept ? 'Your changes are kept in this browser, and Planfile keeps trying.' : 'Planfile keeps trying.'), ['retry'])
+    add('error', 'warn', 'warn', 'Could not save into ' + name + '.', (why ? why + ' ' : '') + (kept ? 'Your changes are kept in this browser, and Planfile keeps trying.' : 'Planfile keeps trying.'), canFind(env) ? ['retry', 'options'] : ['retry'])
   } else if (st === 'needs-permission') {
     if (env.server && env.server.at) add('permission', 'warn', 'lock', 'Saving is paused.', 'The server wants you to sign in to save into ' + name + '.', ['signin'])
     else add('permission', 'warn', 'lock', 'Saving is paused.', 'The browser needs your OK to save into ' + name + '.', ['allow'])

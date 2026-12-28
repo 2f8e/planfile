@@ -217,6 +217,6 @@ These are the choices the persistence implementer made where the spec was silent
 - **Undecided drafts.** A found draft that was neither restored nor discarded is not removed by a save; new drafts are written merged with it.
 - **`open()` and `newWorkspace()`** park unsaved work under the OLD workspace draft key; it surfaces when a page boots from that old file.
 - **Undo never makes a workspace clean.** An undo is a new transaction with a new stamp, and stamps are content (F13), so change + undo costs one write. On a pristine page the minted docId stays as well.
-- **Poll failures.** A non-permission poll failure emits one `error` event and leaves the state `linked`; the next save attempt moves it to `error`.
+- **Poll failures.** A non-permission poll failure on a server emits one `error` event and leaves the state `linked`; the next save attempt moves it to `error`. On a file of this computer the second failure in a row enters `error`, like a failed save (DECISIONS 68).
 - **Lock names.** `planfile:file:<name>` while the base has no docId, `planfile:<docId>` after.
 - **Not yet exercised by anyone before this wave:** the S3 failure branch, K4 pruning and 10-minute pacing, 24-hour maintenance, S8 intervals past 3 s.

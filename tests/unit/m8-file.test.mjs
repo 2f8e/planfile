@@ -12,7 +12,7 @@ import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
 import { readFileText } from '../../src/app/board/filesheets.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
+import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, isGone, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -131,10 +131,27 @@ function open(data = smallWorkspace(3)) {
   t.eq([say({ dirty: true }).tone, say({ dirty: true, saving: true }).tone, say({ dirty: true, saving: true }).text], ['busy', 'busy', 'Saving your changes into this file\u2026'], 'unsaved and saving are "busy", not a warning')
   const cases = { 'needs-permission': 'Allow saving', error: 'Save now', conflict: 'Overwrite', 'readonly-newer': 'Reload', unsupported: 'Download a copy', unlinked: 'Connect file' }
   for (const state of Object.keys(cases)) {
-    const words = say({ state, dirty: true, error: state === 'error' ? { code: 'NotFoundError', message: 'gone' } : null })
+    const words = say({ state, dirty: true, error: state === 'error' ? { code: 'NoModificationAllowedError', message: 'locked' } : null })
     t.ok(words.tone !== 'ok' && words.text.includes(cases[state]), state + ': the status says what is wrong and names the way out (' + cases[state] + ')', words.text)
   }
-  t.ok(say({ state: 'error', error: { code: 'NotFoundError', message: 'x' } }).text.includes('moved, renamed or deleted'), 'a failed save says why, in words')
+  t.ok(say({ state: 'error', error: { code: 'NoModificationAllowedError', message: 'x' } }).text.includes('write-protected'), 'a failed save says why, in words')
+  {
+    // DECISIONS 68: the file is not where it was
+    const gone = { state: 'error', error: { code: 'NotFoundError', message: 'x' } }
+    const words = say({ ...gone, dirty: true })
+    t.eq([words.tone, words.title], ['bad', 'plan.html is not where it was'], 'a file that is gone: the status names it so, not as a save that failed')
+    t.ok(['moved, renamed or deleted', 'unplugged', 'another letter', 'kept in this browser', 'carries on by itself', 'Find the file\u2026', 'merged'].every((part) => words.text.includes(part)), 'it says what may have become of the file (a drive that was pulled or has another letter too), that the work is safe, that Planfile goes on by itself when the file is back, and how to pick it where it is now', words.text)
+    t.ok(!say({ ...gone, dirty: true, storageOff: true }).text.includes('kept in this browser'), 'with the browser\u2019s storage refused, nothing is promised about what it keeps')
+    const noPick = say({ ...gone, canPick: false }).text
+    t.ok(!noPick.includes('Find the file') && noPick.includes('Download a copy'), 'a browser without a file picker is not told to pick the file: it is told of the copy', noPick)
+    t.eq([chipWords(env(gone), NOW).slice(0, 2), chipWords(env({ ...gone, server: { at: { host: 'S3', cloud: 's3' } } }), NOW)[1], isGone(env(gone)), isGone(env({ state: 'error', error: { code: 'QuotaExceededError', message: 'x' } })), isGone(env({ ...gone, state: 'linked' }))], [['warn', 'File not found'], 'Could not save', true, false, false], 'the chip says "File not found"; a file in a storage, a full disk and a connected file are not "gone"')
+    const told = (over) => notices(env({ ...gone, ...over })).filter((n) => n.name === 'error')
+    t.eq([told({}).map((n) => [n.title, n.actions]), told({ canPick: false })[0].actions, told({ error: { code: 'QuotaExceededError', message: 'x' } })[0].actions], [[['plan.html is not where it was.', ['find', 'retry']]], ['retry', 'download'], ['retry', 'options']], 'the banner: "Find the file" first and "Try again"; without a picker a copy in its place; any other failed save has "Try again" and the way to the menu, where the file can be chosen again')
+    t.eq([told({ error: { code: 'QuotaExceededError', message: 'x' }, canPick: false })[0].actions, told({ error: { code: 'E_SERVER_DOWN', message: 'x' }, server: { at: { host: 'S3', cloud: 's3' } } })[0].actions], [['retry'], ['retry']], 'and "Try again" alone where no file can be picked, and for a storage')
+    t.ok(told({})[0].text.includes('another letter') && told({})[0].text.includes('find it there') && !told({ canPick: false })[0].text.includes('find it'), 'and its words name the drive and the way out that is there', told({})[0].text)
+    const allow = errorWords({ name: 'NotFoundError', message: 'x' }, 'allow')
+    t.ok(allow.includes('Connect file') && allow.includes('another letter') && allow !== errorWords({ name: 'NotFoundError', message: 'x' }, 'save'), '"Allow saving" on a file the browser remembers in a place it has left: says so, and names "Connect file"', allow)
+  }
   t.ok(say({ state: 'conflict', error: { code: 'E_DIFFERENT_DOC', message: 'x' } }).title.includes('different workspace') && say({ state: 'conflict', error: { code: 'E_NOT_PLANFILE', message: 'x' } }).title.includes('cannot be read'), 'the two kinds of conflict are told apart')
   const frozen = say({ state: 'readonly-newer', frozen: true })
   t.ok(frozen.title === 'Read-only' && frozen.text.includes('cannot change, save or copy') && frozen.text.includes('Open another file'), 'booted read-only: what cannot be done, and how to get to work on the file', frozen.text)
@@ -145,7 +162,8 @@ function open(data = smallWorkspace(3)) {
 {
   const table = (over) => menuRows(env(over)).map((row) => row.id + (row.off ? '-' : '')).join(' ')
   t.eq(table({}), 'save save-as open create connections download merge', 'linked: Save now, Save as, Open another file, New workspace, Connections, Download a copy, Merge another file')
-  t.eq(table({ state: 'error' }), 'save save-as open create connections download merge', 'after a failed write: the same rows, "Save now" retries at once')
+  t.eq(table({ state: 'error' }), 'save find save-as open create connections download merge', 'after a failed write: "Save now" retries at once, and the file can be chosen again where it is now')
+  t.eq([menuRows(env({ state: 'error', error: { code: 'NotFoundError', message: 'x' } }))[1].label, menuRows(env({ state: 'error', error: { code: 'QuotaExceededError', message: 'x' } }))[1].label, table({ state: 'error', canPick: false, canSavePick: false }).includes('find')], ['Find the file\u2026', 'Choose the file again\u2026', false], 'that row is "Find the file" when the file is gone, "Choose the file again" after any other failure, and absent without a file picker')
   t.eq(table({ state: 'unlinked' }), 'connect save-as open create connections download merge', 'not connected: "Connect file" in place of "Save now"')
   t.eq(table({ state: 'needs-permission' }), 'allow connect save-as open create connections download merge', 'waiting for permission: "Allow saving" first, and another file can be connected')
   t.eq(table({ state: 'conflict' }), 'connect save-as open create connections download overwrite merge', 'conflict: the ways out are there (Save as, Overwrite, another file); no "Save now", which would do nothing')
