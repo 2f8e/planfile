@@ -4,7 +4,7 @@ Planfile is a project-management app that lives in one HTML file. The file holds
 
 ![A Planfile board with five lists of cards, saved into the file relaunch.html](docs/screenshots/board.webp)
 
-**[Download the latest version](https://github.com/2f8e/planfile/releases/latest)**: one file, `planfile.html`. Open it in Chrome or Edge.
+**[Download the latest version](https://github.com/2f8e/planfile/releases/latest)**: one file, `planfile.html`. Open it in Chrome or Edge. In Brave, [one setting has to be switched on first](#brave).
 
 ![The timeline: a row for each card with the time it spent in each list](docs/screenshots/timeline.webp)
 
@@ -146,6 +146,19 @@ dist/                  build output, not committed
 Chrome and Edge on a computer save in place, and so does Chrome on Android. Other browsers can open a workspace, edit into a draft, and download a copy. From a WebDAV server every browser is meant to save in place (next section).
 
 Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+
+### Brave
+
+Brave has the File System Access API built in but switched off, so Planfile cannot save into its file there at first. On a computer (Windows, Mac or Linux) you can switch it on:
+
+1. Open a new tab, type `brave://flags/#file-system-access-api` into the address bar and press Enter. A page may not open that address itself, so Planfile's notice has a button that copies it.
+2. Beside **File System Access API**, choose **Enabled**.
+3. Press **Relaunch**. Brave closes and opens again with your tabs. If you have changes in Planfile that are in no file yet, use **Download a copy** first, to be safe.
+4. Open `planfile.html` again, choose **Connect file** and pick the file you opened. From then on every change is saved into it.
+
+The switch is for all websites and not for Planfile alone. A site still cannot reach a file until you pick it in the browser's own window, and it needs your OK to change it. Brave leaves this off [because its makers find the risk too high](https://github.com/brave/brave-browser/issues/11407); if you would rather not switch it on, use Chrome or Edge for Planfile, or a storage (below).
+
+**Brave on Android** has no such switch. Use Chrome there.
 
 ## Saving to a WebDAV server
 

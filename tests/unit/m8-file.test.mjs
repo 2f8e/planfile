@@ -12,7 +12,7 @@ import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
 import { readFileText } from '../../src/app/board/filesheets.js'
-import { ago, asToast, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, isGone, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
+import { BRAVE_FLAG, ago, asToast, braveKind, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, isGone, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -204,6 +204,41 @@ function open(data = smallWorkspace(3)) {
   t.ok(off({ state: 'readonly-newer' }, 'open').includes('reloaded'), 'after the file became newer, the refused rows point at the reload')
   t.ok(off({ state: 'unsupported', canPick: false, canSavePick: false }, 'save-as').includes('Download a copy'), 'Save as without pickers points at "Download a copy"')
   t.eq(menuRows(env({})).find((row) => row.id === 'save').hint, 'Ctrl+S', 'Save now names its key')
+}
+
+// ---- Brave, which has the file functions switched off (DECISIONS 69) ----
+{
+  const brave = { isBrave: async () => true }
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15'
+  t.eq(
+    [
+      braveKind({ brave, userAgent: WIN, maxTouchPoints: 10 }),
+      braveKind({ brave, userAgent: MAC, maxTouchPoints: 0 }),
+      braveKind({ brave, userAgent: 'Mozilla/5.0 (Linux; Android 10; K) Chrome/159.0.0.0 Mobile Safari/537.36' }),
+      braveKind({ brave, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148' }),
+      braveKind({ brave, userAgent: MAC, maxTouchPoints: 5 }),
+      braveKind({ userAgent: WIN }),
+      braveKind({ brave: {}, userAgent: WIN }),
+      braveKind(undefined),
+    ],
+    ['computer', 'computer', 'android', '', '', '', '', ''],
+    'braveKind: Brave on a computer, on Android, and nothing for an iPhone, an iPad or any other browser',
+  )
+  const off = { state: 'unsupported', canPick: false, canSavePick: false }
+  const told = (over) => notices(env({ ...off, ...over })).map((n) => [n.name, n.actions])
+  t.eq([told({ brave: 'computer' }), told({ brave: 'android' }), told({ brave: '' })], [[['unsupported', ['brave', 'download']]], [['unsupported', ['download']]], [['unsupported', ['download']]]], 'only Brave on a computer is offered the address of the switch')
+  const everything = (kind) => {
+    const e = env({ ...off, brave: kind })
+    const why = menuRows(e).filter((row) => row.off).map((row) => row.off)
+    return { switch: [notices(e)[0].text, statusWords(e).text, whyNoUpdate(e), ...why.filter((w) => w.includes('directly') || w.includes('Brave'))], all: [notices(e)[0].title, notices(e)[0].text, statusWords(e).title, statusWords(e).text, whyNoUpdate(e), saveKeyWords(e), ...why].join(' ') }
+  }
+  const pc = everything('computer')
+  t.ok(pc.switch.length >= 6 && pc.switch.every((said) => said.includes(BRAVE_FLAG) && said.includes('Enabled') && said.includes('relaunch')), 'on a computer the banner, the status, the update and every dimmed row say where the switch is and what to do with it', JSON.stringify(pc.switch))
+  t.ok(!pc.all.includes('This browser cannot'), 'and none of them says that the browser cannot do it', pc.all)
+  t.ok(['android', '', undefined].every((kind) => !everything(kind).all.includes('brave://')), 'elsewhere nobody is sent to a switch that is not there')
+  t.ok(notices(env({ ...off, brave: 'computer', dirty: true, draft: null })).length > 0 && notices(env({ brave: 'computer' })).length === 0, 'Brave with the switch on, connected and saved, has no notice')
+  t.ok(statusWords(env({ state: 'unlinked', brave: 'computer' })).text.includes('Connect file') && menuRows(env({ state: 'unlinked', brave: 'computer' })).every((row) => !row.off || !row.off.includes('Brave')), 'Brave with the switch on is a browser like Chrome')
 }
 
 // ---- notices: which banners, and in which order ----

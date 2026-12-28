@@ -879,6 +879,35 @@ try {
   })
 
   // =================================================================================================================
+  // Brave: a browser that could, with the file functions switched off (DECISIONS 69).
+  // =================================================================================================================
+  await scenario('Brave with the file functions switched off', async () => {
+    b.server.put('/f-brave.html', fx.text)
+    const BRAVE = 'Object.defineProperty(navigator, "brave", { value: { isBrave: async () => true } });'
+    const clip = (write) => 'Object.defineProperty(navigator, "clipboard", { value: { writeText: ' + write + ' } });'
+    const noPick = 'window.showOpenFilePicker = undefined; window.showSaveFilePicker = undefined;'
+    const FLAG = 'brave://flags/#file-system-access-api'
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } })
+    const page = await open(ctx, '/f-brave.html', { init: BRAVE + noPick + clip('async (text) => { window.copied = text }') })
+    const d = drive(page)
+    const banner = await B(page, 'text', 'banner-unsupported')
+    t.ok(banner.includes('Brave has saving into files switched off') && banner.includes(FLAG) && banner.includes('relaunch Brave'), 'the banner says that it is Brave, and where its switch is', banner)
+    t.eq([await B(page, 'text', 'file-brave'), await B(page, 'text', 'file-download')], ['Copy the address', 'Download a copy'], 'and offers the address, and a copy')
+    await d.press('file-brave')
+    await seeToast(page, 'Copied. Paste it into the address bar of a new tab.', 'the address is copied, since a page may not open it')
+    t.eq(await page.evaluate(() => window.copied), FLAG, 'exactly the address')
+    await d.menu()
+    await see(page, 'menu', [], ROWS.unsupported, 'the rows are those of any browser without pickers')
+    const st = await B(page, 'status')
+    t.ok(st[2] === 'Brave has saving into files switched off' && st[3].includes(FLAG), 'the status in the file menu says the same', JSON.stringify(st))
+    const refused = await open(ctx, '/f-brave.html', { init: BRAVE + noPick + clip('async () => { throw new DOMException("no", "NotAllowedError") }') })
+    await drive(refused).press('file-brave')
+    await seeToast(refused, 'The browser did not allow copying. Type this into the address bar of a new tab: ' + FLAG, 'where copying is refused the address is said', 'note')
+    const on = await open(ctx, '/f-brave.html', { init: BRAVE })
+    t.eq(await B(on, 'banners'), ['banner-connect'], 'with the switch on the page asks for its file, like in Chrome')
+  })
+
+  // =================================================================================================================
   // A browser without file pickers.
   // =================================================================================================================
   await scenario('a browser without the file API', async () => {

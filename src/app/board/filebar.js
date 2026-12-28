@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { asToast, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveFailure, saveKeyDoes, saveKeyWords } from './filewords.js'
+import { BRAVE_FLAG, asToast, braveKind, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveFailure, saveKeyDoes, saveKeyWords } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -91,6 +91,7 @@ export function mountFilebar(ctx) {
       draft: file.draft,
       canPick: typeof window.showOpenFilePicker === 'function',
       canSavePick: typeof window.showSaveFilePicker === 'function',
+      brave: braveKind(window.navigator),
       reload,
       update,
       storageOff,
@@ -181,6 +182,15 @@ export function mountFilebar(ctx) {
       ),
     retry: () => ctx.act('Save', async () => afterSave(await file.saveNow()), explain('save')),
     download: () => ctx.act('Download a copy', () => void file.downloadCopy(), explain('download')),
+    // A page may not open an address of the browser itself, so the person pastes it.
+    brave: async () => {
+      try {
+        await navigator.clipboard.writeText(BRAVE_FLAG)
+        ctx.layers.toast('Copied. Paste it into the address bar of a new tab.', { key: 'file-done' })
+      } catch (err) {
+        ctx.layers.toast('The browser did not allow copying. Type this into the address bar of a new tab: ' + BRAVE_FLAG, { kind: 'note', key: 'file-done' })
+      }
+    },
     restore: () =>
       ctx.act(
         'Restore unsaved changes',
@@ -227,6 +237,7 @@ export function mountFilebar(ctx) {
     server: ['file-server', 'Save to the server'],
     again: ['file-again', 'Try again'],
     retry: ['file-retry', 'Try again'],
+    brave: ['file-brave', 'Copy the address'],
     download: ['file-download', 'Download a copy'],
     restore: ['draft-restore', 'Restore'],
     discard: ['draft-discard', 'Discard'],
