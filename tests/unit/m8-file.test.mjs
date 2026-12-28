@@ -12,7 +12,7 @@ import { createClock } from '../../src/core/clock.js'
 import { createStore } from '../../src/core/store.js'
 import { bringBack, canPutBack, holdsValue, putBack } from '../../src/app/board/actions-file.js'
 import { readFileText } from '../../src/app/board/filesheets.js'
-import { BRAVE_FLAG, ago, asToast, braveKind, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, isGone, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
+import { BRAVE_FLAG, ago, asToast, browserKind, buildWords, chipWords, closedName, compareBuilds, count, errorWords, fileWords, fitNotices, isGone, journalWords, saveKeyDoes, saveKeyWords, secondName, secondWords, staleWords, stampWords, timeWords, leftBehind, menuRows, mergeWords, moment, notices, recordWords, saveFailure, sizeWords, snapshotWords, statusWords, unsavedFate, whyNoUpdate } from '../../src/app/board/filewords.js'
 
 const t = suite('m8-file')
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -206,39 +206,53 @@ function open(data = smallWorkspace(3)) {
   t.eq(menuRows(env({})).find((row) => row.id === 'save').hint, 'Ctrl+S', 'Save now names its key')
 }
 
-// ---- Brave, which has the file functions switched off (DECISIONS 69) ----
+// ---- a browser without the file functions: which one, why, and the way on (DECISIONS 69) ----
 {
   const brave = { isBrave: async () => true }
-  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
+  const KIT = ' AppleWebKit/537.36 (KHTML, like Gecko) '
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' + KIT + 'Chrome/159.0.0.0 Safari/537.36'
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15'
-  t.eq(
-    [
-      braveKind({ brave, userAgent: WIN, maxTouchPoints: 10 }),
-      braveKind({ brave, userAgent: MAC, maxTouchPoints: 0 }),
-      braveKind({ brave, userAgent: 'Mozilla/5.0 (Linux; Android 10; K) Chrome/159.0.0.0 Mobile Safari/537.36' }),
-      braveKind({ brave, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148' }),
-      braveKind({ brave, userAgent: MAC, maxTouchPoints: 5 }),
-      braveKind({ userAgent: WIN }),
-      braveKind({ brave: {}, userAgent: WIN }),
-      braveKind(undefined),
-    ],
-    ['computer', 'computer', 'android', '', '', '', '', ''],
-    'braveKind: Brave on a computer, on Android, and nothing for an iPhone, an iPad or any other browser',
-  )
+  const PHONE = 'Mozilla/5.0 (Linux; Android 10; K)' + KIT + 'Chrome/159.0.0.0 Mobile Safari/537.36'
+  const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+  const cases = [
+    ['Chrome or Edge on a computer', { userAgent: WIN + ' Edg/159.0.0.0', maxTouchPoints: 10 }, true, 'off'],
+    ['Chrome on a Mac', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' + KIT + 'Chrome/159.0.0.0 Safari/537.36', maxTouchPoints: 0 }, true, 'off'],
+    ['Brave on a computer', { brave, userAgent: WIN, maxTouchPoints: 10 }, true, 'brave'],
+    ['something that only has the name', { brave: {}, userAgent: WIN }, true, 'off'],
+    ['Brave over http, where its switch is no help', { brave, userAgent: WIN }, false, 'http'],
+    ['Chrome over http', { userAgent: WIN }, false, 'http'],
+    ['Brave on Android', { brave, userAgent: PHONE }, true, 'brave-android'],
+    ['Chrome on Android', { userAgent: PHONE }, true, 'android'],
+    ['a window inside another app', { userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/X; wv)' + KIT + 'Version/4.0 Chrome/159.0.0.0 Mobile Safari/537.36' }, true, 'inside'],
+    ['Safari on an iPhone', { userAgent: IOS + 'Version/19.0 Mobile/15E148 Safari/604.1' }, true, 'ios'],
+    ['Chrome on an iPhone', { userAgent: IOS + 'CriOS/159.0.0.0 Mobile/15E148 Safari/604.1' }, true, 'ios'],
+    ['an iPad, which says it is a Mac', { brave, userAgent: MAC, maxTouchPoints: 5 }, true, 'ios'],
+    ['Safari on a Mac', { userAgent: MAC, maxTouchPoints: 0 }, true, 'safari'],
+    ['Firefox', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0' }, true, 'firefox'],
+    ['Firefox over http, where https is no help', { userAgent: 'Mozilla/5.0 (Android 16; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0' }, false, 'firefox'],
+    ['a browser nobody knows', { userAgent: 'Lynx/2.9' }, true, ''],
+    ['no navigator', undefined, true, ''],
+  ]
+  for (const [name, nav, secure, kind] of cases) t.eq(browserKind(nav, secure), kind, 'browserKind: ' + name)
+
   const off = { state: 'unsupported', canPick: false, canSavePick: false }
-  const told = (over) => notices(env({ ...off, ...over })).map((n) => [n.name, n.actions])
-  t.eq([told({ brave: 'computer' }), told({ brave: 'android' }), told({ brave: '' })], [[['unsupported', ['brave', 'download']]], [['unsupported', ['download']]], [['unsupported', ['download']]]], 'only Brave on a computer is offered the address of the switch')
-  const everything = (kind) => {
-    const e = env({ ...off, brave: kind })
-    const why = menuRows(e).filter((row) => row.off).map((row) => row.off)
-    return { switch: [notices(e)[0].text, statusWords(e).text, whyNoUpdate(e), ...why.filter((w) => w.includes('directly') || w.includes('Brave'))], all: [notices(e)[0].title, notices(e)[0].text, statusWords(e).title, statusWords(e).text, whyNoUpdate(e), saveKeyWords(e), ...why].join(' ') }
+  const said = {}
+  for (const kind of [...new Set(cases.map((one) => one[3])), 'constructor']) {
+    const e = env({ ...off, browser: kind })
+    const [notice] = notices(e)
+    const rows = menuRows(e).filter((row) => ['connect', 'save-as', 'open'].includes(row.id)).map((row) => row.off)
+    said[kind] = [notice.title, notice.text, statusWords(e).title, statusWords(e).text, saveKeyWords(e), whyNoUpdate(e), ...rows].join(' ')
+    const lead = notice.title.slice(0, -1)
+    t.ok(rows.length === 3 && [statusWords(e).title, saveKeyWords(e), whyNoUpdate(e), ...rows].every((text) => text.includes(lead)), 'the banner, the status, Ctrl+S, the update and the dimmed rows give one reason: ' + (kind || 'unknown'), said[kind])
+    t.eq(notice.actions, kind === 'brave' ? ['brave', 'download'] : ['download'], 'a copy is offered, and in Brave the address of the switch: ' + (kind || 'unknown'))
+    t.ok(!/\.\.|\s\s|undefined/.test(said[kind]), 'the sentences are whole: ' + (kind || 'unknown'), said[kind])
   }
-  const pc = everything('computer')
-  t.ok(pc.switch.length >= 6 && pc.switch.every((said) => said.includes(BRAVE_FLAG) && said.includes('Enabled') && said.includes('relaunch')), 'on a computer the banner, the status, the update and every dimmed row say where the switch is and what to do with it', JSON.stringify(pc.switch))
-  t.ok(!pc.all.includes('This browser cannot'), 'and none of them says that the browser cannot do it', pc.all)
-  t.ok(['android', '', undefined].every((kind) => !everything(kind).all.includes('brave://')), 'elsewhere nobody is sent to a switch that is not there')
-  t.ok(notices(env({ ...off, brave: 'computer', dirty: true, draft: null })).length > 0 && notices(env({ brave: 'computer' })).length === 0, 'Brave with the switch on, connected and saved, has no notice')
-  t.ok(statusWords(env({ state: 'unlinked', brave: 'computer' })).text.includes('Connect file') && menuRows(env({ state: 'unlinked', brave: 'computer' })).every((row) => !row.off || !row.off.includes('Brave')), 'Brave with the switch on is a browser like Chrome')
+  t.eq(Object.keys(said).filter((kind) => said[kind].includes('brave://')), ['brave'], 'nobody else is sent to a switch that is not there')
+  t.ok(said.brave.includes(BRAVE_FLAG) && said.brave.includes('Enabled') && said.brave.includes('relaunch'), 'Brave: where the switch is and what to do with it')
+  t.ok(!/(?<!or in )Chrome on an? iP|update Chrome/.test(said.ios) && said.ios.includes('on a computer') && said.ios.includes('on Android'), 'an iPhone is not told to use its own Chrome', said.ios)
+  t.ok(said.android.includes('132') && said.http.includes('http://') && said.inside.includes('another app') && said.off.includes('switched off'), 'an old Chrome, an address without https, another app and a switched off function are named')
+  t.eq(new Set(Object.values(said)).size, Object.keys(said).length - 1, 'each has words of its own; an unknown one gets the general ones')
+  t.ok(notices(env({ browser: 'brave' })).length === 0 && notices(env({ state: 'unlinked', browser: 'brave' }))[0].name === 'connect' && menuRows(env({ state: 'unlinked', browser: 'brave' })).every((row) => !row.off || !row.off.includes('Brave')), 'where the functions are there, the name of the browser changes nothing')
 }
 
 // ---- notices: which banners, and in which order ----

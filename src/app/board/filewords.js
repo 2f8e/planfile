@@ -8,7 +8,7 @@
 //   frozen        the page was loaded with data of a newer schema (store.readonly): nothing can be changed
 //   draft         planfile.file.draft, or null
 //   canPick       the browser has showOpenFilePicker; canSavePick: it has showSaveFilePicker
-//   brave         braveKind(): the browser is Brave on a 'computer' or on 'android', or ''
+//   browser       browserKind(): which browser it is, where that explains why it has no file functions, or ''
 //   reload        why a reload is asked for: 'newer-schema', 'app-updated', 'app-changed', or null
 //   server        planfile.file.server: { at: { host, address, own, cloud } while the connected file is on a server, else
 //                 null; offer: whether the server this page came from takes writes; host: that server; address;
@@ -55,20 +55,39 @@ export function asToast(text) {
 
 /** Where Brave keeps the switch for saving into files (DECISIONS 69). A page may not open such an address, so it is copied. */
 export const BRAVE_FLAG = 'brave://flags/#file-system-access-api'
-const BRAVE_ON = 'Open ' + BRAVE_FLAG + ' in a new tab, choose Enabled and relaunch Brave.'
 
 /**
- * Is this Brave, which has the browser's file functions switched off (DECISIONS 69)? 'computer' where a switch in
- * brave://flags brings them back, 'android' where there is no such switch, '' for any other browser. `nav` is the
- * navigator of the page. Brave names itself there and nowhere else: its user agent is Chrome's.
+ * Which browser is this, as far as it explains why the functions for files are missing (DECISIONS 69)? A key of
+ * CANNOT, or '' when nothing is known. `nav` is the navigator of the page, `secure` its isSecureContext. Only the words
+ * hang on it: whether the page can save is decided by whether the functions are there.
  */
-export function braveKind(nav) {
-  if (!nav || !nav.brave || typeof nav.brave.isBrave !== 'function') return ''
-  const agent = String(nav.userAgent || '')
-  if (/Android/i.test(agent)) return 'android'
+export function browserKind(nav, secure) {
+  const agent = String((nav && nav.userAgent) || '')
   // An iPad calls itself a Mac; a Mac has no touch screen.
-  return /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && nav.maxTouchPoints > 1) ? '' : 'computer'
+  if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && nav.maxTouchPoints > 1)) return 'ios'
+  if (/Firefox\//.test(agent)) return 'firefox'
+  if (!/Chrom(e|ium)\//.test(agent)) return /Safari\//.test(agent) ? 'safari' : ''
+  if (/; wv\)/.test(agent)) return 'inside'
+  if (secure === false) return 'http'
+  // Brave names itself here and nowhere else: its user agent is Chrome's.
+  const brave = !!nav.brave && typeof nav.brave.isBrave === 'function'
+  if (/Android/.test(agent)) return brave ? 'brave-android' : 'android'
+  return brave ? 'brave' : 'off'
 }
+
+/** Why a browser cannot save into files, and the way on: [what is so, what to do]. */
+const CANNOT = words({
+  brave: ['Brave has saving into files switched off', 'Open ' + BRAVE_FLAG + ' in a new tab, choose Enabled and relaunch Brave.'],
+  'brave-android': ['Brave on Android cannot save into files', 'Open the file in Chrome.'],
+  android: ['This browser cannot save into files', 'On Android, Chrome can, from version 132 on. Open the file there, or update Chrome.'],
+  inside: ['This page is open inside another app', 'Nothing can be saved into files there. Open the file in Chrome itself.'],
+  ios: ['Browsers on an iPhone or iPad cannot save into files', 'Open the file in Chrome or Edge on a computer, or in Chrome on Android.'],
+  firefox: ['Firefox cannot save into files', 'It has no function for that, and no setting to switch it on. Open the file in Chrome or Edge.'],
+  safari: ['Safari cannot save into files', 'It has no function for that, and no setting to switch it on. Open the file in Chrome or Edge.'],
+  http: ['This page cannot save into files from this address', 'The address begins with http://, and browsers allow saving only on https:// or in a file opened from this device. Download a copy and open that.'],
+  off: ['Saving into files is missing in this browser', 'It is built like Chrome, which can do it, so it is either switched off or too old. Update it, look for \u201cFile System Access\u201d in its settings or flags, or open the file in Chrome or Edge.'],
+})
+const cannot = (env) => CANNOT[env.browser] || ['This browser cannot save into the file', 'Open the file in Chrome or Edge on a computer, where every change is saved by itself.']
 
 /** Is the connected file on a server, and not the file this page was loaded from? Reloading this page then does not reload it. */
 const isAway = (env) => !!(env.server && env.server.at && !env.server.at.own)
@@ -443,7 +462,7 @@ export function saveKeyWords(env) {
     case 'readonly-newer':
       return 'Saving has stopped. Reload to carry on with the newer app.'
     case 'unsupported':
-      return env.brave === 'computer' ? 'Brave has saving into files switched off. The file menu says how to switch it on.' : 'This browser cannot save into the file. Use \u201cDownload a copy\u201d instead.'
+      return cannot(env)[0] + '. Use \u201cDownload a copy\u201d instead.'
     default: // a file that holds another workspace, and whatever state may be added later
       return 'Nothing can be saved into the file right now. The file menu says why.'
   }
@@ -496,8 +515,7 @@ export function statusWords(env) {
       return { tone: 'warn', icon: 'lock', title: name + ': saving has stopped', text: 'A newer Planfile has saved into this file, and this page is too old to save after it. Reload to carry on with the newer app.' + (!env.dirty ? '' : safe ? ' Your latest changes are kept in this browser and are offered again after the reload.' : ' Download a copy before you reload: this browser may not keep your latest changes.') }
     case 'unsupported':
       if (isOffered(env)) return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: OFFERED(env) }
-      if (env.brave === 'computer') return { tone: 'warn', icon: 'warn', title: 'Brave has saving into files switched off', text: (env.dirty ? (safe ? 'Your changes are kept in this browser only. ' : 'Your changes are not in a file. ') : '') + BRAVE_ON + ' Then connect this page to its file, and every change is saved by itself. Or use \u201cDownload a copy\u201d to get a file with everything in it.' }
-      return { tone: 'warn', icon: 'warn', title: 'This browser cannot save into the file', text: (env.dirty ? (safe ? 'Your changes are kept in this browser only. ' : 'Your changes are not in a file. ') : '') + 'Use \u201cDownload a copy\u201d to get a file with everything in it, or open the file in Chrome or Edge on a computer, where every change is saved by itself.' }
+      return { tone: 'warn', icon: 'warn', title: cannot(env)[0], text: (env.dirty ? (safe ? 'Your changes are kept in this browser only. ' : 'Your changes are not in a file. ') : '') + cannot(env)[1] + ' \u201cDownload a copy\u201d gives you a file with everything in it, and under \u201cConnections\u2026\u201d every browser can save into a storage of yours.' }
     default:
       if (isOffered(env)) return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: OFFERED(env) }
       return { tone: 'warn', icon: 'file', title: 'Not connected to a file', text: (env.dirty ? (safe ? 'Your changes are kept in this browser only, not in a file. ' : 'Your changes are not in a file. ') : 'Nothing is being saved into a file yet. ') + 'Choose \u201cConnect file\u2026\u201d and pick the file this page was opened from; from then on every change is saved into it.' }
@@ -512,7 +530,7 @@ const GONE = 'It was moved, renamed or deleted, or its drive is unplugged or has
 const WHY_FROZEN = 'Not possible here: this page can only show this workspace, because it was saved by a newer Planfile than the app in this file.'
 const WHY_STALE = 'Not possible until this page is reloaded: a newer Planfile has saved into the file.'
 /** Why the rows that need the browser's file picker are off. */
-const whyNoPicker = (env) => (env.brave === 'computer' ? 'Brave has this switched off. ' + BRAVE_ON : 'This browser cannot open or save files directly. Chrome and Edge on a computer can.')
+const whyNoPicker = (env) => cannot(env).join('. ')
 
 /** Why the app in the file cannot be replaced in this state, as a sentence; null when it can. */
 export function whyNoUpdate(env) {
@@ -521,8 +539,7 @@ export function whyNoUpdate(env) {
   if (st === 'readonly-newer') return WHY_STALE
   if (inCloud(env)) return 'This page is not the file in ' + env.server.at.host + ', so it cannot replace the app in it. Update the file this page was opened from.'
   if (isAway(env)) return 'This page is not the file on the server. Open the file at its own address and update the app there.'
-  if (st === 'unsupported' && env.brave === 'computer') return 'Brave has saving into files switched off, so a newer app cannot be put into the file. ' + BRAVE_ON
-  if (st === 'unsupported') return 'This browser cannot save into the file, so it cannot put a newer app into it. Chrome and Edge on a computer can.'
+  if (st === 'unsupported') return 'A newer app cannot be put into the file from here. ' + whyNoPicker(env)
   if (st === 'conflict') return closedName(env.fileName || 'the file') + ' cannot be used right now, so the app in it cannot be replaced.'
   if (st !== 'linked' && st !== 'error') return 'Connect the file first: the newer app is put into the file itself.'
   return null
@@ -642,9 +659,7 @@ export function notices(env, { all = false } = {}) {
   else if (isWaiting(env)) add('connect', 'warn', 'cloud', 'The file in the cloud was not reached.', waitWords(env), ['again', 'options'])
   else if (isOffered(env)) add('connect', 'info', 'cloud', 'This page came from a server that can store it.', 'Save to ' + env.server.host + ', and every change goes into the file there.' + (kept ? ' Until then, changes stay in this browser.' : ''), env.canPick ? ['server', 'connect'] : ['server', 'download'])
   else if (st === 'unlinked') add('connect', 'info', 'file', 'Connect this page to its file.', 'Then every change is saved into it.' + (kept ? ' Until then, changes stay in this browser.' : ''), ['connect'])
-  else if (st === 'unsupported' && env.brave === 'computer') add('unsupported', 'warn', 'warn', 'Brave has saving into files switched off.', BRAVE_ON + (kept ? ' Your changes are kept in this browser meanwhile.' : ''), ['brave', 'download'])
-  else if (st === 'unsupported' && env.brave === 'android') add('unsupported', 'warn', 'warn', 'Brave on Android cannot save into the file.', 'Download a copy to keep your changes, or open the file in Chrome.', ['download'])
-  else if (st === 'unsupported') add('unsupported', 'warn', 'warn', 'This browser cannot save into the file.', 'Download a copy to keep your changes, or open the file in Chrome or Edge.', ['download'])
+  else if (st === 'unsupported') add('unsupported', 'warn', 'warn', cannot(env)[0] + '.', cannot(env)[1] + (kept ? ' Your changes are kept in this browser meanwhile.' : env.browser === 'http' ? '' : ' Download a copy to keep your changes.'), env.browser === 'brave' ? ['brave', 'download'] : ['download'])
   if (env.storageOff) {
     // What it means depends on where the changes go, and the way out named is one this state offers.
     const safe = st === 'linked'

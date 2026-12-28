@@ -28,7 +28,7 @@ The engine is:
 - a command-line tool that reads and changes workspace files, for scripts and coding agents;
 - the workbench (the Diagnostics screen) and the test suite.
 
-Version 2026.12.8, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
+Version 2026.12.9, schema 1. Plain JavaScript, no runtime dependencies, no framework. The build, the unit tests and the command-line tool need only Node (developed with Node 24); the browser tests also need Playwright, see below.
 
 ## Build
 
@@ -145,7 +145,22 @@ dist/                  build output, not committed
 
 Chrome and Edge on a computer save in place, and so does Chrome on Android. Other browsers can open a workspace, edit into a draft, and download a copy. From a WebDAV server every browser is meant to save in place (next section).
 
-Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles), which only those have. In any other browser the app says so, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+Saving in place needs the File System Access API (`showOpenFilePicker` and writable file handles). Where it is missing, Planfile says which browser you are in and what to do, keeps unsaved changes as a draft in the browser's storage, and offers a copy to download.
+
+| Browser | Saves into the file | What to do |
+| --- | --- | --- |
+| Chrome, Edge on a computer | yes | |
+| Brave on a computer | after one setting | [Switch it on](#brave) |
+| Other browsers built on Chromium, on a computer | mostly | If not: update it, or look for "File System Access" in its settings or flags |
+| Chrome on Android | yes, from version 132 | Update Chrome |
+| Brave on Android | no | Use Chrome |
+| Firefox, Safari | no, and there is no setting for it | Use Chrome or Edge, or a storage (below) |
+| Any browser on an iPhone or iPad | no; Chrome there cannot either | Use a computer, Android, or a storage (below) |
+| A page inside another app, such as a mail or chat app | no | Open the file in Chrome itself |
+
+**Opened from a web address,** the page needs `https://`. On `http://` no browser offers the function, except from the computer itself (`localhost`).
+
+**"Saving is paused", and the browser asks nothing?** Then **File editing** is blocked for the page, by you or by whoever manages the computer. In Chrome, click the icon at the left of the address bar, open **Site settings**, and set **File editing** to **Ask**.
 
 ### Brave
 

@@ -640,7 +640,7 @@ try {
     const okByKey = await allowing('f-key-perm.html', key)
     const okByButton = await allowing('f-key-perm-button.html', (p) => p.locator(q('file-allow')).click())
     t.eq(okByKey.start, [['needs-permission', '', 'Saving paused'], ['banner-permission']], 'U10: a page whose file needs the browser\u2019s OK: saving is paused, and the banner offers "Allow saving"')
-    t.eq(okByKey.refused, [[['error', 'Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow.']], ['needs-permission', '', 'Saving paused'], ['banner-permission'], 0, false, []], 'U10: Ctrl+S while saving is paused asks the browser for its OK; refused: the words "Allow saving" gives then, saving is still paused, and nothing was written')
+    t.eq(okByKey.refused, [[['error', 'Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow. If the browser asks nothing, \u201cFile editing\u201d is blocked in its site settings.']], ['needs-permission', '', 'Saving paused'], ['banner-permission'], 0, false, []], 'U10: Ctrl+S while saving is paused asks the browser for its OK; refused: the words "Allow saving" gives then, saving is still paused, and nothing was written')
     t.eq(okByKey.given, [[], ['linked', 'saved', 'Saved'], [], 1, true, []], 'U10: Ctrl+S again, and the OK given: the change that was waiting is saved, in one write, the chip says "Saved", and the banner is gone')
     t.eq([okByKey.refused, okByKey.given], [okByButton.refused, okByButton.given], 'U10: which is, step for step, what a click on "Allow saving" in the banner does on a page that starts alike')
     t.eq([await inPage(okByKey.p, () => [window.__asked, window.__picks + window.__saves, window.__keys]), await B(okByKey.p, 'focus')], [[[true, true], 0, [true, true]], 'card-tile'], 'U10: the browser was asked inside the key press both times, no picker was opened, the browser\u2019s own "save page" did not start, and the keyboard is still on the card')
@@ -905,6 +905,8 @@ try {
     await seeToast(refused, 'The browser did not allow copying. Type this into the address bar of a new tab: ' + FLAG, 'where copying is refused the address is said', 'note')
     const on = await open(ctx, '/f-brave.html', { init: BRAVE })
     t.eq(await B(on, 'banners'), ['banner-connect'], 'with the switch on the page asks for its file, like in Chrome')
+    const fox = await open(await b.newContext({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0' }), '/f-brave.html', { init: noPick })
+    t.ok((await B(fox, 'text', 'banner-unsupported')).startsWith('Firefox cannot save into files.') && (await B(fox, 'text', 'file-brave')) === null, 'Firefox is told so by its name, and offered no switch', await B(fox, 'text', 'banner-unsupported'))
   })
 
   // =================================================================================================================
@@ -918,7 +920,7 @@ try {
     await d.menu()
     await see(page, 'menu', [], ROWS.unsupported, 'no pickers: Connect, Save as and Open are dimmed; New workspace and Download a copy work')
     const st = await B(page, 'status')
-    t.ok(st[1] === 'warn' && st[2] === 'This browser cannot save into the file' && st[3].includes('Download a copy') && st[3].includes('Chrome or Edge'), 'the status says what this browser cannot do and what to do instead', JSON.stringify(st))
+    t.ok(st[1] === 'warn' && st[2] === 'Saving into files is missing in this browser' && st[3].includes('Download a copy') && st[3].includes('Chrome or Edge'), 'the status says what this browser cannot do and what to do instead', JSON.stringify(st))
     t.eq(await refusals(page, ['connect', 'save-as', 'open', 'update']), { connect: 'E_STATE', 'save-as': 'E_STATE', open: 'E_STATE', update: 'E_STATE' }, 'the engine refuses the dimmed rows')
     await d.press('fm-save-as')
     t.ok((await B(page, 'text', 'fm-why')).includes('Download a copy'), 'the dimmed "Save as\u2026" points at "Download a copy"', await B(page, 'text', 'fm-why'))

@@ -8,7 +8,7 @@
 // events it raised while booting (docs/DECISIONS.md 20): a clock that is off, storage that is switched off and a
 // draft that was found are all still told.
 import { button, fill, h, icon } from './dom.js'
-import { BRAVE_FLAG, asToast, braveKind, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveFailure, saveKeyDoes, saveKeyWords } from './filewords.js'
+import { BRAVE_FLAG, asToast, browserKind, chipWords, count, errorWords, fileWords, fitNotices, notices, placeName, saveFailure, saveKeyDoes, saveKeyWords } from './filewords.js'
 import { stampTime } from '../../core/clock.js'
 
 /** At most this many banners are stacked under the top bar; the rest wait in the file menu. */
@@ -91,7 +91,7 @@ export function mountFilebar(ctx) {
       draft: file.draft,
       canPick: typeof window.showOpenFilePicker === 'function',
       canSavePick: typeof window.showSaveFilePicker === 'function',
-      brave: braveKind(window.navigator),
+      browser: browserKind(window.navigator, window.isSecureContext),
       reload,
       update,
       storageOff,
@@ -176,7 +176,7 @@ export function mountFilebar(ctx) {
         async () => {
           const st = await file.reconnect()
           // The browser said no without an error: the engine answers with the unchanged status.
-          if (st && st.state === 'needs-permission') ctx.layers.toast('Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow.', { kind: 'error', key: 'file-allow' })
+          if (st && st.state === 'needs-permission') ctx.layers.toast('Saving is still paused: the browser was not given permission. Choose \u201cAllow saving\u201d again and answer Allow. If the browser asks nothing, \u201cFile editing\u201d is blocked in its site settings.', { kind: 'error', key: 'file-allow' })
         },
         explain('allow'),
       ),

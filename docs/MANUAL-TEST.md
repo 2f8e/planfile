@@ -155,14 +155,16 @@ With a copy of `planfile.html` on a flash drive, opened from there and connected
 5. On the disk, with the page open: rename the file. Expect: as in step 1. **Find the file…** with the renamed file connects it.
 6. **Find the file…** with a Planfile file of another workspace. Expect: it is refused in words, nothing is written into it, and the banner stays.
 
-## 15. Brave (DECISIONS 69)
+## 15. Brave and other browsers (DECISIONS 69)
 
 In Brave on a computer, with **File System Access API** in `brave://flags` on **Default**:
 
 1. Open `planfile.html`. Expect: the notice "Brave has saving into files switched off." with **Copy the address**.
 2. Click it, paste into the address bar of a new tab. Expect: the flags page with **File System Access API** marked. Choose **Enabled**, then **Relaunch**.
 3. Open `planfile.html` again. Expect: "Connect this page to its file". Connect it, add a card. Expect: **Saved**, and the card is there after a reload.
-4. In Brave on Android, if there is one. Expect: "Brave on Android cannot save into the file.", and nothing about a switch.
+4. In Brave on Android, if there is one. Expect: "Brave on Android cannot save into files.", and nothing about a switch.
+5. Open the file in Firefox, Safari, and any browser on an iPhone or iPad, as far as there is one. Expect: the notice names that browser, and what it says to do is possible there.
+6. In Chrome, block **File editing** for the page (Site settings), reload, connect the file. Expect: it does not connect in silence; the note after **Allow saving** names **File editing**.
 
 ## Results
 

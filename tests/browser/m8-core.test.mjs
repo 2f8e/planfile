@@ -900,7 +900,7 @@ try {
     b.server.put('/m8-plain.html', core.text)
     const p = await open(await b.newContext({ viewport: { width: 1280, height: 800 } }), '/m8-plain.html', { init: 'window.showOpenFilePicker = undefined; window.showSaveFilePicker = undefined;' })
     t.eq([await B(p, 'chip'), await B(p, 'banners'), await B(p, 'text', 'file-download'), await B(p, 'count', 'file-connect')], [['unsupported', '', 'Not saved to file'], ['banner-unsupported'], 'Download a copy', 0], 'unsupported: the banner explains and offers "Download a copy" in place of "Connect file"')
-    t.ok((await p.locator(q('banner-unsupported')).textContent()).includes('This browser cannot save into the file'), 'in plain words')
+    t.ok((await p.locator(q('banner-unsupported')).textContent()).includes('Saving into files is missing in this browser'), 'in plain words')
     const [download] = await Promise.all([p.waitForEvent('download'), p.locator(q('file-download')).click()])
     t.ok(/\.html$/.test(download.suggestedFilename()), 'the button downloads the file as it is now', download.suggestedFilename())
   })
